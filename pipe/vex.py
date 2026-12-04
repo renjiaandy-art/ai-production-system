@@ -37,7 +37,7 @@ def main():
     ap = argparse.ArgumentParser(); ap.add_argument('pdf'); ap.add_argument('page', type=int); ap.add_argument('box', type=float, nargs=4)
     ap.add_argument('--L', type=float); ap.add_argument('--W', type=float); ap.add_argument('--scale', type=float)
     ap.add_argument('--rot', type=int, default=0); ap.add_argument('--mirror', action='store_true'); ap.add_argument('--src', default=''); ap.add_argument('--out')
-    ap.add_argument('--width', type=float, help='轮廓线宽(pt)，默认自动取最粗且成环的'); ap.add_argument('--nobend', action='store_true'); ap.add_argument('--png'); ap.add_argument('--leaders', action='store_true', help='去掉引线末端的小圈'); ap.add_argument('--keep-d', help='只保留这些孔径(逗号)'); ap.add_argument('--add-holes', help='补孔 x:y:d;…'); ap.add_argument('--drop-slots', action='store_true'); ap.add_argument('--min-slot', type=float, default=0, help='开口最小边(mm)，更小的当标注丢掉'); ap.add_argument('--bends-x', help='手工给折弯线 x 位置(mm，逗号分隔)，竖直贯穿'); ap.add_argument('--bends-y', help='手工给折弯线 y 位置'); ap.add_argument('--debug', action='store_true')
+    ap.add_argument('--width', type=float, help='轮廓线宽(pt)，默认自动取最粗且成环的'); ap.add_argument('--nobend', action='store_true'); ap.add_argument('--png'); ap.add_argument('--snap-d', help='孔径归整 测得:实际,…（重叠符号使测得直径偏大）'); ap.add_argument('--leaders', action='store_true', help='去掉引线末端的小圈'); ap.add_argument('--keep-d', help='只保留这些孔径(逗号)'); ap.add_argument('--add-holes', help='补孔 x:y:d;…'); ap.add_argument('--drop-slots', action='store_true'); ap.add_argument('--min-slot', type=float, default=0, help='开口最小边(mm)，更小的当标注丢掉'); ap.add_argument('--bends-x', help='手工给折弯线 x 位置(mm，逗号分隔)，竖直贯穿'); ap.add_argument('--bends-y', help='手工给折弯线 y 位置'); ap.add_argument('--debug', action='store_true')
     a = ap.parse_args()
     d = fitz.open(a.pdf); pg = d[a.page - 1]; PW, PH = pg.rect.width, pg.rect.height
     R = fitz.Rect(a.box[0] * PW, a.box[1] * PH, a.box[2] * PW, a.box[3] * PH)
@@ -61,7 +61,11 @@ def main():
     S = a.scale
     if not S:
         if a.L and a.W:
-            S = min(SCALES, key=lambda s: min(abs(bw * s - a.L) / a.L + abs(bh * s - a.W) / a.W, abs(bw * s - a.W) / a.W + abs(bh * s - a.L) / a.L))
+            ef = lambda s: min(abs(bw * s - a.L) / a.L + abs(bh * s - a.W) / a.W, abs(bw * s - a.W) / a.W + abs(bh * s - a.L) / a.L)
+            S = min(SCALES, key=ef)
+            if ef(S) > 0.03:                                  # 非常用比例(如 1:1.2、1.5:1 放大图)：长宽比吻合就按 BOM 换算
+                s2 = max(a.L, a.W) / max(bw, bh)
+                if ef(s2) < 0.01: S = round(s2, 4)
         else: S = 1
     k = K * S; ox, oy = bx[0], bx[3]
     def tr(x, y):
@@ -88,7 +92,7 @@ def main():
         pass
     ls_all = [LineString(snap(p)) for ww, dsh, p in segs if ww >= W0 * 0.7 and not dsh and len(p) > 1]
     for P in polygonize(unary_union(ls_all)) if ls_all else []:
-        if P.area < outer.area * 0.5 and P.within(outer.buffer(0.3)) and P.exterior.distance(outer.exterior) > 0.3:
+        if P.area < outer.area * 0.97 and P.within(outer.buffer(0.3)) and P.exterior.distance(outer.exterior) > 0.3:
             n = len(P.exterior.coords) - 1; bb = P.bounds
             if P.exterior.length * k / max(n, 1) < 4 or min(bb[2] - bb[0], bb[3] - bb[1]) * k < 6: continue   # 文字笔画：边多且短
             mr = P.minimum_rotated_rectangle; e = list(mr.exterior.coords); sides = sorted(math.dist(e[i], e[i + 1]) for i in range(4))
@@ -129,6 +133,9 @@ def main():
         thin = [(ww, dsh, p) for ww, dsh, p in segs if (ww < W0 * 0.7 or dsh) and len(p) == 2 and LineString(p).intersects(outer)]
         for ww, dsh, p in sorted(thin, key=lambda t: -LineString(t[2]).length)[:15]: print('thin', ww, dsh, [tuple(round(v * k, 1) for v in tr(*q)) for q in p], round(LineString(p).length * k, 1))
     ext = [tr(x, y) for x, y in outer.exterior.coords]
+    if a.snap_d:
+        mp = [tuple(map(float, t.split(':'))) for t in a.snap_d.split(',')]
+        holes = [(c, next((d2 / 2 for d1, d2 in mp if abs(r * 2 - d1) < 0.1), r)) for c, r in holes]
     if a.keep_d: kd = [float(v) for v in a.keep_d.split(',')]; holes = [h for h in holes if any(abs(h[1] * 2 - d) < 0.15 for d in kd)]
     if a.add_holes:
         for t_ in a.add_holes.split(';'):
@@ -163,7 +170,7 @@ def main():
         for sl in slots: ax.plot([p[0] for p in sl], [p[1] for p in sl], 'b-', lw=0.8)
         for (cx, cy), r in holes: ax.add_patch(plt.Circle((cx, cy), r, fill=False, color='g', lw=0.5))
         for b in bends: ax.plot([b[2][0][0], b[2][1][0]], [b[2][0][1], b[2][1][1]], 'r--', lw=1)
-        ax.set_title('%gx%g  1:%g  holes %s  slots %d  bends %d %s' % (round(L_), round(W_), S, dict(dia), len(slots), len(bends), err), fontsize=8, fontproperties=None)
+        ax.set_title('%gx%g  1:%g  holes %s  slots %d  bends %d' % (round(L_), round(W_), S, dict(dia), len(slots), len(bends)), fontsize=8)
         fig.savefig(a.png, dpi=90, bbox_inches='tight'); plt.close(fig)
     if a.out:
         json.dump({'segs': segs_out, 'circles': [[[round(c[0], 3), round(c[1], 3)], r] for c, r in holes],

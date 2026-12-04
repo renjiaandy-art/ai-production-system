@@ -135,6 +135,9 @@
   }
   function notes(o, c) {
     const { esc, fmt } = U(); const b = c.book; const out = [];
+    // 按图装配(asm3d)：整机写装配依据和待核项，每个零件写它的位置依据（图纸页/尺寸），逐件核对用
+    if (!o.p && b.asm && b.asm.src) out.push(`<p><b>整机装配依据：</b>${esc(b.asm.src)}</p>` + (b.asm.note ? `<p class="warn"><b>装配待核：</b>${esc(b.asm.note)}</p>` : ''));
+    if (o.aw) out.push(`<p><b>装配位置依据：</b>${esc(o.aw)}</p>`);
     if (o.ms === 'v3') out.push(`<p><b>零件实体（v3）：</b>${esc(o.mnote || '')}</p>`);
     else if (o.ms) out.push(`<p><b>零件实体：</b>${esc({ '合格': '外形、孔位取自原图 DXF，重量自检合格', '按下料尺寸': '按 BOM 下料尺寸建的毛坯外形（原图没找到对应轮廓）', '按下料尺寸(外形待核)': '按下料尺寸建，外形待核', '型材(BOM重量差)': '按型材截面和长度建，重量与 BOM 有差异', '车削毛坯': '按车削毛坯建（成品形状以原图为准）' }[o.ms] || o.ms)}${o.mkg ? `，模型算重 ${fmt(o.mkg)} kg` : ''}${o.uw ? `（BOM ${fmt(o.uw)} kg）` : ''}</p>`);
     const up = b.order.filter((k) => k.up && (k.p.startsWith(o.p ? o.p + '.' : '') || !o.p));

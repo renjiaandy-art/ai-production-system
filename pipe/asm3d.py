@@ -110,7 +110,7 @@ def fold(F, t, spec):
 
 # ---------------- 摆放 ----------------
 def placement(axes, mirror_flat_y=None):
-    R = np.array([AX[a] for a in axes], float).T          # 列 = 局部 x,y,z 在整机里的方向
+    R = np.array([AX[a] if isinstance(a, str) else np.array(a, float) / np.linalg.norm(a) for a in axes], float).T   # 列 = 局部 x,y,z 在整机里的方向（可写 ±X/±Y/±Z 或任意向量，如斜板）
     if np.linalg.det(R) > 0: return R, None
     D = np.diag([1, -1, 1]); return R @ D, D               # 左手系：先把零件沿局部 y 镜像
 def shapes_of(faces, Mpart, t, mirrorD, H):
@@ -180,8 +180,9 @@ def main(code, D=None):
                     on = it['on']; host = world_faces[on['part']]; s_, l_ = on['flat']
                     hit = next(((P, Tw, tt) for P, cs, Tw, tt in host if Polygon(P.exterior).buffer(0.5).contains(Point(s_, l_))), None)   # 依附点常在开口中心，忽略孔
                     if hit is None: raise ValueError('%s 依附点不在 %s 上' % (path, on['part']))
-                    P, Tw, tt = hit; pw = (Tw @ np.array([s_, l_, tt, 1]))[:3]
-                    Sv, Lv, Nv = Tw[:3, 0], Tw[:3, 1], Tw[:3, 2]
+                    P, Tw, tt = hit; inside = on.get('side') == 'in'
+                    pw = (Tw @ np.array([s_, l_, 0 if inside else tt, 1]))[:3]
+                    Sv, Lv, Nv = Tw[:3, 0], Tw[:3, 1], Tw[:3, 2] * (-1 if inside else 1)
                     xv = {'s': Sv, '-s': -Sv, 'l': Lv, '-l': -Lv}[on.get('x', 's')]; yv = np.cross(Nv, xv)
                     Rm = np.stack([xv, yv, Nv], 1); Dm = None
                     cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
@@ -230,6 +231,8 @@ def main(code, D=None):
         k.pop('up', None)
         if k['p'] in unplaced: k['up'] = 1
     book['asm'] = {'src': S.get('src', ''), 'note': S.get('note', '')}
+    for path, sp in S['parts'].items():
+        if path in nodes and sp.get('why'): nodes[path]['aw'] = sp['why']
     json.dump(book, open(D + '/book.json', 'w'), ensure_ascii=False, separators=(',', ':'))
     print('%s 装配：%d 个实例，%d 项已摆放，未摆放 %s' % (code, len(inst), len(placed), unplaced or '无'))
     for r in report: print('  ' + r)
