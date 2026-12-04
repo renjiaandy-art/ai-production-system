@@ -85,6 +85,11 @@ def build(code):
             q = o['par']
             while q is not None and 'dw' not in nodes[q]: q = nodes[q]['par']
             if q is not None: o['dwr'] = nodes[q]['dw']; o['item'] = o['p'][len(q) + 1:] if q else o['p']
+    # 整机没有单独总图 → 显示最重的那张一级部件图（通常是机壳焊接图）
+    r0 = nodes.get('')
+    if r0 is not None and 'dw' not in r0:
+        cand = [o for o in nodes.values() if o.get('dw')]
+        if cand: r0['dwr'] = max(cand, key=lambda o: (o['p'].count('.') == 0, o.get('tw') or o.get('uw') or 0))['dw']; r0['dwm'] = 1
     # ---- 整机实例(带 BOM 路径和出现序号) ----
     bycode = collections.defaultdict(list)
     for o in nodes.values():

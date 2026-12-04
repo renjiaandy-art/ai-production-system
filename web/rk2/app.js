@@ -19,8 +19,8 @@
     if (S.models[code]) return S.models[code];
     const [geo, ins] = await Promise.all([J('/d/' + code + '/geo.json'), J('/d/' + code + '/inst.json')]);
     let mesh = null;
-    if (Object.values(geo).some((g) => g.some((s) => s.type === 'mesh'))) {
-      try { const [mj, mb] = await Promise.all([J('/d/' + code + '/mesh.json'), fetch('/d/' + code + '/mesh.bin', { cache: 'no-store' }).then((r) => r.arrayBuffer())]); mesh = { ...mj, buf: mb }; } catch (e) { console.warn('mesh', e); }
+    if (Object.values(geo).some((g) => g.some((s) => s.type === 'mesh' || s.m))) {
+      try { const [mj, mb] = await Promise.all([J('/d/' + code + '/mesh.json'), fetch('/d/' + code + '/mesh.bin', { cache: 'no-cache' }).then((r) => r.arrayBuffer())]); mesh = { ...mj, buf: mb }; } catch (e) { console.warn('mesh', e); }
     }
     ins.list = ins.inst.map((a) => ({ k: a[0], p: a[1], o: a[2], t: a[3], r: a[4] }));
     ins.loc = Object.fromEntries(Object.entries(ins.loc || {}).map(([q, arr]) => [q, arr.map((a) => ({ k: a[0], p: a[1], o: a[2], t: a[3], r: a[4] }))]));

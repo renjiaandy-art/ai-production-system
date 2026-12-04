@@ -62,7 +62,9 @@ def main(src, code=None):
 def install(R, code, name):
     dst = '%s/d/%s' % (WEB, code)
     if os.path.isdir(dst): shutil.rmtree(dst)
+    subprocess.run([RKM + '/cadenv/bin/python3', HERE + '/premesh.py', '%s/mes/web/d/%s' % (R, code)], check=True)   # 多孔板预三角化(三维不卡)
     shutil.copytree('%s/mes/web/d/%s' % (R, code), dst)
+    subprocess.run([RKM + '/cadenv/bin/python3', HERE + '/dwprev.py', code], check=True)      # 原图预览图(看图不卡)
     ix = json.load(open(WEB + '/d/index.json')); ix = [p for p in ix if p['code'] != code]
     ix.append({'code': code, 'name': name, 'short': name.split(' ', 1)[-1]}); json.dump(ix, open(WEB + '/d/index.json', 'w'), ensure_ascii=False)
     cfg = json.load(open(RKM + '/loader.json')); B = 'http://127.0.0.1:8789'; H = {'Authorization': 'Bearer ' + cfg['node_token']}

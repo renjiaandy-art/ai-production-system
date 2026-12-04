@@ -4,6 +4,17 @@
   const pdfCache = {}, boxes = {};
   if (window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = '/lib/pdfjs/pdf.worker.min.js';
   const fileUrl = (code, no) => '/api/file?key=' + encodeURIComponent(no.startsWith('prod/') ? no + '.pdf' : 'drawing/' + code + '/' + no + '.pdf');
+  // 大幅面原图(A0 矢量，几十万条线)在浏览器里逐笔重画很卡 → 优先用导入时预渲染的灰度图(dwprev)，要精确矢量点「打开 PDF」
+  const prevs = {}, pdfPage = (url) => (pdfCache[url] || (pdfCache[url] = pdfjsLib.getDocument({ url }).promise.catch((e) => { delete pdfCache[url]; throw e; }))).then((doc) => doc.getPage(1));
+  function imgPage(code, no) {
+    return (prevs[code] || (prevs[code] = fetch('/d/' + code + '/dwprev/index.json').then((r) => (r.ok ? r.json() : {})).catch(() => ({})))).then(async (ix) => {
+      const q = ix[no]; if (!q) throw new Error('no preview');
+      const bm = await createImageBitmap(await (await fetch('/d/' + code + '/dwprev/' + encodeURIComponent(no) + '.png')).blob());
+      const W = q[0], H = q[1];
+      return { getViewport: ({ scale, offsetX = 0, offsetY = 0 }) => ({ width: W * scale, height: H * scale, scale, offsetX, offsetY }),
+        render: ({ canvasContext: c, viewport: v }) => { c.fillStyle = '#fff'; c.fillRect(0, 0, c.canvas.width, c.canvas.height); c.imageSmoothingQuality = 'high'; c.drawImage(bm, v.offsetX, v.offsetY, W * v.scale, H * v.scale); return { promise: Promise.resolve(), cancel() {} }; } };
+    });
+  }
   function pdfView(el, code, no, note) {
     const { esc } = U(); const url = fileUrl(code, no);
     el.innerHTML = `<div class="pdfbar">${note ? `<span class="nt">${note}</span>` : `<span class="nt">${no.startsWith('prod/') ? '生产图纸' : '原图 ' + esc(no)}</span>`}<span class="grow"></span><button data-z="-">－</button><button data-z="fit">适应</button><button data-z="+">＋</button><a class="btn sm ghost" href="${url}" target="_blank">打开 PDF</a></div><div class="pdfc"><div class="dsheet"><canvas></canvas></div><div class="ld">正在加载原图…</div></div>`;
@@ -26,7 +37,7 @@
     let pinch = null; box.addEventListener('touchstart', (e) => { if (e.touches.length === 2) pinch = [Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY), zoom]; }, { passive: true });
     box.addEventListener('touchmove', (e) => { if (pinch && e.touches.length === 2) { const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY); setZ(Math.max(0.3, Math.min(12, pinch[1] * d / pinch[0]))); } }, { passive: true });
     box.addEventListener('touchend', () => (pinch = null));
-    (pdfCache[url] || (pdfCache[url] = pdfjsLib.getDocument({ url }).promise)).then(async (doc) => { page = await doc.getPage(1); el.querySelector('.ld').remove(); render(); new ResizeObserver(() => { if (zoom === 1) render(); }).observe(box); })
+    (no.startsWith('prod/') ? pdfPage(url) : imgPage(code, no).catch(() => pdfPage(url))).then(async (pg) => { page = pg; el.querySelector('.ld').remove(); render(); new ResizeObserver(() => { if (zoom === 1) render(); }).observe(box); })
       .catch((e) => { delete pdfCache[url]; el.querySelector('.ld').textContent = '原图读取失败：' + e.message; });
   }
   // ---------- 生产图纸 ----------
@@ -133,6 +144,7 @@
     const { esc } = U();
     if (tab === '原图') {
       if (o.dw) return pdfView(el, c.code, o.dw);
+      if (o.dwr && o.dwm) return pdfView(el, c.code, o.dwr, `客户没有提供整机总图，这里显示主要部件图 <b>${esc(o.dwr)}</b>；全部原图见左侧「图纸目录」`);
       if (o.dwr) return pdfView(el, c.code, o.dwr, `本件没有单独的零件图，见上级图 <b>${esc(o.dwr)}</b> 明细栏件号 <b>${esc((o.item || '').split('.').pop())}</b>`);
       el.innerHTML = '<div class="em">客户没有提供这一项的图纸（外购/标准件按规格采购）。</div>'; return;
     }

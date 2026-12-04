@@ -55,7 +55,7 @@
       return EX;
     }               // v4 真实实体的三角网格：mesh.bin(坐标 float32 + 三角 uint32) + mesh.json 索引
     function shapeGeo(s) {
-      if (s.type === 'mesh') {
+      if (s.type === 'mesh' || (s.m && MESH && MESH.parts[s.m])) {      // 多孔板导入时已预三角化(premesh.py)
         const ix = MESH && MESH.parts[s.m]; const g = new THREE.BufferGeometry();
         if (ix) {
           const pos = new Float32Array(MESH.buf, ix[0] * 4, ix[1] * 3); const idx = new Uint32Array(MESH.buf, MESH.posBytes + ix[2] * 4, ix[3] * 3);
