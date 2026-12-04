@@ -51,13 +51,13 @@ def read_flat(dxf):
             if e.closed: p.append(p[0])
             ls += [LineString([p[i], p[i + 1]]) for i in range(len(p) - 1) if p[i] != p[i + 1]]
         elif L == 'BEND' and ty == 'LINE': bl.append(((e.dxf.start.x, e.dxf.start.y), (e.dxf.end.x, e.dxf.end.y)))
-    polys = sorted(polygonize(unary_union(ls)), key=lambda P: -P.area) if ls else []
+    polys = sorted((Polygon(P.exterior) for P in polygonize(unary_union(ls))), key=lambda P: -P.area) if ls else []   # 按外轮廓围的范围排(框类零件内孔面积比框边大)
     big = max(circ, key=lambda c: c[2]) if circ else None
     if big and (not polys or Point(big[0], big[1]).buffer(big[2]).area > polys[0].area * 1.05):   # 圆板：最大的圆就是外形
         outer = Point(big[0], big[1]).buffer(big[2], 32); circ = [c for c in circ if c is not big]
         polys = [outer] + polys
     if not polys: raise ValueError('下料图没有封闭外形: ' + dxf)
-    outer = polys[0]; inner = [P for P in polys[1:] if P.within(outer.buffer(0.01)) and P.area < outer.area * 0.6]
+    outer = polys[0]; inner = [P for P in polys[1:] if P.within(outer.buffer(0.01)) and P.area < outer.area * 0.98]
     # 外形内的小封闭环 = 非圆开口
     keep = []
     for P in inner:
@@ -178,7 +178,7 @@ def main(code, D=None):
                 Rm, Dm = placement(it['axes'])
                 if 'on' in it:                                 # 贴在另一零件(折弯件)的展开图某点外表面
                     on = it['on']; host = world_faces[on['part']]; s_, l_ = on['flat']
-                    hit = next(((P, Tw, tt) for P, cs, Tw, tt in host if P.buffer(0.5).contains(Point(s_, l_))), None)
+                    hit = next(((P, Tw, tt) for P, cs, Tw, tt in host if Polygon(P.exterior).buffer(0.5).contains(Point(s_, l_))), None)   # 依附点常在开口中心，忽略孔
                     if hit is None: raise ValueError('%s 依附点不在 %s 上' % (path, on['part']))
                     P, Tw, tt = hit; pw = (Tw @ np.array([s_, l_, tt, 1]))[:3]
                     Sv, Lv, Nv = Tw[:3, 0], Tw[:3, 1], Tw[:3, 2]
