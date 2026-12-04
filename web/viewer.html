@@ -1,0 +1,30 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"><meta name="robots" content="noindex,nofollow">
+<title>三维进度</title>
+<style>
+html,body{margin:0;height:100%;background:#1d2330;color:#e8edf3;font:14px/1.5 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;overflow:hidden}
+#cv{position:fixed;inset:0}
+#top{position:fixed;left:0;right:0;top:0;padding:8px 12px;background:rgba(20,25,35,.88);display:flex;align-items:center;gap:14px;font-size:14px;z-index:3}
+#top b{font-size:16px}#pw{flex:1;height:12px;background:#3a4256;border-radius:6px;overflow:hidden;max-width:360px}#pbar{height:100%;background:#3fbf5a;width:0;transition:width .6s}
+#panel{position:fixed;right:0;top:44px;bottom:54px;width:320px;overflow:auto;background:rgba(20,25,35,.92);padding:8px 10px;z-index:2}
+.pr{border-bottom:1px solid #2c3750;padding:6px 0;cursor:pointer}.pr .d{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px}.pr small{color:#9aa6b8}
+.ch{display:inline-block;margin:3px 4px 0 0;padding:0 7px;border-radius:9px;color:#fff;font-size:12px;line-height:19px}
+.pb{height:5px;background:#3a4256;border-radius:3px;margin-top:3px}.pb i{display:block;height:100%;background:#3fbf5a;border-radius:3px}
+#card{position:fixed;left:8px;top:52px;max-width:44%;background:rgba(255,176,32,.96);color:#222;padding:8px 10px;border-radius:8px;display:none;z-index:3}
+#lg{position:fixed;left:8px;bottom:62px;font-size:12px;background:rgba(20,25,35,.8);padding:5px 8px;border-radius:6px;z-index:2}#lg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 3px 0 8px}
+#bar{position:fixed;left:0;right:0;bottom:0;padding:8px 10px;background:rgba(20,25,35,.92);display:flex;gap:6px;flex-wrap:wrap;align-items:center;z-index:3}
+button{background:#33405a;color:#fff;border:0;border-radius:6px;padding:8px 12px;font-size:14px}
+body.screen #bar,body.screen #lg{display:none}body.screen #panel{width:30%;font-size:20px;top:64px;bottom:0}body.screen #top{font-size:22px;padding:12px 18px}body.screen #top b{font-size:28px}
+body.screen .pb{height:10px}body.screen .pr small{font-size:16px}
+#req{position:fixed;left:2%;right:2%;top:50px;bottom:60px;background:rgba(20,25,35,.97);border:1px solid #33405a;border-radius:10px;padding:10px 14px;overflow:auto;z-index:5;display:none}#req table{width:100%;border-collapse:collapse;font-size:13px}#req th,#req td{border-bottom:1px solid #2c3750;padding:4px;text-align:left}#req .n{text-align:right}
+#ship{position:fixed;left:2%;right:2%;top:50px;bottom:60px;background:rgba(20,25,35,.97);border:1px solid #33405a;border-radius:10px;padding:10px 14px;overflow:auto;z-index:5;display:none}#ship table{width:100%;border-collapse:collapse;font-size:13px}#ship th,#ship td{border-bottom:1px solid #2c3750;padding:4px;text-align:left}#ship .n{text-align:right}#ship input{width:80px;padding:4px;background:#222a3a;color:#fff;border:1px solid #445}#ship .big{font-size:20px;color:#7fe08f}
+#msg{position:fixed;inset:0;display:none;align-items:center;justify-content:center;font-size:20px;color:#9aa6b8;z-index:1}
+@media(max-width:700px){#panel{width:58%}}
+</style></head><body>
+<div id="cv"></div><div id="msg"></div>
+<div id="top"><b id="ttl">三维进度</b><span>总进度 <b id="pct">–</b></span><div id="pw"><div id="pbar"></div></div><span id="clk" style="margin-left:auto"></span></div>
+<div id="card"></div><div id="edit" style="position:fixed;right:8px;bottom:52px;width:300px;background:rgba(255,255,255,.96);color:#222;padding:8px;border-radius:8px;display:none;z-index:4;font-size:13px"></div><div id="req"></div><div id="ship"></div><div id="panel"></div>
+<div id="lg"><i style="background:#7a2a2a"></i>未开始<i style="background:#2d6a9f"></i>刚开工<i style="background:#d9b21f"></i>进行中<i style="background:#e08a1e"></i>接近完成<i style="background:#3fbf5a"></i>完成<i style="background:#6b7480"></i>无进度数据　｜　双击零件 → 打开它的安装施工图</div>
+<div id="bar"><button data-v="iso">立体</button><button data-v="top">俯视</button><button data-v="side">侧视</button><button data-v="front">端视</button>
+<span>爆炸</span><input id="ex" type="range" min="0" max="100" value="0" style="width:90px"><button id="b_rot">自动旋转</button><button id="b_pn">面板</button><button id="b_all" title="快捷键 A">全部显示(A)</button><button id="b_src">补画件着色</button><button id="b_edit">编辑/批注</button><button id="b_req">请购单</button><button id="b_ship">发货估算</button></div>
+<script src="/lib/three.min.js"></script><script src="/lib/OrbitControls.js"></script><script src="/viewer.js"></script></body></html>

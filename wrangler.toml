@@ -1,0 +1,8 @@
+name = "rk-mes"
+pages_build_output_dir = "web"
+compatibility_date = "2026-05-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "rk-db"
+database_id = "local"

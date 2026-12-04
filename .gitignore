@@ -1,0 +1,49 @@
+# 数据与客户资料不进仓库（只开源代码）
+web/d/
+state/
+rkdata/
+jobs/
+import/
+import_chunks/
+cadcache/
+overrides/
+dev/
+gate/snap/
+gate/ov/
+gate/reviews/
+gate/errors/
+gate/pending/
+ag/data/
+projects/
+shots/
+.wrangler/
+node_modules
+node
+cadenv
+cloudflared
+# 密钥/本机配置
+loader.json
+*.token
+*.token.off
+tunnel.*
+.env
+*.cred
+# 日志与备份
+*.log
+*.trace
+*.bak
+*.bak_*
+*.bak*
+backup/
+__pycache__/
+.DS_Store
+# 旧项目(容凯/迈兹)的客户知识与智能体任务记录、内网加入脚本
+ag/kb/
+gate/approved/
+gate/asmtmp_*/
+gate/board.json
+gate/lock
+gate/tasks_lock.json
+web/join/
+web/m/
+pipe/bends_spec.json

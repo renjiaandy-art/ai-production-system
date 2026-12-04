@@ -1,0 +1,81 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><meta name="robots" content="noindex,nofollow">
+<title>荣凯机械 · 车间大屏</title>
+<style>
+:root{--bg:#10151f;--card:#1a2232;--line:#2a3550;--tx:#e8edf3;--mu:#8d9ab0;--ac:#3fbf5a;--bl:#4aa3ff;--or:#ffb020}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--bg);color:var(--tx);font:14px/1.45 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
+#app{position:fixed;inset:0;display:grid;grid-template-rows:42px 1fr 46px;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+#hd{display:flex;align-items:center;gap:12px;padding:0 14px;background:linear-gradient(90deg,#16203a,#10151f);border-bottom:1px solid var(--line)}
+#hd .lg{width:26px;height:26px;border-radius:7px;background:linear-gradient(135deg,#3fbf5a,#2d6a9f);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:15px}
+#hd b{font-size:17px;letter-spacing:1px}#hd .sub{color:var(--mu);font-size:12px}#hd .r{margin-left:auto;display:flex;gap:14px;align-items:center;color:var(--mu);font-size:13px}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#6b7480;margin-right:5px}.dot.on{background:var(--ac);box-shadow:0 0 6px var(--ac)}
+#mn{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:10px;padding:10px;min-height:0}
+#vw{position:relative;background:#1d2330;border:1px solid var(--line);border-radius:12px;overflow:hidden;min-height:0}
+#vw iframe{position:absolute;inset:0;width:100%;height:100%;border:0;opacity:0;transition:opacity .6s}#vw iframe.on{opacity:1}
+#cap{position:absolute;left:10px;top:8px;right:10px;display:flex;align-items:center;gap:8px;pointer-events:none;z-index:2}
+#cap .t{background:rgba(16,21,31,.78);padding:5px 11px;border-radius:8px;font-size:15px;font-weight:600;pointer-events:auto}#cap .t small{color:var(--mu);font-weight:400;margin-left:6px}
+#ctl{position:absolute;left:10px;bottom:8px;display:flex;gap:6px;z-index:2}
+#ctl button{background:rgba(16,21,31,.78);color:var(--tx);border:1px solid var(--line);border-radius:8px;padding:6px 12px;font-size:14px}
+#dots{position:absolute;right:10px;bottom:14px;display:flex;gap:4px;z-index:2}#dots i{width:6px;height:6px;border-radius:3px;background:#4a566f}#dots i.on{background:var(--ac);width:16px}
+#side{display:flex;flex-direction:column;gap:8px;min-height:0;overflow:auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.card h4{margin:0 0 6px;font-size:13px;color:var(--mu);font-weight:500;display:flex;justify-content:space-between}
+.kp{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}.kp div{text-align:center}.kp b{display:block;font-size:22px;line-height:1.1}.kp span{font-size:11px;color:var(--mu)}
+.pj{margin-bottom:8px}.pj:last-child{margin-bottom:0}.pj .n{display:flex;justify-content:space-between;font-size:14px}.pj .n small{color:var(--mu)}
+.bar{height:8px;background:#2a3550;border-radius:4px;margin-top:4px;overflow:hidden}.bar i{display:block;height:100%;background:linear-gradient(90deg,#2d6a9f,#3fbf5a);border-radius:4px;transition:width .8s}
+.tr{display:grid;grid-template-columns:64px 1fr 44px;align-items:center;gap:8px;font-size:12px;margin:4px 0}.tr .bar{margin:0;height:6px}.tr em{font-style:normal;color:var(--mu);text-align:right}
+.fd{font-size:12px;color:#c4cddc;padding:3px 0;border-bottom:1px dashed var(--line)}.fd:last-child{border:0}.em{color:var(--mu);font-size:12px;padding:4px 0}
+#nv{display:flex;background:#0d121b;border-top:1px solid var(--line)}
+#nv a{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;color:var(--mu);text-decoration:none;font-size:14px}#nv a.on{color:#fff;background:#18233a;box-shadow:inset 0 2px 0 var(--ac)}#nv a:active{background:#1e2c48}
+#side::-webkit-scrollbar{display:none}#hd b,#nv a{white-space:nowrap}#hd .r span{white-space:nowrap}
+@media (max-width:600px){#hd .sub{display:none}#nv a{font-size:13px}#nv a.on{padding:0 4px}}
+@media (orientation:portrait){#mn{grid-template-columns:1fr;grid-template-rows:46% 1fr}#app{grid-template-rows:42px 1fr 50px}}
+</style></head><body>
+<div id="app">
+ <div id="hd"><div class="lg">荣</div><b>荣凯机械</b><span class="sub">生产管理系统 · 车间大屏</span>
+  <div class="r"><span><i class="dot" id="od"></i><span id="ot">连接中</span></span><span id="clk"></span></div></div>
+ <div id="mn">
+  <div id="vw"><div id="cap"><div class="t"><span id="cn">加载中…</span><small id="cs"></small></div></div>
+   <div id="ctl"><button id="pv">‹</button><button id="pp">暂停轮播</button><button id="nx">›</button></div><div id="dots"></div></div>
+  <div id="side">
+   <div class="card"><h4><span>生产概况</span><span id="up"></span></h4><div class="kp"><div><b id="k1">–</b><span>项目</span></div><div><b id="k2">–</b><span>部件总成</span></div><div><b id="k3">–</b><span>零件种类</span></div><div><b id="k4">–</b><span>今日完成</span></div></div></div>
+   <div class="card"><h4><span>项目进度</span></h4><div id="pjs"><div class="em">加载中…</div></div></div>
+   <div class="card"><h4><span>工序进度</span><span id="pjn"></span></h4><div id="trs"><div class="em">加载中…</div></div></div>
+   <div class="card"><h4><span>最新动态</span></h4><div id="fds"><div class="em">加载中…</div></div></div>
+  </div></div>
+ <div id="nv"><a class="on" href="/phone.html">大屏</a><a href="/#/n/CAB210/">总装·BOM</a><a href="/#/cls/CAB210/laser">加工分类</a><a href="/#/cls/CAB210/dwg">图纸</a><a href="/#/buy/CAB210/">材料请购</a><a href="/#/prog/CAB210/">生产进度</a></div>
+</div>
+<script>
+const $=(s)=>document.querySelector(s);const api=(p)=>fetch('/api'+p,{cache:'no-store'}).then((r)=>r.json());
+let list=[],idx=0,paused=false,timer=null,fr=[null,null],cur=0;
+const clk=()=>{const d=new Date();$('#clk').textContent=d.toLocaleString('zh-CN',{hour12:false,month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})};setInterval(clk,10000);clk();
+/* v3：轮播用 v2 数据(整机 + 一级部件)，和系统里的三维始终一致 */
+async function v2list(){const ix=await (await fetch('/d/index.json',{cache:'no-store'})).json();const out=[];
+  for(const pj of ix){const b=await (await fetch('/d/'+pj.code+'/book.json',{cache:'no-store'})).json();out.push({v2:1,code:pj.code,p:'',name:'整机总装 '+(b.tree.no||''),pname:pj.name});
+    (b.tree.kids||[]).filter((k)=>k.k==='assembly'&&k.kids&&k.kids.length>3).forEach((k)=>out.push({v2:1,code:pj.code,p:k.p,name:(k.no?k.no+' ':'')+k.n,pname:pj.name,code2:k.no||k.p}))}
+  return out}
+function show(i){if(!list.length)return;idx=(i+list.length)%list.length;const a=list[idx];const nx=1-cur;
+  let f=fr[nx];if(f)f.remove();f=document.createElement('iframe');f.src=a.v2?('/screen3d.html?code='+a.code+'&p='+encodeURIComponent(a.p)):('/viewer.html?mode=view&clean=1&rot=1&asm='+a.id);f.allow='fullscreen';
+  f.onload=()=>{f.classList.add('on');if(fr[cur])fr[cur].classList.remove('on');cur=nx};fr[nx]=f;$('#vw').insertBefore(f,$('#cap'));
+  $('#cn').textContent=a.name;$('#cs').textContent=a.pname+' · '+(a.code2||a.code)+'　'+(idx+1)+'/'+list.length;
+  $('#dots').innerHTML=list.map((_,k)=>'<i class="'+(k===idx?'on':'')+'"></i>').join('');}
+function tick(){clearInterval(timer);timer=setInterval(()=>{if(!paused)show(idx+1)},30000)}
+$('#nx').onclick=()=>{show(idx+1);tick()};$('#pv').onclick=()=>{show(idx-1);tick()};$('#pp').onclick=()=>{paused=!paused;$('#pp').textContent=paused?'继续轮播':'暂停轮播'};
+async function load(){
+  try{const [pj,db]=await Promise.all([api('/projects'),api('/dashboard')]);
+    $('#od').classList.add('on');$('#ot').textContent='系统在线';
+    const ps=pj.projects.slice().sort((a,b)=>a.id-b.id);
+    if(!list.length){try{list=await v2list()}catch(e){list=[]}
+      if(!list.length){list=ps.flatMap((p)=>p.assemblies.filter((a)=>a.model_type).map((a)=>({...a,pname:p.name,pcode:p.code})));const top=list.filter((a)=>/^1-/.test(a.code));const rest=list.filter((a)=>!/^1-/.test(a.code));list=top.concat(rest)}
+      if(list.length){show(0);tick()}else $('#cn').textContent='还没有可显示的三维模型'}
+    $('#k1').textContent=ps.length;$('#k2').textContent=ps.reduce((s,p)=>s+p.n_asm,0);$('#k3').textContent=ps.reduce((s,p)=>s+p.n_parts,0);
+    $('#k4').textContent=db.today.reduce((s,t)=>s+(t.n||0),0);$('#up').textContent='';
+    $('#pjs').innerHTML=db.projects.map((p)=>'<div class="pj"><div class="n"><span>'+p.name+'</span><b>'+p.pct+'%</b></div><div class="bar"><i style="width:'+p.pct+'%"></i></div></div>').join('')||'<div class="em">暂无项目</div>';
+    const cp=db.projects[0];if(cp){$('#pjn').textContent=cp.code;const nm=(c)=>(db.trades.find((t)=>t.code===c)||{}).name||c;const ord=(c)=>db.trades.findIndex((t)=>t.code===c);
+      $('#trs').innerHTML=cp.trades.slice().sort((a,b)=>ord(a.trade)-ord(b.trade)).map((t)=>'<div class="tr"><span>'+nm(t.trade)+'</span><div class="bar"><i style="width:'+(t.req?100*t.done/t.req:0)+'%"></i></div><em>'+t.done+'/'+t.req+'</em></div>').join('')}
+    const fd=db.feed.filter((f)=>f.kind==='done').slice(0,6);
+    $('#fds').innerHTML=fd.length?fd.map((f)=>'<div class="fd">'+f.uname+' · '+f.name+' +'+f.delta+'</div>').join(''):'<div class="em">暂无报工记录。工人扫码报工后，这里实时滚动显示。</div>';
+  }catch(e){$('#od').classList.remove('on');$('#ot').textContent='连接中断，重试中…'}}
+let lc=0,lt=0;document.querySelector('.lg').onclick=()=>{const n=Date.now();lc=n-lt<1500?lc+1:1;lt=n;if(lc>=5&&window.RK){lc=0;RK.settings()}};
+load();setInterval(load,20000);
+</script></body></html>

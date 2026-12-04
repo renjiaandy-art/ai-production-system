@@ -1,0 +1,22 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>荣凯机械 · 整机三维</title>
+<style>html,body{margin:0;height:100%;background:#1c2230;overflow:hidden;font-family:system-ui,"PingFang SC","Microsoft YaHei",sans-serif}#v{position:absolute;inset:0}#cap{position:absolute;left:14px;bottom:12px;color:#dfe6f0;font-size:14px;text-shadow:0 1px 3px #000}#cap b{font-size:18px;display:block}</style>
+<script src="/lib/three.min.js"></script><script src="/lib/OrbitControls.js"></script><script src="/rk2/v3d.js"></script></head>
+<body><div id="v"></div><div id="cap"></div>
+<script>
+/* 车间大屏用：按 v2 数据(book/geo/inst)显示整机或某个部件，自动旋转。参数 code=项目 p=BOM序号(可空=整机) */
+(async function () {
+  const q = new URLSearchParams(location.search); const code = q.get('code') || 'CAB210'; const p = q.get('p') || '';
+  const J = (u) => fetch(u, { cache: 'no-store' }).then((r) => r.json());
+  const [book, geo, ins] = await Promise.all([J('/d/' + code + '/book.json'), J('/d/' + code + '/geo.json'), J('/d/' + code + '/inst.json')]);
+  const by = {}; (function w(o) { by[o.p] = o; (o.kids || []).forEach(w); })(book.tree);
+  let mesh = null;
+  if (Object.values(geo).some((g) => g.some((s) => s.type === 'mesh'))) { try { const [mj, mb] = await Promise.all([J('/d/' + code + '/mesh.json'), fetch('/d/' + code + '/mesh.bin').then((r) => r.arrayBuffer())]); mesh = { ...mj, buf: mb }; } catch (e) {} }
+  const V = RK3D(document.getElementById('v')); V.setGeo(geo, mesh);
+  let list = ins.inst.map((a) => ({ k: a[0], p: a[1], o: a[2], t: a[3], r: a[4] })).filter((it) => !p || it.p === p || it.p.startsWith(p + '.'));
+  if (!list.length && p) { const lq = Object.keys(ins.loc || {}).find((q) => p === q || p.startsWith(q + '.')); if (lq) list = ins.loc[lq].map((a) => ({ k: a[0], p: a[1], o: a[2], t: a[3], r: a[4] })).filter((it) => it.p === p || it.p.startsWith(p + '.')); }
+  V.show(list); V.view('iso'); V.spin(q.get('rot') !== '0', 1.0);
+  const o = p ? by[p] : book.tree;
+  document.getElementById('cap').innerHTML = '<b>' + (o ? (o.no ? o.no + ' ' : '') + o.n : book.name) + '</b>' + book.name;
+})();
+</script></body></html>

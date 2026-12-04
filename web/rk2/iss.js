@@ -1,0 +1,61 @@
+/* 问题清单：图纸/BOM 待确认 + 建模待完善 + 设计师提出；点「已解决」立即保存、立即刷新 */
+(function () {
+  const U = () => window.RKU; const C = {};
+  async function load(code, force) {
+    if (C[code] && !force) return C[code];
+    const [stat, srv] = await Promise.all([fetch('/d/' + code + '/issues.json', { cache: 'no-cache' }).then((r) => r.ok ? r.json() : []).catch(() => []), fetch('/api/issues?code=' + code, { cache: 'no-store' }).then((r) => r.ok ? r.json() : { state: {}, custom: [] }).catch(() => ({ state: {}, custom: [], err: 1 }))]);
+    const items = stat.concat(srv.custom.map((x) => ({ id: 'c' + x.id, type: '设计师提出', title: x.title, text: x.text, no: x.no, paths: x.path ? [x.path] : [], src: (x.by || '') + ' ' + new Date(x.ts * 1000).toLocaleDateString('zh-CN') })));
+    items.forEach((it) => (it.st = srv.state[it.id] || { status: 'open' }));
+    return (C[code] = { items, err: srv.err });
+  }
+  const openN = (c) => c.items.filter((x) => x.st.status !== 'done').length;
+  async function badge(code) { const c = await load(code); const e = document.getElementById('issn'); if (e) e.textContent = openN(c) || ''; }
+  async function setStatus(code, it, status, note) {
+    const r = await fetch('/api/issues', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, id: it.id, status, note }) });
+    const j = await r.json(); if (!r.ok) throw new Error(j.error || r.status); it.st = { status, note, by: j.by, ts: j.ts }; badge(code);
+  }
+  const TYPES = ['图纸/BOM待确认', '建模待完善', '设计师提出'];
+  function card(code, it) {
+    const { esc } = U(); const done = it.st.status === 'done';
+    return `<div class="iss ${done ? 'done' : ''}" data-id="${it.id}"><div class="ih"><span class="ity t${TYPES.indexOf(it.type)}">${it.type}</span><b>${esc(it.title)}</b>${it.no ? `<span class="ino">${esc(it.no)}</span>` : ''}<span class="grow"></span>${done ? `<span class="ok">✓ 已解决 ${esc(it.st.by || '')} ${it.st.ts ? new Date(it.st.ts * 1000).toLocaleDateString('zh-CN') : ''}</span><button class="btn sm ghost" data-a="open">重新打开</button>` : `<button class="btn sm" data-a="done">已解决</button>`}</div>
+      <div class="it">${esc(it.text)}</div>${it.st.note ? `<div class="inote">处理意见：${esc(it.st.note)}</div>` : ''}
+      <div class="ip">${it.paths.slice(0, 12).map((p) => `<a href="#/n/${code}/${p}?tab=${encodeURIComponent('建模说明')}">${p}</a>`).join('')}${it.paths.length > 12 ? '…' : ''}<span class="isrc">${esc(it.src || '')}</span></div></div>`;
+  }
+  async function act(code, root, e, c, re) {
+    const b = e.target.closest('[data-a]'); if (!b) return; const id = b.closest('.iss').dataset.id; const it = c.items.find((x) => x.id === id);
+    try {
+      if (b.dataset.a === 'done') { const note = prompt('处理意见（可不填，例如：按图纸为准 / 已改 BOM / 正确值是…）', '') ; if (note === null) return; await setStatus(code, it, 'done', note); }
+      if (b.dataset.a === 'open') await setStatus(code, it, 'open', '');
+      re();
+    } catch (er) { alert('保存失败：' + er.message); }
+  }
+  let filt = { s: 'open', t: '' };
+  async function page(main, b) {
+    const { esc } = U(); const code = b.code; const c = await load(code, true);
+    const draw = () => {
+      const L = c.items.filter((x) => (filt.s === 'all' || (filt.s === 'open') === (x.st.status !== 'done')) && (!filt.t || x.type === filt.t));
+      const cnt = (t, s) => c.items.filter((x) => (!t || x.type === t) && (s === 'all' || (s === 'open') === (x.st.status !== 'done'))).length;
+      main.innerHTML = `<div class="page"><h2>问题清单<small>${esc(b.name)} · 图纸里要和设计师沟通的问题、三维还要完善的地方；处理完点「已解决」立即生效</small></h2>
+        ${c.err ? '<div class="warn">状态服务读不到，只能看不能改</div>' : ''}
+        <div class="kpis"><div><b class="red">${cnt('', 'open')}</b><span>未解决</span></div><div><b class="green">${cnt('', 'done')}</b><span>已解决</span></div>${TYPES.map((t) => `<div><b>${cnt(t, 'open')}</b><span>${t}（未解决）</span></div>`).join('')}</div>
+        <div class="tabs2"><a data-s="open" class="${filt.s === 'open' ? 'on' : ''}">未解决</a><a data-s="done" class="${filt.s === 'done' ? 'on' : ''}">已解决</a><a data-s="all" class="${filt.s === 'all' ? 'on' : ''}">全部</a><span style="width:14px"></span>${['', ...TYPES].map((t) => `<a data-t="${t}" class="${filt.t === t ? 'on' : ''}">${t || '全部类型'}</a>`).join('')}<span class="grow"></span><button class="btn sm" id="iadd">＋ 新增问题</button><button class="btn sm ghost" id="iprn">打印</button></div>
+        <div id="ilist">${TYPES.filter((t) => L.some((x) => x.type === t)).map((t) => `<h3 class="ig">${t}（${L.filter((x) => x.type === t).length}）</h3>` + L.filter((x) => x.type === t).map((x) => card(code, x)).join('')).join('') || '<div class="em">没有符合条件的问题。</div>'}</div><div id="dlg"></div></div>`;
+      main.querySelector('.tabs2').onclick = (e) => { const a = e.target.closest('a'); if (!a) return; if (a.dataset.s) filt.s = a.dataset.s; if (a.dataset.t != null) filt.t = a.dataset.t; draw(); };
+      main.querySelector('#ilist').onclick = (e) => act(code, main, e, c, draw);
+      main.querySelector('#iprn').onclick = () => RKDOC.printHtml(`<h2>${esc(b.name)} · 问题清单（${filt.s === 'open' ? '未解决' : filt.s === 'done' ? '已解决' : '全部'}）</h2>` + main.querySelector('#ilist').innerHTML.replace(/<button[^>]*>[^<]*<\/button>/g, ''), 'portrait');
+      main.querySelector('#iadd').onclick = () => {
+        const d = main.querySelector('#dlg'); d.innerHTML = `<div class="mask"><div class="box"><h3>新增问题</h3><label>BOM序号<input id="ap" placeholder="如 1.1.1.12（可不填）"></label><label>标题<input id="at" placeholder="一句话说清是什么问题"></label><label>说明<input id="ax" placeholder="哪里不对、正确应该是什么"></label><div class="row"><span class="grow"></span><button class="btn sm ghost" id="dx">取消</button><button class="btn sm" id="dok">保存</button></div></div></div>`;
+        d.querySelector('#dx').onclick = () => (d.innerHTML = '');
+        d.querySelector('#dok').onclick = async () => { const path = d.querySelector('#ap').value.trim(), title = d.querySelector('#at').value.trim(); if (!title) return alert('标题要填'); if (path && !b.by[path]) return alert('BOM 里没有序号 ' + path); const o = b.by[path]; const r = await fetch('/api/issues/add', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, path, no: o ? (o.no || o.dwr || '') : '', title, text: d.querySelector('#ax').value.trim() }) }); if (!r.ok) return alert('保存失败'); d.innerHTML = ''; Object.assign(c, await load(code, true)); badge(code); draw(); };
+      };
+    };
+    draw(); badge(code);
+  }
+  async function nodeList(el, code, p) {
+    const c = await load(code); const L = c.items.filter((x) => x.paths.some((q) => q === p || q.startsWith(p ? p + '.' : '') || (p && p.startsWith(q + '.') && x.type !== '建模待完善')));
+    if (!L.length) { el.innerHTML = ''; return; }
+    const re = () => { el.innerHTML = `<h4 class="ig">相关问题（未解决 ${L.filter((x) => x.st.status !== 'done').length} / 共 ${L.length}）</h4>` + L.slice(0, 40).map((x) => card(code, x)).join(''); };
+    re(); el.onclick = (e) => act(code, el, e, c, re);
+  }
+  window.RKISS = { load, page, badge, nodeList };
+})();
