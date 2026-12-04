@@ -96,9 +96,9 @@ def write_pdf(g, f, info):
     tb = fig.add_axes([0.05, 0.03, 0.9, 0.13]); tb.axis('off')
     rows = [['零件', info['name'], '图号', info['dno'], '序号', info['find']], ['材质', 'Q235B', '板厚', 't%g' % info['t'], '件数', '%g 件/台' % info['qty']],
             ['下料尺寸', '%d×%d' % (info['L'], info['W']), '孔', ('  '.join('Ø%g×%d' % (d, n) for d, n in hc.most_common(5)) or '无'), '来源', info['src_txt']],
-            ['下料图', info['dxf'][:60], '状态', info['flag'] or '可直接用', '出图', 'AI生产系统']]
+            ['下料图', info['dxf'][:60], '状态', (info['flag'][:28] + '…') if len(info['flag']) > 28 else (info['flag'] or '可直接用'), '出图', 'AI生产系统']]
     t = tb.table(cellText=rows, loc='center', cellLoc='left', colWidths=[0.07, 0.33, 0.06, 0.24, 0.06, 0.24]); t.auto_set_font_size(False); t.set_fontsize(8); t.scale(1, 1.5)
-    if info['flag']: fig.text(0.05, 0.94, '★ ' + info['flag'], color='red', fontsize=12)
+    if info['flag']: fig.text(0.05, 0.94, '★ ' + (info['flag'][:70] + ('…（详见核对清单）' if len(info['flag']) > 70 else '')), color='red', fontsize=12)
     fig.savefig(f); plt.close(fig)
 # ---------- 主流程 ----------
 def main(code, hm_file, libroot):
