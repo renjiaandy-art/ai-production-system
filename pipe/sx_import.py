@@ -39,8 +39,11 @@ def main(src, code=None):
     put_dw(root)
     sh([PY, 'to_mes.py', code], env)
     HM = RKM + '/projects/histmatch.json'; LIB = os.environ.get('SX_LIB', os.path.expanduser('~/mnt/sanxin/图纸库/00 西门子/2026'))
+    stps = glob.glob(src + '/*.stp') + glob.glob(src + '/*.STEP') + glob.glob(src + '/*.step')
+    if stps: sh([PY, '-W', 'ignore', 'sx_step.py', code, stps[0]], env)      # 客户三维 → 平板件几何
     sh([PY, '-W', 'ignore', 'sx_dxf.py', code, HM, LIB], env)          # 下料图 + 生产图纸 + 零件三维
     sh([PY, 'gen_book.py', code], env)
+    if stps: sh([PY, '-W', 'ignore', 'sx_mesh.py', code, stps[0]], env)      # 整机真实三维
     for s in ('gen_issues.py', 'gen_bomxls.py'):
         try: sh([PY, s, code], env)
         except SystemExit as e: print('跳过', s, e)

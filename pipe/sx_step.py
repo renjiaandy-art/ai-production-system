@@ -121,5 +121,6 @@ def main(code, stp):
         pn = pn_of.get(k['path'])
         json.dump(g, open('%s/overrides/%s.json' % (R, pn), 'w')); n += 1
         print(k['path'], 't%g' % t, '%dx%d' % (L, W), '←', name, kind, 'holes', len(circles))
+    json.dump({v[1]: k for k, v in assign.items()}, open(R + '/overrides/_map.json', 'w'))
     print('三维提取', n, '/', len(plates))
 if __name__ == '__main__': main(*sys.argv[1:3])

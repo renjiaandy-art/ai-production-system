@@ -117,7 +117,11 @@ def main(code, hm_file, libroot):
         L, W, t = k['L'], k['W'], k['H']; flag = ''; src_txt = ''
         ovf = '%s/%s.json' % (ov_dir, pn)
         if os.path.exists(ovf):
-            g = json.load(open(ovf)); cls = 'S'; src_txt = '客户三维 ' + g.get('src', ''); flag = g.get('flag', '')
+            g = json.load(open(ovf)); src = g.get('src', '')
+            if src.startswith('原图'):
+                cls = 'R'; src_txt = src[:60]; cf = {'high': '高', 'medium': '中', 'low': '低'}.get(g.get('confidence', ''), '?')
+                flag = '读原图生成(把握%s)：%s' % (cf, g.get('flag', '')) if g.get('confidence') != 'high' or g.get('flag') else ''
+            else: cls = 'S'; src_txt = '客户三维 ' + src; flag = g.get('flag', '')
             g = dict(segs=[tuple(map(tuple, s)) for s in g['segs']], circles=[(tuple(c), rr) for c, rr in g['circles']], bends=[tuple(map(tuple, s)) for s in g.get('bends', [])])
         else:
             cls = None
