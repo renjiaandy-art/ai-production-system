@@ -92,7 +92,7 @@ CREATE TABLE IF NOT EXISTS playbooks(name TEXT PRIMARY KEY, text TEXT NOT NULL, 
 
 CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, user_id INTEGER, action TEXT, detail TEXT);
 
-INSERT OR IGNORE INTO settings(k,v) VALUES('strict_order','0'),('undo_hours','48'),('company','容凯机械'),('loss_plate','10'),('loss_profile','5'),('loss_round','5'),('ship_km','1000'),('ship_handling','300'),('ship_rate_scale','1.0');
+INSERT OR IGNORE INTO settings(k,v) VALUES('strict_order','0'),('undo_hours','48'),('company','AI生产系统'),('loss_plate','10'),('loss_profile','5'),('loss_round','5'),('ship_km','1000'),('ship_handling','300'),('ship_rate_scale','1.0');
 INSERT OR IGNORE INTO trades(code,name,seq,price,price_type,is_laser,outsourced) VALUES
  ('PURCH','到货验收',5,0,'piece',0,0),
  ('SAW','下料(锯切/气割)',10,0,'piece',0,0),

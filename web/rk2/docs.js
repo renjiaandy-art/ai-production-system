@@ -70,7 +70,7 @@
     const left = pi && pi.kind === 'plate' && pi.n === 1 ? `<div class="pview">${plateSvg(o, pi.s)}</div>` : viewsHtml(c.V);
     return `<div class="sheet"><div class="sh-l">${left}<div class="req"><b>技术要求</b><ol>${req.map((x) => `<li>${x}</li>`).join('')}</ol></div></div>
       <div class="sh-r"><table class="pi"><tr><th>BOM序号</th><td>${o.p || '总装'}</td></tr><tr><th>图号</th><td>${esc(dno(o))}</td></tr><tr><th>名称</th><td>${esc(o.n)}</td></tr><tr><th>类别</th><td>${kn}</td></tr>${matTxt(o) ? `<tr><th>材料</th><td>${esc(matTxt(o))}</td></tr>` : ''}${sizeTxt(o) ? `<tr><th>尺寸</th><td>${esc(sizeTxt(o))}</td></tr>` : ''}${spec}<tr><th>数量</th><td>每台 ${fmt(o.q)}，合计 ${fmt(o.tq)}</td></tr>${o.uw ? `<tr><th>单重</th><td>${fmt(o.uw)} kg</td></tr>` : ''}${o.rt && o.rt.length ? `<tr><th>工艺路线</th><td>${chips(o.rt)}</td></tr>` : ''}</table>${bomT}
-      <table class="tblk"><tr><td rowspan="2" class="co">荣凯机械</td><td colspan="2" class="tn">${esc(o.n)}</td></tr><tr><td>图号 ${esc(dno(o))}</td><td>序号 ${o.p || '—'}</td></tr><tr><td>项目 ${esc(b.code)}</td><td>依据原图 ${esc(o.dw || o.dwr || '—')}</td><td>${new Date().toLocaleDateString('zh-CN')}</td></tr></table>
+      <table class="tblk"><tr><td rowspan="2" class="co">AI生产系统</td><td colspan="2" class="tn">${esc(o.n)}</td></tr><tr><td>图号 ${esc(dno(o))}</td><td>序号 ${o.p || '—'}</td></tr><tr><td>项目 ${esc(b.code)}</td><td>依据原图 ${esc(o.dw || o.dwr || '—')}</td><td>${new Date().toLocaleDateString('zh-CN')}</td></tr></table>
       <div class="foot">本生产图纸由系统按客户原图与三维模型生成，供车间下料、加工、装配参考；尺寸、公差、技术要求以原图为准。</div></div></div>`;
   }
   // ---------- 加工工艺卡 ----------
@@ -105,7 +105,7 @@
     const blank = o.cut || (o.blank_l ? `${o.blank_l}×${o.blank_w}${o.thickness ? '×t' + o.thickness : ''}` : sizeTxt(o)) || (o.sp2 || '');
     const mtype = o.thickness ? '钢板' : o.sec ? ({ tube: '方矩管', angle: '角钢', flat: '扁钢', bar: '圆/方钢', pipe: '无缝管', channel: '槽钢' }[o.sec] || '型材') : (o.sp2 && /管|角钢|扁钢|槽钢|圆钢/.test(o.sp2) ? o.sp2.split(' ')[0] : o.k === 'assembly' ? '组件' : '');
     const rows = rt.map((t, i) => { const f = OPS[t]; const r = f ? f(o) : [t, '', '', '']; return `<tr><td>${(i + 1) * 10}</td><td>${r[0]}</td><td class="l">${esc(r[1])}</td><td>${r[2]}</td><td>${r[3]}</td><td></td><td></td></tr>`; }).join('');
-    return `<div class="pcard"><table class="ph"><tr><td rowspan="2" class="co">荣凯机械</td><td rowspan="2" class="tt">${o.k === 'assembly' ? '装配/焊接工艺过程卡片' : '机械加工工艺过程卡片'}</td><th>项目</th><td colspan="3">${esc(b.name)}</td></tr>
+    return `<div class="pcard"><table class="ph"><tr><td rowspan="2" class="co">AI生产系统</td><td rowspan="2" class="tt">${o.k === 'assembly' ? '装配/焊接工艺过程卡片' : '机械加工工艺过程卡片'}</td><th>项目</th><td colspan="3">${esc(b.name)}</td></tr>
       <tr><th>所属部件</th><td colspan="3">${par ? esc((par.no ? par.no + ' ' : '') + par.n) : '—'}</td></tr>
       <tr><th>零件图号</th><td>${esc(dno(o))}</td><th>BOM序号</th><td>${o.p || '总装'}</td><th>零件名称</th><td>${esc(o.n)}</td></tr>
       <tr><th>材料牌号</th><td>${esc(matTxt(o) || '—')}</td><th>毛坯种类</th><td>${esc(mtype || '—')}</td><th>毛坯尺寸</th><td>${esc(blank || '—')}</td></tr>

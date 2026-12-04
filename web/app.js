@@ -1,4 +1,4 @@
-// 容凯机械生产系统 v0.1 前端（原生 JS，无需构建）
+// AI生产系统 v0.1 前端（原生 JS，无需构建）
 (function () {
   const $ = (s, r = document) => r.querySelector(s);
   function h(tag, attrs, ...kids) {
@@ -54,7 +54,7 @@
     }
     if (more.length) nav.push(h('details', { class: 'more' }, h('summary', null, '更多 ▾'), h('div', { class: 'moreList' }, more)));
     return h('div', null,
-      h('div', { class: 'top' }, h('b', null, '容凯机械'), nav, h('span', { class: 'sp' }), h('span', { class: 'sm' }, me.name + '·' + ROLE[me.role]),
+      h('div', { class: 'top' }, h('b', null, 'AI生产系统'), nav, h('span', { class: 'sp' }), h('span', { class: 'sm' }, me.name + '·' + ROLE[me.role]),
         h('button', { onclick: async () => { await api('/logout', { method: 'POST' }).catch(() => {}); me = null; go('#/login'); } }, '退出')),
       h('div', { class: 'wrap' }, body));
   }
@@ -66,7 +66,7 @@
     const p = h('input', { type: 'password', placeholder: '密码', autocomplete: 'current-password' });
     const go1 = async () => { try { const r = await api('/login', { body: { username: u.value, password: p.value } }); me = r.user; await boot(); } catch (e) { fail(e); } };
     p.addEventListener('keydown', (e) => e.key === 'Enter' && go1());
-    mount(h('div', { class: 'login' }, h('h2', null, '容凯机械生产系统'), h('p', { class: 'mute' }, '请用自己的账号登录。不同工种只能操作自己工种的清单。'), u, p, h('button', { class: 'btn', style: 'width:100%;margin-top:8px', onclick: go1 }, '登录')));
+    mount(h('div', { class: 'login' }, h('h2', null, 'AI生产系统'), h('p', { class: 'mute' }, '请用自己的账号登录。不同工种只能操作自己工种的清单。'), u, p, h('button', { class: 'btn', style: 'width:100%;margin-top:8px', onclick: go1 }, '登录')));
   }
   function viewChangePw() {
     const o = h('input', { type: 'password', placeholder: '旧密码（管理员发给你的）' }), n = h('input', { type: 'password', placeholder: '新密码（至少 4 位）' });
@@ -625,7 +625,7 @@
     cell(0, 0, bw, '名称', p.name + ((j.objects || []).some((o) => o.gen) ? '（补画·无零件图）' : ''), true); cell(1, 0, bw, '图号', p.drawing_no || p.part_no, true); cell(2, 0, 86, '材料', p.material); cell(2, 86, 44, '板厚', p.thickness ? 't' + p.thickness : '—');
     cell(3, 0, 40, '数量', p.qty); cell(3, 40, 46, '单重', p.unit_weight ? p.unit_weight + ' kg' : '—'); cell(3, 86, 44, '比例', '1:' + n);
     cell(4, 0, 70, '成品外形', p.dim_l ? `${p.dim_l}×${p.dim_w}×${p.dim_h}` : '—'); cell(4, 70, 60, '下料', p.blank_l ? `${p.blank_l}×${p.blank_w}` : '—');
-    cell(5, 0, 86, '项目', `${p.project_name || p.project_code} · ${p.asm_code || ''}`); cell(5, 86, 44, '出图', '容凯机械 ' + new Date().toISOString().slice(0, 10));
+    cell(5, 0, 86, '项目', `${p.project_name || p.project_code} · ${p.asm_code || ''}`); cell(5, 86, 44, '出图', 'AI生产系统 ' + new Date().toISOString().slice(0, 10));
     mount(shell('#/drawings',
       h('style', null, '@media print{@page{size:A4 landscape;margin:5mm}.wrap{max-width:none!important;padding:0!important}}'),
       h('div', { class: 'row noprint' }, h('h2', { class: 'grow' }, `安装施工图　${p.drawing_no || ''} ${p.name}`),

@@ -1,4 +1,4 @@
-/* 荣凯机械 生产管理系统 v2 —— 以客户 BOM 为主线：总装模型 → 部件 → 零件，原图/生产图纸/工艺卡/分类全部按 BOM 序号对应 */
+/* AI生产系统 生产管理系统 v2 —— 以客户 BOM 为主线：总装模型 → 部件 → 零件，原图/生产图纸/工艺卡/分类全部按 BOM 序号对应 */
 (function () {
   const $ = (s, r) => (r || document).querySelector(s), $$ = (s, r) => [...(r || document).querySelectorAll(s)];
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -56,7 +56,7 @@
   Object.assign(window, { RKU: { matN, $, $$, esc, fmt, KIND, dno, title, chips, sizeTxt, matTxt, cmpPath, trn, book, model, progress, PAL, TRC } });
   // ---------- 外框 ----------
   function shell() {
-    document.body.innerHTML = `<header id="hd"><a class="brand" href="#/home/"><i>AG</i><b>AG 生产系统</b><small>荣凯机械 · v3.0</small></a>
+    document.body.innerHTML = `<header id="hd"><a class="brand" href="#/home/"><i>AI</i><b>AI生产系统</b><small>v1.0</small></a>
       <nav id="pj"></nav><nav id="nv"><a data-r="home">AG 助手</a><a data-r="n">总装·BOM</a><a data-r="cls">加工分类</a><a data-r="buy">材料请购</a><a data-r="stock">库存管理</a><a data-r="equip">加工设备</a><a data-r="iss">问题清单<em id="issn"></em></a><a data-r="prog">生产进度</a><a data-r="lib">标准件库</a><a data-r="set">设置</a><a href="/phone.html" target="_blank">车间大屏↗</a></nav>
       <div id="sch"><input id="q" placeholder="搜索 图号 / 名称 / BOM序号（如 1.66.3）" autocomplete="off"><div id="sr"></div></div></header><main id="mn"></main><div id="ov"></div>`;
     $('#pj').innerHTML = `<button id="pjb"><small>项目</small><b id="pjc"></b><span id="pjn"></span><i>▾</i></button><div id="pjm"><input id="pjq" placeholder="查找项目…"><div id="pjl"></div><div class="pjf">共 ${S.projects.length} 个项目 <a id="pjnew" style="float:right;cursor:pointer;color:var(--ac,#2563eb)">＋ 新建项目</a></div></div>`;

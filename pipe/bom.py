@@ -1,4 +1,4 @@
-"""荣凯机械：把客户 ERP 导出的树状 BOM(xls) 解析成车间系统零件清单。用法: python3 bom.py  → work/<项目>.json"""
+"""AI生产系统：把客户 ERP 导出的树状 BOM(xls) 解析成车间系统零件清单。用法: python3 bom.py  → work/<项目>.json"""
 import xlrd, glob, json, re, os, collections
 import os as _os; RKR = _os.environ.get('RK_ROOT', '/root/rk')
 SRC = {'CAB210': ('3826-CAB/210 网带输送·主驱动装配', '3826*/*/*.xls'), 'CAB360': ('3899-CAB/360 后室(Out tunnel)', '3899*/*/*.xls')}

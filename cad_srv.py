@@ -1,10 +1,10 @@
 """荣凯 CAD 导出服务(本机 127.0.0.1:8791)：GET /cad?code=CAB360&p=1.2&fmt=step|igs → 按需生成真实 CAD 实体，带缓存（模型更新后自动失效）"""
 import http.server, os, sys, urllib.parse, threading, json, time, shutil
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-os.environ.setdefault('RK_D', os.path.expanduser('~/rk-mes/web/d'))
+os.environ.setdefault('RK_D', os.path.expanduser('~/AI生产系统/web/d'))
 import gen_cad
-CACHE = os.path.expanduser('~/rk-mes/cadcache'); LOCK = threading.Lock()
-OV = os.path.expanduser('~/rk-mes/overrides')
+CACHE = os.path.expanduser('~/AI生产系统/cadcache'); LOCK = threading.Lock()
+OV = os.path.expanduser('~/AI生产系统/overrides')
 MESHABLE = ('step', 'stp', 'igs', 'iges')
 def ov_dir(code, p): return '%s/%s/%s' % (OV, code, p)
 def to_stl(src, fmt, dst):
@@ -33,7 +33,7 @@ def ocr(img_bytes, ext='jpg'):
     finally:
         try: os.unlink(fn)
         except Exception: pass
-JOBS = os.path.expanduser('~/rk-mes/jobs')
+JOBS = os.path.expanduser('~/AI生产系统/jobs')
 class H(http.server.BaseHTTPRequestHandler):
     def log_message(s, *a): pass
     def do_GET(s):
@@ -92,7 +92,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 with LOCK: lines = ocr(body, ext)
                 return J({'lines': lines})
             if u.path.startswith('/svc/proj/'):
-                sys.path.insert(0, os.path.expanduser('~/rk-mes/pipe')); import rkpipe
+                sys.path.insert(0, os.path.expanduser('~/AI生产系统/pipe')); import rkpipe
                 return J(*rkpipe.handle(u.path[len('/svc/proj/'):], g, body))
         except Exception as e: return J({'error': str(e)[:300]}, 500)
         return J({'error': 'no'}, 404)

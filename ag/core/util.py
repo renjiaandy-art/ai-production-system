@@ -1,7 +1,7 @@
 """AG 生产系统 · 公共工具：路径、JSON 读写、日志（Python 3.9 兼容）"""
 import os, json, time, threading, re
 
-RKM = os.environ.get('RK_HOME', os.path.expanduser('~/rk-mes'))      # 系统根目录（Mac: ~/rk-mes）
+RKM = os.environ.get('RK_HOME', os.path.expanduser('~/AI生产系统'))      # 系统根目录（Mac: ~/AI生产系统）
 AG = os.path.join(RKM, 'ag')
 DATA = os.path.join(AG, 'data')          # 运行数据：配置、任务、修正记录、标准件库……（不进 git）
 KB = os.path.join(AG, 'kb')              # 知识库：跟着系统走，接 API 时自动喂给模型

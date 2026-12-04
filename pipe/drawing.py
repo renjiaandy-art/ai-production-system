@@ -177,7 +177,7 @@ def frame(S, info, notes, x0=0, y0=0):
     S.L((bx + 25 * k, by), (bx + 25 * k, by + bh), '图框'); S.L((bx + 95 * k, by), (bx + 95 * k, by + bh), '图框'); S.L((bx + 120 * k, by), (bx + 120 * k, by + bh), '图框')
     cells = [('名称', info['name'], '图号', info['no']), ('BOM序号', info['p'], '数量', info['qty']), ('材料', info['mat'], '规格', info['spec']),
              ('工艺', info['route'], '比例', '1:%s' % fmt(k) if k != 1 else '1:1'), ('项目', info['proj'], '单重', info.get('kg', '')),
-             ('依据', info['src'][:30], '日期', datetime.date.today().isoformat()), ('荣凯机械', '生产图纸', '版本', info.get('ver', 'v3'))]
+             ('依据', info['src'][:30], '日期', datetime.date.today().isoformat()), ('AI生产系统', '生产图纸', '版本', info.get('ver', 'v3'))]
     yy = by + bh
     for (a, b, c, d) in cells:
         yy -= 8 * k

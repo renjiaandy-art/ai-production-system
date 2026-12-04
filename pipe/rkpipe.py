@@ -1,9 +1,9 @@
 """荣凯 · 新建项目一键导入（本机离线运行，由 cad_srv.py 的 /svc/proj/* 调用）
 流程：解压 → 认资料(BOM/原图DWG/人工拆图) → BOM 解析 → 清单+工艺 → DWG 转 DXF → 原图 PDF → v3 拆图识别(三维+生产图+工艺) → 生成系统数据 → 导入系统
-每个项目一个工作目录 ~/rk-mes/jobs/<job>/，日志 run.log，进度 status.json。"""
+每个项目一个工作目录 ~/AI生产系统/jobs/<job>/，日志 run.log，进度 status.json。"""
 import os, sys, json, time, threading, subprocess, zipfile, glob, re, shutil, uuid, urllib.request, urllib.parse
 HERE = os.path.dirname(os.path.abspath(__file__))
-HOME = os.path.expanduser('~'); RKM = HOME + '/rk-mes'
+HOME = os.path.expanduser('~'); RKM = HOME + '/AI生产系统'
 JOBS = RKM + '/jobs'; WEB = RKM + '/web'
 ODA = HOME + '/Applications/ODAFileConverter.app/Contents/MacOS/ODAFileConverter'
 PY = sys.executable

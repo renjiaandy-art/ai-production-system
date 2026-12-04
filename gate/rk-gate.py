@@ -7,8 +7,8 @@
 A 的入口：admin（rollback <作者> 还原最近一次安装）。
 环境变量：GATE_NAME 由 authorized_keys 的 command= 传入，帮手不能自己改。"""
 import sys, os, re, json, ast, tarfile, io, time, shutil, subprocess, fcntl, glob
-H = os.path.expanduser('~'); DEV = H + '/rk-mes/dev'; G = H + '/rk-mes/gate'; RKD = H + '/rk-mes/rkdata'; V3 = DEV + '/v3'
-PY = H + '/rk-mes/cadenv/bin/python3'
+H = os.path.expanduser('~'); DEV = H + '/AI生产系统/dev'; G = H + '/AI生产系统/gate'; RKD = H + '/AI生产系统/rkdata'; V3 = DEV + '/v3'
+PY = H + '/AI生产系统/cadenv/bin/python3'
 for d in ('pending', 'reviews', 'approved', 'logs', 'snap'): os.makedirs('%s/%s' % (G, d), exist_ok=True)
 NAMES = {'c', 'cue', 'hark', 'muse'}
 def log(s):
@@ -187,15 +187,15 @@ def install(author, man, sub):
         gp = [p for p in ps if p not in ruled]
         if not gp: continue
         gf = '%s/rules_helpers/guard_%s_%d_%s.json' % (DEV, author, ts, c)
-        r = subprocess.run([PY, 'tools/axis_guard.py', c, H + '/rk-mes/web/d/' + c, gf] + gp, cwd=V3, env=env, capture_output=True, text=True); out('axis_guard %s rc=%d %s' % (c, r.returncode, (r.stdout + r.stderr)[-800:]))
+        r = subprocess.run([PY, 'tools/axis_guard.py', c, H + '/AI生产系统/web/d/' + c, gf] + gp, cwd=V3, env=env, capture_output=True, text=True); out('axis_guard %s rc=%d %s' % (c, r.returncode, (r.stdout + r.stderr)[-800:]))
         if r.returncode == 0 and os.path.exists(gf) and json.load(open(gf)):
             r = subprocess.run([PY, 'tools/asm_set.py', gf, '--write'], cwd=V3, env=env, capture_output=True, text=True); out('asm_set guard rc=%d %s' % (r.returncode, r.stdout[-400:]))
     if subprocess.run('curl -s -m 8 -o /dev/null http://127.0.0.1:8789/api/ping', shell=True).returncode:        # 网页服务没响应就重启
-        subprocess.run('for p in $(pgrep -f "[w]rangler pages dev") $(pgrep -f "[w]orkerd serve --binary"); do kill -9 $p 2>/dev/null; done; sleep 2; cd ~/rk-mes && export PATH="$PWD/node/bin:$PATH" WRANGLER_SEND_METRICS=false && (nohup ./node_modules/.bin/wrangler pages dev web --d1 DB=local --ip 0.0.0.0 --port 8789 --persist-to state > dev.log 2>&1 &); sleep 20', shell=True)
+        subprocess.run('for p in $(pgrep -f "[w]rangler pages dev") $(pgrep -f "[w]orkerd serve --binary"); do kill -9 $p 2>/dev/null; done; sleep 2; cd ~/AI生产系统 && export PATH="$PWD/node/bin:$PATH" WRANGLER_SEND_METRICS=false && (nohup ./node_modules/.bin/wrangler pages dev web --d1 DB=local --ip 0.0.0.0 --port 8789 --persist-to state > dev.log 2>&1 &); sleep 20', shell=True)
     for c in bycode:
-        subprocess.run([PY, 'gen_book.py', c], cwd=H + '/rk-mes/pipe', env=env, capture_output=True, text=True)
+        subprocess.run([PY, 'gen_book.py', c], cwd=H + '/AI生产系统/pipe', env=env, capture_output=True, text=True)
         subprocess.run([PY, 'install5.py', c, RKD], cwd=V3, env=env, capture_output=True, text=True, timeout=3000)
-    subprocess.run('pkill -f "[c]ad_srv.py"; sleep 1; cd ~/rk-mes && nohup cadenv/bin/python3 cad_srv.py > cad.log 2>&1 &', shell=True)
+    subprocess.run('pkill -f "[c]ad_srv.py"; sleep 1; cd ~/AI生产系统 && nohup cadenv/bin/python3 cad_srv.py > cad.log 2>&1 &', shell=True)
     rest = [x for x in man['parts'] if (x[0], x[1]) not in {(c, p) for c, p, _ in sub}]
     left_keys = {x[2] for x in rest}; done_keys = {k for _, _, k in sub} - left_keys
     ap = G + '/approved/%s.json' % author; appr = set(json.load(open(ap))) if os.path.exists(ap) else set(); appr |= done_keys; json.dump(sorted(appr), open(ap, 'w'))
@@ -274,9 +274,9 @@ def cmd_asm(author):
         log('asm-submit %s 被拒（已还原）：%s' % (author, '；'.join(msgs))); print('未通过自动检查，已还原：\n' + '\n'.join(msgs)); return
     env = dict(os.environ, RK_ROOT=RKD)
     for c in sorted({a.split('_')[0] for a in asms}):
-        subprocess.run([PY, 'gen_book.py', c], cwd=H + '/rk-mes/pipe', env=env, capture_output=True, text=True)
+        subprocess.run([PY, 'gen_book.py', c], cwd=H + '/AI生产系统/pipe', env=env, capture_output=True, text=True)
         subprocess.run([PY, 'install5.py', c, RKD], cwd=V3, env=env, capture_output=True, text=True, timeout=3000)
-    subprocess.run('pkill -f "[c]ad_srv.py"; sleep 1; cd ~/rk-mes && nohup cadenv/bin/python3 cad_srv.py > cad.log 2>&1 &', shell=True)
+    subprocess.run('pkill -f "[c]ad_srv.py"; sleep 1; cd ~/AI生产系统 && nohup cadenv/bin/python3 cad_srv.py > cad.log 2>&1 &', shell=True)
     log('ASM INSTALLED %s：%s；%s' % (author, ' '.join(asms), '；'.join(msgs))); print('已并入装配并装进系统：\n' + '\n'.join(msgs))
 
 

@@ -1,4 +1,4 @@
-// 荣凯机械生产系统 v0.1 —— Cloudflare Pages Advanced Mode（cf2）。绑定：DB(D1) FILES(R2) ASSETS(静态)
+// AI生产系统 v0.1 —— Cloudflare Pages Advanced Mode（cf2）。绑定：DB(D1) FILES(R2) ASSETS(静态)
 // 前端=云端网页；"数据处理后端"=车间电脑上的 agent，只向外连这里（注册码换令牌 → 轮询任务），不需要公网地址。
 const PBKDF2_ITER = 100000;               // Workers 允许的最大值
 const SESSION_DAYS = { default: 30, screen: 365 };
@@ -238,20 +238,20 @@ async function api(req, env, url, p) {
     const sub = p.slice(5); const write = M !== 'GET';
     if (write && sub.startsWith('svc/proj/') && !(['admin', 'manager', 'tech'].includes(u.role))) return bad('只有技术员/管理员能新建项目', 403);
     if (write && sub === 'svc/ocr' && !(canStock(u) || ['admin', 'manager', 'tech'].includes(u.role))) return bad('无权限', 403);
-    let r; try { r = await fetch('http://127.0.0.1:8791/' + sub + url.search, { method: M, body: write ? await req.arrayBuffer() : undefined }); } catch (e) { return bad('本机服务没有启动（重新打开「荣凯机械」桌面图标即可）', 503); }
+    let r; try { r = await fetch('http://127.0.0.1:8791/' + sub + url.search, { method: M, body: write ? await req.arrayBuffer() : undefined }); } catch (e) { return bad('本机服务没有启动（重新打开「AI生产系统」桌面图标即可）', 503); }
     return new Response(r.body, { status: r.status, headers: { 'content-type': r.headers.get('content-type') || 'application/json', 'cache-control': 'no-store' } });
   }
   if (p.startsWith('/api/equip')) return equipApi(req, env, u, url, p, M);
-  if (p.startsWith('/api/ov/')) {                 // 人工模型导入替换：存在本机 CAD 服务里(~/rk-mes/overrides)
+  if (p.startsWith('/api/ov/')) {                 // 人工模型导入替换：存在本机 CAD 服务里(~/AI生产系统/overrides)
     const sub = p.slice(5); const write = M !== 'GET';
     if (write && !(['admin', 'manager', 'tech'].includes(u.role))) return bad('只有技术员/管理员能替换模型', 403);
     const qs = new URLSearchParams(url.search); if (write) qs.set('by', u.name || u.username || '');
-    let r; try { r = await fetch('http://127.0.0.1:8791/' + sub + '?' + qs, { method: M, body: write ? await req.arrayBuffer() : undefined }); } catch (e) { return bad('CAD 服务没有启动（重新打开「荣凯机械」桌面图标即可）', 503); }
+    let r; try { r = await fetch('http://127.0.0.1:8791/' + sub + '?' + qs, { method: M, body: write ? await req.arrayBuffer() : undefined }); } catch (e) { return bad('CAD 服务没有启动（重新打开「AI生产系统」桌面图标即可）', 503); }
     if (!r.ok) return bad(await r.text(), r.status);
     return new Response(r.body, { headers: { 'content-type': r.headers.get('content-type') || 'application/octet-stream', 'cache-control': 'no-store' } });
   }
   if (p === '/api/cad' && M === 'GET') {          // 真实 CAD 实体导出(STEP/IGES)：转给本机 CAD 导出服务 127.0.0.1:8791
-    let r; try { r = await fetch('http://127.0.0.1:8791/cad' + url.search); } catch (e) { return bad('CAD 导出服务没有启动（重新打开「荣凯机械」桌面图标即可）', 503); }
+    let r; try { r = await fetch('http://127.0.0.1:8791/cad' + url.search); } catch (e) { return bad('CAD 导出服务没有启动（重新打开「AI生产系统」桌面图标即可）', 503); }
     if (!r.ok) return bad(await r.text(), r.status);
     return new Response(r.body, { headers: { 'content-type': r.headers.get('content-type') || 'application/octet-stream', 'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(url.searchParams.get('name') || 'model')}` } });
   }

@@ -118,7 +118,7 @@ def make(code, p, out):
         if has: pre = occ_of(has[0][2], p); sel = [a for a in has if not pre or a[2] == pre or a[2].startswith(pre + '|')] or has
         elif o.get('g'): sel = [[o['pn'], p, '', [0, 0, 0], [0, 0, 0]]]
         else: return False
-    ovd = os.path.expanduser('~/rk-mes/overrides/%s' % code); ovs = {}
+    ovd = os.path.expanduser('~/AI生产系统/overrides/%s' % code); ovs = {}
     for pp_ in (os.listdir(ovd) if os.path.isdir(ovd) else []):
         mf = '%s/%s/meta.json' % (ovd, pp_)
         if os.path.exists(mf):
