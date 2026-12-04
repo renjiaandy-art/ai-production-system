@@ -1,0 +1,72 @@
+"""AI生产系统 · 茵梦达(三鑫)项目一键导入（本机离线）
+用法: python3 sx_import.py <项目资料目录(含 *-PL-*.xls 和图纸 PDF/TIF/STP)> [项目代号]
+流程: PL BOM → BOM 树(有层级) → 车间清单+工艺 → 原图入系统 → 系统数据(book/geo/inst) → 黑湖 BOM + 下料图清单 → 导入
+工作目录: ~/AI生产系统/projects/<代号>/ (RK_ROOT)，导入后在 web/d/<代号>/"""
+import os, sys, re, json, glob, shutil, subprocess, urllib.request, urllib.parse, time
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
+RKM = os.path.dirname(HERE); WEB = RKM + '/web'; PY = sys.executable
+import sxbom, heihu_bom
+def sh(args, env):
+    r = subprocess.run(args, cwd=HERE, env=dict(os.environ, **env), capture_output=True, text=True)
+    print('$', ' '.join(os.path.basename(a) for a in args[:2]), (r.stdout + r.stderr).strip()[-600:])
+    if r.returncode: raise SystemExit('失败: %s' % args[1])
+def main(src, code=None):
+    xls = sorted(glob.glob(src + '/*-PL-*.xls'))[0]
+    code = code or re.match(r'(L1D\d+|A5E\d+)', os.path.basename(xls)).group(1)
+    root = sxbom.read(xls, code, src)
+    R = '%s/projects/%s' % (RKM, code); env = {'RK_ROOT': R, 'MPLBACKEND': 'Agg'}
+    for sub in ('work', 'out/drawing/' + code, 'out/prod/' + code, 'mes/web/d/' + code, 'issues', 'asm', 'src'): os.makedirs('%s/%s' % (R, sub), exist_ok=True)
+    if not os.path.exists(R + '/issues/seed.json'): json.dump({}, open(R + '/issues/seed.json', 'w'))
+    name = '%s %s %s' % (code, root['zh'], re.sub(r'^\S+\s+\S+\s*', '', root['name']) if root['zh'] != root['name'] else '')
+    name = '%s %s（%s）' % (code, root['zh'], root['name'])
+    json.dump({'project': code, 'name': name, 'root': root}, open('%s/work/%s.json' % (R, code), 'w'), ensure_ascii=False, indent=0)
+    # 原图：<图号>A_<n>_<版>.pdf/tif → out/drawing/<code>/<BOM节点图号>.pdf（被代表的部件也指向代表它的那张图）
+    pdfs = {}
+    for f in glob.glob(src + '/*'):
+        m = re.match(r'^([A-Z0-9]+?)A_\d+_[A-Z]{2}\.(pdf|PDF|tif|TIF)$', os.path.basename(f))
+        if m: pdfs[m.group(1)] = f
+    def put_dw(node):
+        if node.get('cls') == 'drawing' or node is root:
+            no = node['code']; f = pdfs.get(node.get('dno') or no) or pdfs.get(no)
+            if f:
+                dst = '%s/out/drawing/%s/%s.pdf' % (R, code, no)
+                if f.lower().endswith('.tif'):
+                    import fitz; d = fitz.open(); img = fitz.open(f)
+                    for pg in img: r_ = pg.rect; p = d.new_page(width=r_.width, height=r_.height); p.insert_image(r_, filename=f)
+                    d.save(dst)
+                else: shutil.copy(f, dst)
+        for k in node.get('kids', []): put_dw(k)
+    put_dw(root)
+    sh([PY, 'to_mes.py', code], env)
+    sh([PY, 'gen_book.py', code], env)
+    for s in ('gen_issues.py', 'gen_bomxls.py'):
+        try: sh([PY, s, code], env)
+        except SystemExit as e: print('跳过', s, e)
+    # 三鑫专用输出：黑湖有层级 BOM + 下料图清单（按人工拆图命名规则）
+    out = '%s/mes/web/d/%s' % (R, code)
+    heihu_bom.write(root, '%s/%s_黑湖BOM_有层级.xlsx' % (out, code))
+    pl = [{'parent': par['code'], 'drawing': par.get('dno') or par['code'], 'rev': par.get('drev'), 'find': k['find'], 't': k['H'], 'qty_per_parent': k['qty'], 'qty_per_unit': q,
+           'blank': [k['L'], k['W']], 'mat': 'Q235B', 'dxf': nm, 'kg': k['uw']} for par, k, q, nm in sxbom.plate_list(root)]
+    json.dump(pl, open(out + '/plates.json', 'w'), ensure_ascii=False, indent=0)
+    for f in glob.glob(src + '/*.stp') + glob.glob(src + '/*.STEP') + glob.glob(src + '/*.step'): shutil.copy(f, '%s/src/' % R)
+    install(R, code, name)
+    print('完成', code, name, '钢板', len(pl))
+def install(R, code, name):
+    dst = '%s/d/%s' % (WEB, code)
+    if os.path.isdir(dst): shutil.rmtree(dst)
+    shutil.copytree('%s/mes/web/d/%s' % (R, code), dst)
+    ix = json.load(open(WEB + '/d/index.json')); ix = [p for p in ix if p['code'] != code]
+    ix.append({'code': code, 'name': name, 'short': name.split(' ', 1)[-1]}); json.dump(ix, open(WEB + '/d/index.json', 'w'), ensure_ascii=False)
+    cfg = json.load(open(RKM + '/loader.json')); B = 'http://127.0.0.1:8789'; H = {'Authorization': 'Bearer ' + cfg['node_token']}
+    for p in json.load(open('%s/work/%s_payloads.json' % (R, code))):
+        p['parts'] = [r for r in p['parts'] if r.get('route') and not r.get('excluded')]
+        for r in p['parts']: r.pop('route_why', None); r.pop('excluded', None)
+        req = urllib.request.Request(B + '/api/node/import', data=json.dumps(p, ensure_ascii=False).encode(), method='POST', headers=dict(H, **{'content-type': 'application/json'}))
+        print('导入', p['assembly']['code'], urllib.request.urlopen(req, timeout=300).read()[:120])
+    n = 0
+    for f in glob.glob('%s/out/drawing/%s/*.pdf' % (R, code)):
+        q = urllib.parse.urlencode({'key': 'drawing/%s/%s' % (code, os.path.basename(f)), 'kind': 'drawing', 'name': os.path.basename(f)})
+        req = urllib.request.Request(B + '/api/node/put?' + q, data=open(f, 'rb').read(), method='PUT', headers=dict(H, **{'content-type': 'application/octet-stream'}))
+        urllib.request.urlopen(req, timeout=300).read(); n += 1
+    print('上传原图', n)
+if __name__ == '__main__': main(*sys.argv[1:])

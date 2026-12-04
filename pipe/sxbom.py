@@ -1,0 +1,110 @@
+"""AI生产系统 · 茵梦达(Innomotics) Teamcenter PL BOM(xls) → 系统 BOM 树 (与 bom.read 同格式)
+用法: python3 sxbom.py <PL.xls> <项目代号> <输出json>
+规则(来自三鑫 图纸库/00 西门子/2026 人工拆图学习, 2026-12-04):
+- Plate EN10029-<t>A-EN10025-2-S235JR → 钢板 t<t>, 材质换 Q235B, 下料尺寸 = Raw Measure 1×2, 每块板一张下料图
+- 下料图名: 平板型式 - <上级图号>A_<版本>-<Find No.> Q235B,<件数>件,t<板厚>.DXF
+- 螺栓/垫圈/焊接螺母/接地端子/管接头 = 标准件(外购); 凡士林等 = 外购; 型材(扁钢/管/圆钢) = 原材料下料
+"""
+import sys, re, json, xlrd
+ZH = [(r'^Cooling unit', '空冷器'), (r'^Air inlet cowl', '进风罩'), (r'^Enclosure W', '机壳(焊接)'), (r'^Cover cpl\. ?_?PURGING', '吹扫口盖板组件'),
+      (r'^Cover cpl', '盖板组件'), (r'^Cover F _?for cleaning', '清理口盖板'), (r'^Cover F _?for balancing', '动平衡口盖板'), (r'^Cover F _?air inlet', '进风口盖板'),
+      (r'^Cover with handle', '带把手盖板'), (r'^Cover F', '盖板'), (r'^Plate', '钢板'), (r'^Flat bar', '扁钢'), (r'^Tube', '钢管'), (r'^Pipe', '钢管'),
+      (r'^Round', '圆钢'), (r'^Wire_?mesh', '钢丝网'), (r'^(WELD|Weld) nut', '焊接螺母'), (r'^Screw', '六角螺栓'), (r'^Washer', '垫圈'),
+      (r'^Earthing terminal', '接地端子'), (r'^Socket', '焊接管接头'), (r'^(VASELINE|Vaseline)', '导电凡士林'), (r'^Text Position', '文字说明')]
+def zh(n):
+    for p, z in ZH:
+        if re.match(p, n, re.I): return z
+    return n
+def num(v):
+    try: return float(v)
+    except Exception: return 0.0
+def classify(name, uom):
+    if re.match(r'^Plate', name): return 'raw', 'plate'
+    if re.match(r'^Flat bar', name): return 'raw', 'flat'
+    if re.match(r'^(Tube|Pipe)', name): return 'raw', ('alu' if 'AW-' in name else 'pipe')
+    if re.match(r'^Round', name): return 'raw', 'bar'
+    if re.match(r'^Wire', name): return 'buy', None
+    if re.match(r'^(WELD|Weld) nut|^Screw|^Washer|^Earthing|^Socket', name, re.I): return 'std', None
+    if re.match(r'^Text Position', name): return 'skip', None
+    if re.match(r'^(VASELINE|Vaseline)', name, re.I) or uom == 'KG': return 'buy', None
+    return 'drawing', None
+def pdf_revs(folder):
+    """客户图纸 PDF 名 <图号>A_<页/版次>_<版本>.pdf → {图号: 最高版本}；下料图名里的版本取图纸版本，不取 BOM 版本"""
+    import os; out = {}
+    for f in os.listdir(folder) if folder and os.path.isdir(folder) else []:
+        m = re.match(r'^([A-Z0-9]+?)A_\d+_([A-Z]{2})\.(pdf|tif)$', f, re.I)
+        if m: out[m.group(1)] = max(out.get(m.group(1), ''), m.group(2).upper())
+    return out
+def read(xls, code, pdfdir=None):
+    REV = pdf_revs(pdfdir or __import__('os').path.dirname(xls))
+    s = xlrd.open_workbook(xls).sheet_by_index(0); h = [str(x).strip() for x in s.row_values(0)]
+    C = {k: i for i, k in enumerate(h)}
+    g = lambda r, k: r[C[k]] if k in C else ''
+    root = None; stack = {}
+    for i in range(1, s.nrows):
+        r = s.row_values(i); lv = int(num(g(r, 'Level'))); name = str(g(r, 'Item Name(ML)')).strip()
+        item = str(g(r, 'Item Id')).strip(); rev = str(g(r, 'Revision State')).strip(); fn = str(g(r, 'Find No.')).strip()
+        fn = fn[:-2] if fn.endswith('.0') else fn
+        uom = str(g(r, 'Unit Of Measure')).strip(); qty = num(g(r, 'Quantity')) or 1
+        mat = str(g(r, 'Material Data [Part]')).strip(); L, W = num(g(r, 'Raw Measure 1')), num(g(r, 'Raw Measure 2'))
+        mass = num(g(r, 'Mass (net)') or g(r, 'Mass[CP]'))
+        if lv == 0:
+            root = {'path': '', 'code': item, 'rev': rev, 'name': name, 'zh': zh(name), 'qty': 1, 'cls': 'drawing', 'kids': [], 'uw': mass}
+            stack = {0: root}; continue
+        c, sec = classify(name, uom)
+        par = stack.get(lv - 1, root)
+        n = {'path': (par['path'] + '.' if par['path'] else '') + fn, 'find': fn, 'mcode': item, 'rev': rev, 'name': name, 'zh': zh(name), 'spec': '', 'qty': qty,
+             'L': 0.0, 'W': 0.0, 'H': 0.0, 'tw': 0.0, 'uw': mass, 'proc': '', 'cls': c, 'remark': '', 'kids': [], 'uom': uom}
+        if c == 'drawing':
+            n['code'] = item
+            docs = ' '.join(str(g(r, k)) for k in ('Represented By', 'Documentation'))
+            revs = re.findall(re.escape(item) + r'A/RS-([A-Z]{2})/', docs)
+            n['dno'] = item
+            if not revs:   # 没有自己的图：用「Represented By」里代表它的那张图（三鑫下料图按那张图的图号命名，库里已核实）
+                stem = name.split()[0].lower()
+                reps = [(c, rv) for c, rv, desc in re.findall(r'([A-Z0-9]{8,})A/RS-([A-Z]{2})/\d+;\d+-([^,]+)', docs)
+                        if desc.lower().startswith(stem) and 'add.' not in desc.lower() and c != item]
+                if reps: n['dno'], revs = reps[0][0], [reps[0][1]]; n['rep_by'] = reps[0][0]
+            n['drev'] = REV.get(n['dno']) or (max(revs) if revs else rev)
+        if c == 'raw':
+            n['sec'] = sec
+            if sec == 'plate':
+                t = re.search(r'EN10029-(\d+(?:[.,]\d+)?)A', name) or re.search(r'^(\d+(?:[.,]\d+)?)A', mat)
+                t = float(t.group(1).replace(',', '.')) if t else 0.0
+                n.update(H=t, L=L, W=W, size=str(t).rstrip('0').rstrip('.'))
+                n['uw'] = round(L * W * t * 7.85e-6, 2) if L and W and t else mass
+            else:
+                n.update(L=L, size=(re.search(r'(\d+(?:\.\d+)?[xX×]\d+(?:\.\d+)?)', name) or re.search(r'(OD\d+x\d+)', name) or re.search(r'(\d+)', name)).group(1))
+            src = ' '.join([name, mat, str(g(r, 'Additional Name[Part]'))])
+            n['spec'] = 'EN,Q235B' if 'S235' in src else ('EN,6060铝' if 'AW-6060' in src else ('EN,E215' if 'E215' in src else 'EN,' + src[-20:]))
+            if sec == 'alu': n.update(cls='buy', zh='冷却铝管 ' + n['size'], uom='根')      # 铝管按外购(三鑫人工拆图不出下料图)
+        else:
+            n['spec'] = mat
+        if c == 'raw' and sec == 'plate': n['zh'] = '钢板 t%g' % n['H']
+        elif n['cls'] == 'raw' and n.get('size'): n['zh'] = '%s %s' % (n['zh'], n['size'])
+        n['tw'] = round((n['uw'] or 0) * qty, 2)
+        par['kids'].append(n); stack[lv] = n
+        for k in [k for k in stack if k > lv]: del stack[k]
+    return root
+def dxf_name(parent, n, qty, single=False, sep='-'):
+    """三鑫人工拆图命名。sep: '-'(2026-12 新包) 或 '_'(库里较早的写法)。单板部件不带序号。"""
+    rev = parent.get('drev') or parent.get('rev') or 'AA'
+    head = '%sA%s%s' % (parent.get('dno') or parent['code'], sep, rev) + ('' if single else '-' + n['find'])
+    return '平板型式 - %s Q235B,%g件,t%g.DXF' % (head, qty, n['H'])
+def plate_list(root):
+    """所有要出下料图的钢板：[(父部件, 板, 每台件数, 下料图名)]"""
+    out = []
+    def walk(n, mult):
+        plates = [k for k in n['kids'] if k.get('sec') == 'plate']
+        for k in n['kids']:
+            if k.get('sec') == 'plate':
+                out.append((n, k, k['qty'] * mult, dxf_name(n, k, k['qty'], single=len(plates) == 1 and len(n['kids']) <= 2)))
+            elif k['cls'] == 'drawing': walk(k, mult * k['qty'])
+    walk(root, 1); return out
+if __name__ == '__main__':
+    xls, code, out = sys.argv[1:4]; root = read(xls, code)
+    json.dump({'project': code, 'name': root['code'] + ' ' + root['zh'] + ' ' + root['name'], 'root': root}, open(out, 'w'), ensure_ascii=False, indent=0)
+    import collections; c = collections.Counter()
+    def walk(n, d=0):
+        for k in n['kids']: c[k['cls'] + ('/' + k.get('sec') if k.get('sec') else '')] += 1; walk(k, d + 1)
+    walk(root); print(code, root['code'], root['zh'], dict(c))
