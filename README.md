@@ -1,0 +1,36 @@
+# AI生产系统
+
+面向钣金/焊接加工厂的 AI 生产管理系统：从客户图纸和 BOM 出发，自动生成有层级 BOM、零件清单与工艺路线、下料图清单、三维模型、材料请购和车间进度，并按工厂设备能力检查零件能不能做。
+
+> 本仓库只含代码。客户图纸、BOM、设备台账等资料不在仓库里（见 `.gitignore`）。
+
+## 功能
+- **总装·BOM**：客户 BOM 树 → 总成 / 部件 / 零件，原图、生产图纸、工艺卡按 BOM 序号对应
+- **三维**：整机与部件三维查看（爆炸、分层、导出 STEP/IGES）
+- **加工分类 / 材料请购 / 库存管理**
+- **加工设备**：设备台账导入、能力参数（激光功率与台面、折弯吨位与长度…），自动检查零件是否超出本厂能力
+- **问题清单 / 生产进度 / 车间大屏 / 手机端报工**
+- **AG 助手**：对接国内外大模型（API Key 本机加密保存）
+- **黑湖小工单对接（开发中）**：导出黑湖「有层级」BOM 导入表
+
+## 茵梦达（Innomotics）项目导入
+`pipe/sx_import.py <资料目录>`：读 Teamcenter 导出的 `*-PL-*.xls`，按工厂人工拆图规则生成：
+- 有层级 BOM（钢板 S235JR→Q235B，下料尺寸取 Raw Measure）
+- 每块钢板一张下料图，命名 `平板型式 - <图号>A-<版本>-<序号> Q235B,<件数>件,t<板厚>.DXF`
+  （版本取图纸 PDF 版本；部件没有自己的图时用「Represented By」里代表它的图号；单板部件不带序号）
+- 黑湖 BOM 导入表 `<图号>_黑湖BOM_有层级.xlsx`、钢板清单 `plates.json`
+
+## 运行（macOS / Linux）
+```bash
+# Node 20 + wrangler 4（Cloudflare Pages 本地模式，数据库为本地 D1/SQLite）
+npm i wrangler@4.86.0
+# Python 3.9+：cadquery 2.4、ezdxf、PyMuPDF、xlrd、openpyxl、shapely、numpy<2
+./start.sh            # 打开 http://127.0.0.1:8789/ （本机免登录=管理员；局域网其它设备只读）
+```
+服务：8789 网页与 API，8791 CAD 导出服务（cad_srv.py），8792 AG 助手（ag/agsrv.py）。
+
+## 目录
+- `web/` 前端（原生 JS）与 `_worker.js` 后端（Pages Functions + D1）
+- `pipe/` 资料导入、BOM 解析、工艺、三维、出图
+- `ag/` AG 助手服务
+- `schema.sql` 数据库结构
