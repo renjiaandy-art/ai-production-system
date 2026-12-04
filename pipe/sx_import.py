@@ -38,6 +38,8 @@ def main(src, code=None):
         for k in node.get('kids', []): put_dw(k)
     put_dw(root)
     sh([PY, 'to_mes.py', code], env)
+    HM = RKM + '/projects/histmatch.json'; LIB = os.environ.get('SX_LIB', os.path.expanduser('~/mnt/sanxin/图纸库/00 西门子/2026'))
+    sh([PY, '-W', 'ignore', 'sx_dxf.py', code, HM, LIB], env)          # 下料图 + 生产图纸 + 零件三维
     sh([PY, 'gen_book.py', code], env)
     for s in ('gen_issues.py', 'gen_bomxls.py'):
         try: sh([PY, s, code], env)
@@ -49,6 +51,9 @@ def main(src, code=None):
            'blank': [k['L'], k['W']], 'mat': 'Q235B', 'dxf': nm, 'kg': k['uw']} for par, k, q, nm in sxbom.plate_list(root)]
     json.dump(pl, open(out + '/plates.json', 'w'), ensure_ascii=False, indent=0)
     for f in glob.glob(src + '/*.stp') + glob.glob(src + '/*.STEP') + glob.glob(src + '/*.step'): shutil.copy(f, '%s/src/' % R)
+    import zipfile                                                       # 全部下料图打包，车间一次下载
+    with zipfile.ZipFile('%s/%s_下料图DXF.zip' % (out, code), 'w', zipfile.ZIP_DEFLATED) as z:
+        for f in sorted(glob.glob(R + '/out/dxf/*.DXF')): z.write(f, os.path.basename(f))
     install(R, code, name)
     print('完成', code, name, '钢板', len(pl))
 def install(R, code, name):
@@ -68,5 +73,10 @@ def install(R, code, name):
         q = urllib.parse.urlencode({'key': 'drawing/%s/%s' % (code, os.path.basename(f)), 'kind': 'drawing', 'name': os.path.basename(f)})
         req = urllib.request.Request(B + '/api/node/put?' + q, data=open(f, 'rb').read(), method='PUT', headers=dict(H, **{'content-type': 'application/octet-stream'}))
         urllib.request.urlopen(req, timeout=300).read(); n += 1
-    print('上传原图', n)
+    m = 0
+    for f in glob.glob('%s/out/prod/%s/*' % (R, code)):
+        q = urllib.parse.urlencode({'key': 'prod/%s/%s' % (code, os.path.basename(f)), 'kind': 'drawing', 'name': os.path.basename(f)})
+        req = urllib.request.Request(B + '/api/node/put?' + q, data=open(f, 'rb').read(), method='PUT', headers=dict(H, **{'content-type': 'application/octet-stream'}))
+        urllib.request.urlopen(req, timeout=300).read(); m += 1
+    print('上传原图', n, '生产图纸', m)
 if __name__ == '__main__': main(*sys.argv[1:])

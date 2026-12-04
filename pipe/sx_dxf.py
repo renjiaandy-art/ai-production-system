@@ -1,0 +1,163 @@
+"""AI生产系统 · 茵梦达项目下料图（DXF）+ 生产图纸(PDF) + 零件三维(平板实体) 生成
+python3 sx_dxf.py <项目代号> <历史匹配 histmatch.json> <图纸库根目录>
+每块钢板按优先级取几何：
+  A 同图号同序号的历史下料图 → 原样复用
+  B 同序号、同厚度、同下料尺寸的同系列历史图 → 复用，标「核对孔位」
+  C 同序号、同厚度、只差一个边长 → 同系列历史图沿长度方向拉伸，标「核对孔距」
+  D 都没有 → 按 BOM 下料尺寸出外形，标「待补孔/折弯线(按原图)」
+  S 有客户三维(STEP) → 由三维提取（sx_step.py 写入 overrides）
+输出: projects/<代号>/out/dxf/*.DXF、out/prod/<代号>/<零件号>.pdf/.dxf、out/p3d/<代号>/<零件号>.json、work/<代号>_prod.json、mes/web/d/<代号>/flat.json、dxf_index.json"""
+import os, sys, json, math, re, collections, shutil
+import ezdxf
+from shapely.geometry import LineString, Polygon, Point
+from shapely.ops import polygonize, unary_union
+HERE = os.path.dirname(os.path.abspath(__file__)); RKM = os.path.dirname(HERE)
+sys.path.insert(0, HERE); import sxbom
+def q(v): return round(float(v), 3)
+# ---------- 读历史 DXF → 几何 ----------
+def read_geo(path):
+    doc = ezdxf.readfile(path); ms = doc.modelspace()
+    segs, circles, bends, arcs = [], [], [], []
+    def add_seg(a, b, red):
+        (bends if red else segs).append(((a[0], a[1]), (b[0], b[1])))
+    for e in ms:
+        t = e.dxftype(); red = e.dxf.get('color', 7) == 1
+        if t == 'LINE': add_seg(e.dxf.start, e.dxf.end, red)
+        elif t == 'CIRCLE': circles.append(((e.dxf.center[0], e.dxf.center[1]), e.dxf.radius))
+        elif t == 'ARC':
+            c = e.dxf.center; r = e.dxf.radius; a0, a1 = math.radians(e.dxf.start_angle), math.radians(e.dxf.end_angle)
+            if a1 <= a0: a1 += 2 * math.pi
+            n = max(4, int((a1 - a0) / (math.pi / 18)))
+            pts = [(c[0] + r * math.cos(a0 + (a1 - a0) * i / n), c[1] + r * math.sin(a0 + (a1 - a0) * i / n)) for i in range(n + 1)]
+            for i in range(n): add_seg(pts[i], pts[i + 1], red)
+        elif t in ('LWPOLYLINE', 'POLYLINE'):
+            pts = [(p[0], p[1]) for p in (e.get_points('xy') if t == 'LWPOLYLINE' else [v.dxf.location for v in e.vertices])]
+            if e.closed: pts.append(pts[0])
+            for i in range(len(pts) - 1): add_seg(pts[i], pts[i + 1], red)
+    return dict(segs=segs, circles=circles, bends=bends)
+def loops(g):
+    """线段 → 外形(最大闭合区) + 内孔(其它闭合区)"""
+    sn = lambda p: (round(p[0] * 10) / 10, round(p[1] * 10) / 10)
+    lines = [LineString([sn(a), sn(b)]) for a, b in g['segs'] if sn(a) != sn(b)]
+    polys = list(polygonize(unary_union([l for l in lines]))) if lines else []
+    polys = sorted(polys, key=lambda p: -p.area)
+    if g['circles']:
+        c, r = max(g['circles'], key=lambda x: x[1]); x0, y0, x1, y1 = bbox_of(g)
+        if 2 * r >= 0.97 * max(x1 - x0, y1 - y0): return Polygon(Point(c).buffer(r, 64).exterior), []
+    if not polys: return None, []
+    outer = polys[0]
+    # 外形可能被内部线切成几块：取所有块的并集外轮廓
+    U = unary_union([p for p in polys if outer.buffer(1).contains(p.representative_point())] or [outer])
+    if U.geom_type != 'Polygon': U = max(U.geoms, key=lambda p: p.area)
+    outer = Polygon(U.exterior)
+    inner = [Polygon(i) for i in U.interiors]
+    return outer, inner
+def fits(g, L, W, tol=0.06):
+    """历史图外形与 BOM 下料尺寸是否对得上（允许 6% 或 20mm；任一方向）"""
+    x0, y0, x1, y1 = bbox_of(g); a, b = sorted([x1 - x0, y1 - y0]); c, d = sorted([L, W])
+    ok = lambda u, v: abs(u - v) <= max(20, tol * v)
+    return ok(a, c) and ok(b, d)
+# ---------- 拉伸 ----------
+def stretch(g, axis, at, d):
+    f = lambda p: ((p[0] + d, p[1]) if p[0] > at else p) if axis == 0 else ((p[0], p[1] + d) if p[1] > at else p)
+    return dict(segs=[(f(a), f(b)) for a, b in g['segs']], bends=[(f(a), f(b)) for a, b in g['bends']], circles=[(f(c), r) for c, r in g['circles']])
+def bbox_of(g):
+    xs = [p[0] for s in g['segs'] for p in s] + [c[0] + s * r for c, r in g['circles'] for s in (-1, 1)] or [0]
+    ys = [p[1] for s in g['segs'] for p in s] + [c[1] + s * r for c, r in g['circles'] for s in (-1, 1)] or [0]
+    return min(xs), min(ys), max(xs), max(ys)
+def rect_geo(L, W):
+    P = [(0, 0), (L, 0), (L, W), (0, W)]
+    return dict(segs=[(P[i], P[(i + 1) % 4]) for i in range(4)], circles=[], bends=[])
+# ---------- 写 DXF / PDF ----------
+def write_dxf(g, f, title):
+    doc = ezdxf.new('R2010', setup=True); doc.header['$INSUNITS'] = 4; ms = doc.modelspace()
+    for n, c in (('CUT', 7), ('BEND', 1), ('TEXT', 3)): doc.layers.add(n, color=c)
+    x0, y0, x1, y1 = bbox_of(g); m = lambda p: (p[0] - x0, p[1] - y0)
+    for a, b in g['segs']: ms.add_line(m(a), m(b), dxfattribs={'layer': 'CUT'})
+    for c, r in g['circles']: ms.add_circle(m(c), r, dxfattribs={'layer': 'CUT'})
+    for a, b in g['bends']: ms.add_line(m(a), m(b), dxfattribs={'layer': 'BEND', 'color': 1})
+    h = max(8, min(40, (y1 - y0) / 25))
+    for i, t in enumerate(title): ms.add_text(t, height=h, dxfattribs={'layer': 'TEXT', 'insert': (0, -h * 2 * (i + 1))})
+    doc.saveas(f)
+def write_pdf(g, f, info):
+    import matplotlib; matplotlib.use('Agg'); import matplotlib.pyplot as plt
+    from matplotlib import font_manager
+    for fp in ('/System/Library/Fonts/STHeiti Medium.ttc', '/System/Library/Fonts/PingFang.ttc', HERE + '/simhei.ttf'):
+        if os.path.exists(fp): font_manager.fontManager.addfont(fp); plt.rcParams['font.family'] = font_manager.FontProperties(fname=fp).get_name(); break
+    x0, y0, x1, y1 = bbox_of(g); W, H = x1 - x0, y1 - y0
+    fig = plt.figure(figsize=(16.54, 11.69)); ax = fig.add_axes([0.05, 0.2, 0.9, 0.72]); ax.set_aspect('equal'); ax.axis('off')
+    for a, b in g['segs']: ax.plot([a[0] - x0, b[0] - x0], [a[1] - y0, b[1] - y0], 'k-', lw=0.8)
+    for a, b in g['bends']: ax.plot([a[0] - x0, b[0] - x0], [a[1] - y0, b[1] - y0], 'r--', lw=0.8)
+    for c, r in g['circles']: ax.add_patch(plt.Circle((c[0] - x0, c[1] - y0), r, fill=False, lw=0.5))
+    ax.annotate('', (0, -H * 0.04), (W, -H * 0.04), arrowprops=dict(arrowstyle='<->', lw=0.6)); ax.text(W / 2, -H * 0.07, '%g' % round(W, 1), ha='center', fontsize=9)
+    ax.annotate('', (-W * 0.03, 0), (-W * 0.03, H), arrowprops=dict(arrowstyle='<->', lw=0.6)); ax.text(-W * 0.05, H / 2, '%g' % round(H, 1), va='center', rotation=90, fontsize=9)
+    hc = collections.Counter(round(r * 2, 1) for c, r in g['circles'])
+    ax.set_xlim(-W * 0.08, W * 1.02); ax.set_ylim(-H * 0.1, H * 1.02)
+    tb = fig.add_axes([0.05, 0.03, 0.9, 0.13]); tb.axis('off')
+    rows = [['零件', info['name'], '图号', info['dno'], '序号', info['find']], ['材质', 'Q235B', '板厚', 't%g' % info['t'], '件数', '%g 件/台' % info['qty']],
+            ['下料尺寸', '%d×%d' % (info['L'], info['W']), '孔', ('  '.join('Ø%g×%d' % (d, n) for d, n in hc.most_common(5)) or '无'), '来源', info['src_txt']],
+            ['下料图', info['dxf'][:60], '状态', info['flag'] or '可直接用', '出图', 'AI生产系统']]
+    t = tb.table(cellText=rows, loc='center', cellLoc='left', colWidths=[0.07, 0.33, 0.06, 0.24, 0.06, 0.24]); t.auto_set_font_size(False); t.set_fontsize(8); t.scale(1, 1.5)
+    if info['flag']: fig.text(0.05, 0.94, '★ ' + info['flag'], color='red', fontsize=12)
+    fig.savefig(f); plt.close(fig)
+# ---------- 主流程 ----------
+def main(code, hm_file, libroot):
+    R = '%s/projects/%s' % (RKM, code); T = json.load(open('%s/work/%s.json' % (R, code))); root = T['root']
+    hm = {(r['par'], r['find']): r for r in json.load(open(hm_file)).get(code, [])}
+    ov_dir = R + '/overrides'                       # S 类：三维提取结果（sx_step.py）
+    pays = json.load(open('%s/work/%s_payloads.json' % (R, code)))
+    pn_of = {}
+    for p in pays:
+        for r in p['parts']: pn_of[r['part_no'].split('-', 2)[-1]] = r['part_no']
+    for d in ('out/dxf', 'out/prod/' + code, 'out/p3d/' + code): os.makedirs('%s/%s' % (R, d), exist_ok=True)
+    prod, flat, index = {}, {}, []
+    for par, k, qty, name in sxbom.plate_list(root):
+        dno = par.get('dno') or par['code']; r = hm.get((dno, k['find']), {})
+        path = k['path']; pn = pn_of.get(path) or '%s-%s-%s' % (code, par['code'], path)
+        L, W, t = k['L'], k['W'], k['H']; flag = ''; src_txt = ''
+        ovf = '%s/%s.json' % (ov_dir, pn)
+        if os.path.exists(ovf):
+            g = json.load(open(ovf)); cls = 'S'; src_txt = '客户三维 ' + g.get('src', ''); flag = g.get('flag', '')
+            g = dict(segs=[tuple(map(tuple, s)) for s in g['segs']], circles=[(tuple(c), rr) for c, rr in g['circles']], bends=[tuple(map(tuple, s)) for s in g.get('bends', [])])
+        else:
+            cls = None
+            cands = [('A', sp, None) for sp in r.get('same_part', [])] + [('B', sp, None) for _, _, sp in r.get('same_size', [])] + [('C', s[4], s) for s in r.get('stretch', [])]
+            for c_, sp, st in cands:
+                sp = sp[0] if isinstance(sp, list) else sp
+                try: g = read_geo(os.path.join(libroot, sp))
+                except Exception: continue
+                if c_ == 'C':
+                    par2, f2, Ls, Ws, _ = st; x0, y0, x1, y1 = bbox_of(g); bw, bh = x1 - x0, y1 - y0
+                    if not fits(g, Ls, Ws): continue
+                    if abs(bw - Ls) + abs(bh - Ws) <= abs(bw - Ws) + abs(bh - Ls): tx, ty = L - Ls, W - Ws
+                    else: tx, ty = W - Ls, L - Ws
+                    if abs(tx) > 0.5: g = stretch(g, 0, x0 + bw / 2, tx)
+                    if abs(ty) > 0.5: g = stretch(g, 1, y0 + bh / 2, ty)
+                    src_txt = '同系列 %s-%s 拉伸' % (par2, f2); flag = '由同系列历史图拉伸(%+g/%+g)，请核对孔距' % (round(tx), round(ty))
+                elif not fits(g, L, W): continue
+                else:
+                    src_txt = '历史图 ' + os.path.basename(sp)[:40]; flag = '' if c_ == 'A' else '参考同系列同尺寸历史图，请核对孔位'
+                cls = c_; break
+            if cls is None:
+                cls = 'D'; g = rect_geo(L, W); src_txt = 'BOM 下料尺寸'; flag = '只有外形：孔、缺口、折弯线待按原图补'
+        info = dict(name=k['zh'], dno=dno, find=k['find'], t=t, qty=qty, L=L, W=W, dxf=name, flag=flag, src_txt=src_txt)
+        title = [name.replace('.DXF', ''), '%s  %s' % (src_txt, flag)]
+        write_dxf(g, '%s/out/dxf/%s' % (R, name), title)
+        base = '%s/out/prod/%s/%s' % (R, code, pn)
+        shutil.copy('%s/out/dxf/%s' % (R, name), base + '.dxf'); write_pdf(g, base + '.pdf', info)
+        outer, inner = loops(g); x0, y0, x1, y1 = bbox_of(g)
+        if outer is None: outer = Polygon([(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
+        prof = [[q(x - x0), q(y - y0)] for x, y in list(outer.exterior.coords)[:-1]]
+        holes = [{'c': [q(c[0] - x0), q(c[1] - y0)], 'r': q(rr)} for c, rr in g['circles'] if outer.contains(Point(c)) and rr * 2 < 0.98 * min(x1 - x0, y1 - y0)]
+        holes += [{'pts': [[q(x - x0), q(y - y0)] for x, y in list(p.exterior.coords)[:-1]]} for p in inner]
+        flat[pn] = {'outer': prof, 'holes': [h for h in holes if 'c' in h][:3000]}
+        json.dump({'object': {'shapes': [{'type': 'extrude', 'profile': prof, 'depth': t, 'holes': holes, 'mat': 'steel', 'pos': [0, 0, 0], 'rot': [0, 0, 0]}],
+                              'note': ('【待确认】' + flag) if flag else ''}}, open('%s/out/p3d/%s/%s.json' % (R, code, pn), 'w'))
+        prod[pn] = {'files': [{'f': pn, 'label': '', 'qty': qty, 'scale': '', 'size': 'A3', 'cut': True}], 'kind': 'plate', 'notes': [src_txt], 'warn': [flag] if flag else [], 'src': name, 'v': 5}
+        index.append(dict(pn=pn, dxf=name, cls=cls, src=src_txt, flag=flag, t=t, L=L, W=W, qty=qty, holes=len(g['circles']), bends=len(g['bends'])))
+    json.dump(prod, open('%s/work/%s_prod.json' % (R, code), 'w'), ensure_ascii=False)
+    md = '%s/mes/web/d/%s' % (R, code); os.makedirs(md, exist_ok=True)
+    json.dump(flat, open(md + '/flat.json', 'w'), ensure_ascii=False, separators=(',', ':'))
+    json.dump(index, open(md + '/dxf_index.json', 'w'), ensure_ascii=False, indent=0)
+    print(code, dict(collections.Counter(i['cls'] for i in index)), '下料图', len(index))
+if __name__ == '__main__': main(*sys.argv[1:4])
