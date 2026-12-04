@@ -128,6 +128,7 @@
           <div class="msg3"></div><div class="tip"></div><div class="card3"></div><div class="lg3"></div><div class="hint">单击选中 · <b>双击进入该部件</b> · 左键旋转 · 中键(或右键)拖动平移 · 滚轮缩放 · <b>H</b> 隐藏选中 · <b>V</b> 全部显示<span class="hidn"></span></div></div>
         <div class="doc"><div class="tabs"></div><div class="dbody"></div></div></div></section></div>`;
     const ws = (S.ws = { code, el: { tree: $('.tree'), main: $('.main') }, open: new Set(['', ...b.tree.kids.map((k) => k.p)]), tab: '原图' });
+    { const tb = $('.tb3'), v3 = $('.v3'); if (tb && v3) new ResizeObserver(() => v3.style.setProperty('--tbh', tb.offsetHeight + 'px')).observe(tb); }   // 工具栏折行时提示文字跟着下移，不压按钮
     ws.V = RK3D($('.cv')); const m = await model(code); ws.V.setGeo(m.geo, m.mesh); ws.m = m; await RKOV.list(code);
     ws.prov = {}; ws.fixes = []; try { const [pv, fx] = await Promise.all([RKAG.api('/prov?code=' + code), RKAG.api('/fixes?code=' + code)]); ws.prov = pv.prov || {}; ws.fixes = fx.fixes || []; } catch (e) { console.warn('AG 服务', e); }
     $('.tb', ws.el.tree).onclick = (e) => { const r = e.target.closest('.tr'); if (!r) return; if (e.target.classList.contains('cx')) { const p = r.dataset.p; ws.open.has(p) ? ws.open.delete(p) : ws.open.add(p); drawTree(); return; } $('.ws').classList.remove('topen'); location.hash = `#/n/${code}/${r.dataset.p}`; };

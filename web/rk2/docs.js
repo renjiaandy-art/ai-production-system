@@ -5,23 +5,23 @@
   if (window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = '/lib/pdfjs/pdf.worker.min.js';
   const fileUrl = (code, no) => '/api/file?key=' + encodeURIComponent(no.startsWith('prod/') ? no + '.pdf' : 'drawing/' + code + '/' + no + '.pdf');
   // 大幅面原图(A0 矢量，几十万条线)在浏览器里逐笔重画很卡 → 优先用导入时预渲染的灰度图(dwprev)，要精确矢量点「打开 PDF」
-  const prevs = {}, pdfPage = (url) => (pdfCache[url] || (pdfCache[url] = pdfjsLib.getDocument({ url }).promise.catch((e) => { delete pdfCache[url]; throw e; }))).then((doc) => doc.getPage(1));
-  function imgPage(code, no) {
+  const prevs = {}, pdfPage = (url, k = 1) => (pdfCache[url] || (pdfCache[url] = pdfjsLib.getDocument({ url }).promise.catch((e) => { delete pdfCache[url]; throw e; }))).then((doc) => doc.getPage(k).then((p) => ((p.__n = doc.numPages), p)));
+  function imgPage(code, no, k = 1) {
     return (prevs[code] || (prevs[code] = fetch('/d/' + code + '/dwprev/index.json').then((r) => (r.ok ? r.json() : {})).catch(() => ({})))).then(async (ix) => {
-      const q = ix[no]; if (!q) throw new Error('no preview');
-      const bm = await createImageBitmap(await (await fetch('/d/' + code + '/dwprev/' + encodeURIComponent(no) + '.png')).blob());
-      const W = q[0], H = q[1];
-      return { getViewport: ({ scale, offsetX = 0, offsetY = 0 }) => ({ width: W * scale, height: H * scale, scale, offsetX, offsetY }),
+      const q = ix[no]; const sz = q && (Array.isArray(q[0]) ? q : [q]); if (!sz || !sz[k - 1]) throw new Error('no preview');
+      const bm = await createImageBitmap(await (await fetch('/d/' + code + '/dwprev/' + encodeURIComponent(k > 1 ? no + '_p' + k : no) + '.png')).blob());
+      const W = sz[k - 1][0], H = sz[k - 1][1];
+      return { __n: sz.length, getViewport: ({ scale, offsetX = 0, offsetY = 0 }) => ({ width: W * scale, height: H * scale, scale, offsetX, offsetY }),
         render: ({ canvasContext: c, viewport: v }) => { c.fillStyle = '#fff'; c.fillRect(0, 0, c.canvas.width, c.canvas.height); c.imageSmoothingQuality = 'high'; c.drawImage(bm, v.offsetX, v.offsetY, W * v.scale, H * v.scale); return { promise: Promise.resolve(), cancel() {} }; } };
     });
   }
   function pdfView(el, code, no, note) {
     const { esc } = U(); const url = fileUrl(code, no);
     el.innerHTML = `<div class="pdfbar">${note ? `<span class="nt">${note}</span>` : `<span class="nt">${no.startsWith('prod/') ? '生产图纸' : '原图 ' + esc(no)}</span>`}<span class="grow"></span><button data-z="-">－</button><button data-z="fit">适应</button><button data-z="+">＋</button><a class="btn sm ghost" href="${url}" target="_blank">打开 PDF</a></div><div class="pdfc"><div class="dsheet"><canvas></canvas></div><div class="ld">正在加载原图…</div></div>`;
-    const box = el.querySelector('.pdfc'), cv = el.querySelector('canvas'), sheet = el.querySelector('.dsheet'); let page = null, zoom = 1, fit = 1, tm = null, busy = null, cb = null;
+    const box = el.querySelector('.pdfc'), cv = el.querySelector('canvas'), sheet = el.querySelector('.dsheet'); let pgNo = 1, obs = null, page = null, zoom = 1, fit = 1, tm = null, busy = null, cb = null;
     if (!no.startsWith('prod/')) (boxes[code] || (boxes[code] = fetch('/d/' + code + '/dwbox.json').then((r) => r.json()).catch(() => ({})))).then((bx) => { const q = bx[no]; if (q && !q[6]) { cb = q; if (page) render(); } });
     const render = async () => {
-      if (!page) return; const v1 = page.getViewport({ scale: 1 }); const c0 = cb || [0, 0, v1.width, v1.height]; const PW = c0[2] - c0[0], PH = c0[3] - c0[1];
+      if (!page) return; const v1 = page.getViewport({ scale: 1 }); const c0 = (pgNo === 1 && cb) || [0, 0, v1.width, v1.height]; const PW = c0[2] - c0[0], PH = c0[3] - c0[1];
       const SW = (box.clientWidth - 16) * zoom, SH = SW * 210 / 297; fit = Math.min(SW / PW, SH / PH) / zoom; const dpr = Math.min(devicePixelRatio || 1, 2);
       sheet.style.width = SW + 'px'; sheet.style.height = SH + 'px';
       let sc = fit * zoom * dpr; const maxPx = 7000; if (PW * sc > maxPx) sc = maxPx / PW;
@@ -37,7 +37,10 @@
     let pinch = null; box.addEventListener('touchstart', (e) => { if (e.touches.length === 2) pinch = [Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY), zoom]; }, { passive: true });
     box.addEventListener('touchmove', (e) => { if (pinch && e.touches.length === 2) { const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY); setZ(Math.max(0.3, Math.min(12, pinch[1] * d / pinch[0]))); } }, { passive: true });
     box.addEventListener('touchend', () => (pinch = null));
-    (no.startsWith('prod/') ? pdfPage(url) : imgPage(code, no).catch(() => pdfPage(url))).then(async (pg) => { page = pg; el.querySelector('.ld').remove(); render(); new ResizeObserver(() => { if (zoom === 1) render(); }).observe(box); })
+    // 多页原图(机壳图 3~4 页：展开、剖视、明细在后面几页) → 页码按钮
+    const navUpd = (n) => { if (!n || n < 2) return; let nv = el.querySelector('.pgnav'); if (!nv) { nv = document.createElement('span'); nv.className = 'pgnav'; nv.innerHTML = ''; el.querySelector('.pdfbar .grow').before(nv); nv.onclick = (e) => { const d = +e.target.dataset.pg; if (d && d !== pgNo) load(d); }; } nv.innerHTML = '<i>页</i>' + Array.from({ length: n }, (_, i) => `<button data-pg="${i + 1}" title="第${i + 1}页" class="${i + 1 === pgNo ? 'on' : ''}">${i + 1}</button>`).join(''); };
+    const load = (k) => (no.startsWith('prod/') ? pdfPage(url, k) : imgPage(code, no, k).catch(() => pdfPage(url, k))).then((pg) => { page = pg; pgNo = k; const ld = el.querySelector('.ld'); if (ld) ld.remove(); zoom = 1; box.scrollTo(0, 0); render(); navUpd(pg.__n); if (!obs) { obs = new ResizeObserver(() => { if (zoom === 1) render(); }); obs.observe(box); } });
+    load(1)
       .catch((e) => { delete pdfCache[url]; el.querySelector('.ld').textContent = '原图读取失败：' + e.message; });
   }
   // ---------- 生产图纸 ----------
