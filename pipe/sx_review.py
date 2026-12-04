@@ -2,8 +2,8 @@
 import os, sys, json, glob, openpyxl
 from openpyxl.styles import PatternFill, Font, Alignment
 HERE = os.path.dirname(os.path.abspath(__file__)); WEB = os.path.dirname(HERE) + '/web/d'
-CLS = {'A': '历史图原样复用(同图号同序号)', 'B': '同系列同尺寸历史图', 'C': '同系列历史图拉伸', 'S': '客户三维提取', 'R': '读原图生成', 'D': '只有外形(BOM下料尺寸)'}
-LEVEL = {'A': '低', 'S': '低', 'B': '中', 'C': '中', 'R': '高', 'D': '高'}
+CLS = {'A': '历史图原样复用(同图号同序号)', 'B': '同系列同尺寸历史图', 'C': '同系列历史图拉伸', 'S': '客户三维提取', 'R': '读原图生成', 'V': '原图矢量精确提取(尺寸=原图)', 'D': '只有外形(BOM下料尺寸)'}
+LEVEL = {'A': '低', 'S': '低', 'V': '低', 'B': '中', 'C': '中', 'R': '高', 'D': '高'}
 COL = {'低': 'E2EFDA', '中': 'FFF2CC', '高': 'F8CBAD'}
 wb = openpyxl.Workbook(); ws = wb.active; ws.title = '核对清单'
 H = ['项目', '产品', '零件号', '下料图文件', '板厚', '下料尺寸', '件数/台', '孔数', '折弯线', '几何来源', '来源说明', '待核点', '核对优先级', '核对结果(填)', '备注(填)']

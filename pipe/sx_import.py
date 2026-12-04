@@ -44,6 +44,7 @@ def main(src, code=None):
     sh([PY, '-W', 'ignore', 'sx_dxf.py', code, HM, LIB], env)          # 下料图 + 生产图纸 + 零件三维
     sh([PY, 'gen_book.py', code], env)
     if stps: sh([PY, '-W', 'ignore', 'sx_mesh.py', code, stps[0]], env)      # 整机真实三维
+    elif os.path.exists(R + '/asm.json'): sh([PY, '-W', 'ignore', 'asm3d.py', code], env)   # 按图装配三维(人写的装配规格)
     for s in ('gen_issues.py', 'gen_bomxls.py'):
         try: sh([PY, s, code], env)
         except SystemExit as e: print('跳过', s, e)

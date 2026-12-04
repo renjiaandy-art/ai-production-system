@@ -39,6 +39,7 @@ def main(code, stp):
         if not P: continue
         k = '%s~%d' % (name, cnt.get(name, 0)); cnt[name] = cnt.get(name, 0) + 1
         parts[k] = [vo * 3, len(P), io_ * 3, len(I)]
+        P = [(x, z, -y) for x, y, z in P]                 # STEP Z 朝上 → 查看器 Y 朝上
         pos_all.append(np.array(P, np.float32).ravel()); idx_all.append(np.array(I, np.uint32).ravel()); vo += len(P); io_ += len(I)
         geo[k] = [{'type': 'mesh', 'm': k, 'profile': [[0, 0], [1, 0], [1, 1]], 'depth': 1, 'mat': 'steel' if path != tube else 'al', 'pos': [0, 0, 0], 'rot': [0, 0, 0]}]
         occ = [('%s#0' % '.'.join(path.split('.')[:i + 1])) for i in range(len(path.split('.')))] if path else []
