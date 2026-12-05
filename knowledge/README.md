@@ -1,0 +1,51 @@
+# Knowledge Base
+
+This folder is the memory of the project. It records what we learned while turning real customer
+drawings and BOMs into production data (hierarchical BOM, flat-pattern DXFs, 3D assemblies,
+routings) — and, most importantly, **what was checked by production engineers and found right or wrong**.
+
+**If you are an AI agent working on this repository, read this folder before you generate anything.**
+Start with [AGENT_GUIDE.md](AGENT_GUIDE.md), then the topic files, then the product-type file that
+matches your job.
+
+The knowledge grows one product type at a time: we collect drawings from different manufacturers,
+generate the production data, have engineers verify it part by part, and write the verified rules back here.
+
+## Contents
+
+| File | What it covers |
+|---|---|
+| [AGENT_GUIDE.md](AGENT_GUIDE.md) | The end-to-end workflow, who does what (script vs. model vs. human), golden rules |
+| [bom-and-splitting.md](bom-and-splitting.md) | Reading customer PL BOMs, hierarchy, material mapping, flat-pattern ("拆图") naming |
+| [drawing-reading.md](drawing-reading.md) | Getting exact geometry out of customer PDF drawings (`pipe/vex.py`), pitfalls |
+| [geometry-sources.md](geometry-sources.md) | Where each DXF's geometry came from (classes S/V/A/B/C/R/D) and how far to trust it |
+| [assembly-3d.md](assembly-3d.md) | Building the full 3D assembly from DXFs + a human/AI-written `asm.json` (`pipe/asm3d.py`) |
+| [viewer-performance.md](viewer-performance.md) | Keeping the web viewer fast with big parts and A0 drawings |
+| [products/](products/) | One file per product type: structure, dimension conventions, typical mistakes |
+| [review/](review/) | How engineers report findings, and the log of verified / corrected lessons |
+
+## Status tags
+
+Every rule in this knowledge base carries one of these tags. Agents must respect them.
+
+| Tag | Meaning | How an agent may use it |
+|---|---|---|
+| ✅ **verified** | Confirmed by a production engineer, or measured against the customer's own 3D (STEP) | Apply directly |
+| 🟡 **derived** | Inferred by AI from the drawings; consistent across several products but not yet signed off | Apply, but list the result as "to be checked" |
+| ⏳ **open** | Known gap or unresolved question | Do not guess; flag it in the output |
+| ❌ **wrong** | A rule that was used before and turned out to be wrong (kept so nobody repeats it) | Never apply |
+
+## How knowledge gets in
+
+1. Generate production data for a product (see AGENT_GUIDE.md).
+2. Engineers review it part by part using [review/feedback-template.md](review/feedback-template.md).
+3. Each finding becomes an entry in [review/lessons-log.md](review/lessons-log.md) (date, product type, what was wrong, the fix, the rule).
+4. The rule is merged into the topic or product file with the right status tag; a 🟡 rule confirmed by an engineer becomes ✅.
+5. If the rule can be automated, the script is changed too, and the entry links the commit.
+
+## What is NOT here
+
+Customer drawings, BOMs, part numbers, equipment ledgers and any other customer data never go into
+this repository. Rules are written in generic terms ("tube sheet", "end plate", "lifting lug"),
+never with customer drawing numbers. Per-project specs (`projects/<code>/asm.json`, overrides) stay
+local and are backed up privately.

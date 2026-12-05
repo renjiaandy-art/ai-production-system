@@ -1,36 +1,59 @@
-# AI生产系统
+# AI Production System
 
-面向钣金/焊接加工厂的 AI 生产管理系统：从客户图纸和 BOM 出发，自动生成有层级 BOM、零件清单与工艺路线、下料图清单、三维模型、材料请购和车间进度，并按工厂设备能力检查零件能不能做。
+An AI production-management system for sheet-metal and welding shops. Starting from a customer's
+drawings and BOM, it generates a hierarchical BOM, part list and routings, one flat-pattern cutting DXF
+per plate, a 3D assembly, material requisitions and shop-floor progress — and checks every part against
+the factory's own equipment capabilities.
 
-> 本仓库只含代码。客户图纸、BOM、设备台账等资料不在仓库里（见 `.gitignore`）。
+> This repository contains code and generic knowledge only. Customer drawings, BOMs and equipment
+> ledgers are never committed (see `.gitignore`).
+>
+> 中文说明见 [README.zh-CN.md](README.zh-CN.md).
 
-## 功能
-- **总装·BOM**：客户 BOM 树 → 总成 / 部件 / 零件，原图、生产图纸、工艺卡按 BOM 序号对应
-- **三维**：整机与部件三维查看（爆炸、分层、导出 STEP/IGES）
-- **加工分类 / 材料请购 / 库存管理**
-- **加工设备**：设备台账导入、能力参数（激光功率与台面、折弯吨位与长度…），自动检查零件是否超出本厂能力
-- **问题清单 / 生产进度 / 车间大屏 / 手机端报工**
-- **AG 助手**：对接国内外大模型（API Key 本机加密保存）
-- **黑湖小工单对接（开发中）**：导出黑湖「有层级」BOM 导入表
+## For AI agents: read the knowledge base first
 
-## 茵梦达（Innomotics）项目导入
-`pipe/sx_import.py <资料目录>`：读 Teamcenter 导出的 `*-PL-*.xls`，按工厂人工拆图规则生成：
-- 有层级 BOM（钢板 S235JR→Q235B，下料尺寸取 Raw Measure）
-- 每块钢板一张下料图，命名 `平板型式 - <图号>A-<版本>-<序号> Q235B,<件数>件,t<板厚>.DXF`
-  （版本取图纸 PDF 版本；部件没有自己的图时用「Represented By」里代表它的图号；单板部件不带序号）
-- 黑湖 BOM 导入表 `<图号>_黑湖BOM_有层级.xlsx`、钢板清单 `plates.json`
+[`knowledge/`](knowledge/README.md) holds everything learned so far — the workflow, drawing-reading
+rules, assembly conventions per product type, and the log of what production engineers verified or
+corrected. An agent that reads it before working produces far better results. Start with
+[`knowledge/AGENT_GUIDE.md`](knowledge/AGENT_GUIDE.md).
 
-## 运行（macOS / Linux）
+## Features
+
+- **Assembly · BOM**: customer BOM tree → assemblies / sub-assemblies / parts; original drawings, production drawings and routing cards linked by BOM item
+- **3D**: full-machine and sub-assembly viewer (explode, layers, export STEP/IGES). Uses the customer's STEP when available, otherwise assembles the cutting DXFs from a drawing-derived spec (`pipe/asm3d.py`)
+- **Exact geometry from vector PDFs** (`pipe/vex.py`)
+- **Process classification / material requisition / inventory**
+- **Equipment**: import the equipment ledger and capabilities (laser power and bed size, press-brake tonnage and length…); flags parts beyond the shop's capability
+- **Issue list / production progress / shop-floor display / mobile work reporting**
+- **AG assistant**: works with Chinese and international LLMs (API keys stored encrypted locally)
+- **MES integration (in progress)**: export the hierarchical BOM import sheet for 黑湖 (Blacklake) MES
+
+## Importing a Teamcenter PL BOM project
+
+`pipe/sx_import.py <data dir>` reads `*-PL-*.xls` and follows the shop's manual splitting rules:
+
+- hierarchical BOM (plate S235JR → Q235B, blank size from Raw Measure)
+- one cutting DXF per plate, named `平板型式 - <drawing no>A-<rev>-<find no> Q235B,<qty>件,t<thickness>.DXF`
+  (rev from the drawing PDF; sub-assemblies without a drawing use their "Represented By" drawing; single-plate parts have no find number)
+- MES BOM import sheet `<drawing no>_黑湖BOM_有层级.xlsx`, plate list `plates.json`
+- 3D assembly (STEP, or `projects/<code>/asm.json` → `asm3d.py`), drawing previews, pre-meshed large plates
+
+## Run (macOS / Linux)
+
 ```bash
-# Node 20 + wrangler 4（Cloudflare Pages 本地模式，数据库为本地 D1/SQLite）
+# Node 20 + wrangler 4 (Cloudflare Pages local mode; database is local D1/SQLite)
 npm i wrangler@4.86.0
-# Python 3.9+：cadquery 2.4、ezdxf、PyMuPDF、xlrd、openpyxl、shapely、numpy<2
-./start.sh            # 打开 http://127.0.0.1:8789/ （本机免登录=管理员；局域网其它设备只读）
+# Python 3.9+: cadquery 2.4, ezdxf, PyMuPDF, xlrd, openpyxl, shapely, numpy<2, mapbox_earcut
+./start.sh            # open http://127.0.0.1:8789/ (local machine = admin without login; other LAN devices read-only)
 ```
-服务：8789 网页与 API，8791 CAD 导出服务（cad_srv.py），8792 AG 助手（ag/agsrv.py）。
 
-## 目录
-- `web/` 前端（原生 JS）与 `_worker.js` 后端（Pages Functions + D1）
-- `pipe/` 资料导入、BOM 解析、工艺、三维、出图
-- `ag/` AG 助手服务
-- `schema.sql` 数据库结构
+Services: 8789 web + API, 8791 CAD export service (`cad_srv.py`), 8792 AG assistant (`ag/agsrv.py`).
+
+## Layout
+
+- `knowledge/` knowledge base (read first)
+- `web/` front end (plain JS) and `_worker.js` back end (Pages Functions + D1)
+- `pipe/` import, BOM parsing, routing, 3D, drawings
+- `ag/` AG assistant service
+- `docs/` design notes (Chinese)
+- `schema.sql` database schema
