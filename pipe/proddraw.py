@@ -14,6 +14,8 @@ from shapely.geometry import Polygon, Point
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 ezdxf.options.support_dirs.append(HERE)
 STD = json.load(open(os.path.join(HERE, 'drawstd.json')))
+_LOC = os.path.join(os.path.dirname(HERE), 'projects', '_cfg', 'drawstd.json')      # 本厂信息(公司名等)，不入库
+if os.path.exists(_LOC): STD.update(json.load(open(_LOC)))
 SCALES = [1, 2, 2.5, 5, 10, 15, 20, 25, 30, 40, 50, 75, 100]
 PW, PH = 420.0, 297.0                       # A3 横放
 TB = (225.0, 5.0, 415.0, 61.0)              # 标题栏(图纸坐标 mm)
