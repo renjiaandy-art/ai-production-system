@@ -37,3 +37,5 @@ technicians do it by hand.
 
 - ✅ Plates wider than 2 m: bent plates split at bend lines, flat plates one seam 2 m from the bottom; thick frames from 4 strips (rules in production-drawings.md, code pipe/sx_split.py, pipe/sx_dxf.py).
 - ⏳ When to combine small strips into one blank (nesting/production habit) — waiting for engineer input.
+
+- ✅ Order quantity (units per order) is the project "sets" value (project list in the web UI, stored in web/d/index.json). Re-import keeps it; MES tasks are imported per unit × sets (qty_is_total false). BOM, drawings (n件/套) and DXF names stay per unit.

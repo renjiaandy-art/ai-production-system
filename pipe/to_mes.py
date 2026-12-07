@@ -1,5 +1,5 @@
 """BOM 树 → 车间系统导入数据(每个总成一份 payload)。python3 to_mes.py → work/<项目>_payloads.json"""
-import json, re, sys
+import json, re, sys, os
 import os as _os; RKR = _os.environ.get('RK_ROOT', '/root/rk')
 from bom import CN
 def mat(spec):
@@ -23,11 +23,13 @@ def steps(proc, sec, t, stainless):
     return r or ['SAW']
 def build(code):
     d = json.load(open(RKR + '/work/%s.json' % code)); root = d['root']; out = {}
-    def asm_payload(acode, aname, sets=1):
+    ixf = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'web/d/index.json')   # 订单台数(项目列表里的“套数”)
+    SETS = next((int(p.get('sets') or 1) for p in (json.load(open(ixf)) if os.path.exists(ixf) else []) if p['code'] == code), 1)
+    def asm_payload(acode, aname, sets=SETS):
         return out.setdefault(acode, {'project': {'code': code, 'name': d['name']}, 'assembly': {'code': acode, 'name': aname}, 'sets': sets, 'parts': [], 'prune': True})
     def add(P, n, tq, parent, pzh=''):
         pn = '%s-%s-%s' % (code, P['assembly']['code'], n['path']); c = n['cls']; zh = n['zh'] or n['name']
-        row = {'part_no': pn, 'name': zh, 'qty': max(1, round(tq)), 'qty_is_total': True, 'parent_no': parent, 'unit_weight': n['uw'] or None,
+        row = {'part_no': pn, 'name': zh, 'qty': max(1, round(tq)), 'qty_is_total': False, 'parent_no': parent, 'unit_weight': n['uw'] or None,
                'note': (n['name'] + (' · ' + n['spec'] if n['spec'] and n['spec'] not in ('X',) else '') + (' · 工艺:' + n['proc'] if n['proc'] else '') + (' · ' + n['remark'] if n.get('remark') and n['remark'] != '0.0' else ''))[:300]}
         if c == 'skip': return
         if c in ('std', 'buy'):
