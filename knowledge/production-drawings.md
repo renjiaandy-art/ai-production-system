@@ -72,6 +72,7 @@ details enlarged where they are crowded. Engineers judge the drawings against th
 - ⏳ Customer weld symbols (intermittent welds such as `a3 4×40(69)`, quality ISO 5817-C) are drawn as stroked text on the
   originals; they are not read automatically yet. Copy the important ones into `sub_asm.json` notes / process notes.
 - ⏳ Section views for hidden internal parts (engineer review 1 asked for sections / details where balloons are crowded).
+- ✅ Covers that are separate BOM drawings are not in the customer enclosure STEP: place them with mesh_extra.json "plates" (cutting DXF + opening centre, normal, in-plane axis).
 
 ## Tolerances
 
@@ -87,3 +88,10 @@ details enlarged where they are crowded. Engineers judge the drawings against th
 - ✅ Thick frame plates (t30 inlet/outlet frames) are made from 4 strips: `process.json` "frame_split": `{"1.18": {"w": 35}}`
   → strip A (top/bottom, full length) ×2 and strip B (sides, between A) ×2, each with its own drawing and cutting DXF.
 - Manual override: `process.json` → `"split": {"1.1": [cut positions]}`.
+
+## Round-5 rules (RJ, 2026-12-07)
+
+- ✅ One break symbol per view, only where both sides have the same section (never over a slope or end cut).
+- ✅ Split parts: the whole developed drawing is a split overview (pieces, sizes, seams, totals only).
+- ✅ Fill empty sheet areas with an isometric view (parts: folded shape; assemblies: whole weldment) or detail views.
+- ✅ Symmetric parts: centre-to-centre spans across the centre line, nested small inside / large outside.

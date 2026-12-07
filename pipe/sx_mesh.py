@@ -66,6 +66,17 @@ def main(code, stp):
         P = [(x0, y0, z0), (x1, y0, z0), (x1, y1, z0), (x0, y1, z0), (x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)]
         I = [(0, 2, 1), (0, 3, 2), (4, 5, 6), (4, 6, 7), (0, 1, 5), (0, 5, 4), (1, 2, 6), (1, 6, 5), (2, 3, 7), (2, 7, 6), (3, 0, 4), (3, 4, 7)]
         add('bx:%s:%d' % (b['path'], i), P, I, b['path'], 'steel'); extra_paths.add(b['path'])
+    AX = {'+X': (1, 0, 0), '-X': (-1, 0, 0), '+Y': (0, 1, 0), '-Y': (0, -1, 0), '+Z': (0, 0, 1), '-Z': (0, 0, -1)}
+    for i, pl in enumerate(X.get('plates', [])):       # STEP 里没有的板件(盖板等)：用它自己的下料 DXF 拉伸，贴在开口外面(工程师 12-07 第 3 轮：顶盖板漏建)
+        import glob; sys.path.insert(0, HERE); import asm3d, asm_draw
+        fs = glob.glob('%s/out/prod/%s/%s-*-%s.dxf' % (R, code, code, pl['path']))
+        if not fs: print('盖板无下料图', pl['path']); continue
+        F = asm3d.read_flat(fs[0]); x0, y0, x1, y1 = F['poly'].bounds; cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+        prof = [[x - cx, y - cy] for x, y in F['poly'].exterior.coords]; holes = [{'c': [x - cx, y - cy], 'r': r} for x, y, r in F['circles']]
+        V, Fc, _ = asm_draw.extrude_mesh({'profile': prof, 'holes': holes, 'depth': pl.get('t', 5)})
+        n = np.array(AX[pl['normal']], float); u = np.array(AX[pl['u']], float); v = np.cross(n, u)
+        W = np.array(pl['center'], float) + V[:, :1] * u + V[:, 1:2] * v + V[:, 2:3] * n
+        add('pl:%s:%d' % (pl['path'], i), [tuple(p) for p in W], [tuple(t) for t in Fc.tolist()], pl['path'], 'steel'); extra_paths.add(pl['path'])
     if tb:                                             # 空心管阵列：取 STEP 管板上的管孔(圆柱面)中心，沿 X 拉空心管
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import asm3d
         from OCP.TopExp import TopExp_Explorer; from OCP.TopAbs import TopAbs_FACE

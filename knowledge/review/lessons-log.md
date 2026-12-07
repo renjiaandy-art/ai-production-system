@@ -110,3 +110,21 @@ Source: the factory's engineers checked every BOM item of the 6 generated produc
 - ✅ Cowl lifting lug position comes from section A-A: 174 from the front plate inner face, top 80 below the top; a4 all round,
   ISO 5817-C.
 - 🟡 Inlet/outlet frame strips: top/bottom strips full length, side strips between them (our choice; original only shows 4 strips).
+
+## 2026-12-07 (round 5) · RJ review of the new drawings
+
+- ✅ Break symbol: **one break per view**, and only where the section is identical on both sides (the symbol means "the two
+  sides are the same"). Never across a sloped or cut end. Implemented: every non-horizontal outline edge blocks its whole
+  x-range from breaking; only the largest free interval is used.
+- ✅ A split part's overall drawing is a **split overview** only: outline, bend lines, seams, each piece's number and size,
+  chain of piece widths and the total. Hole/bend details live on the piece drawings (`split_overview` in `pipe/proddraw.py`).
+- ✅ Sheet layout logic of the customer drawings: place the views, then fill the remaining space with an isometric view
+  and detail views (sometimes with index letters). Implemented: largest empty rectangle on the sheet → isometric view of the
+  part (folded for bent parts) or of the assembly.
+- ✅ Dimensions stacked small inside / large outside; **symmetric features are dimensioned centre-to-centre across the centre
+  line** (e.g. 1960 between a symmetric hole pair, 1750 / 600 for a symmetric outline), not chained from one edge.
+- ✅ 3D: a top cover (Cover D180) was missing on the product whose 3D comes from the customer STEP. Covers are separate BOM
+  drawings and are not in the enclosure STEP. Same-type products built from drawings had them. Fix: `mesh_extra.json`
+  "plates" places a part from its own cutting DXF at an opening found on the STEP shell (hole Ø80 + PCD180 on the top;
+  10-hole pattern 306×256 on both side walls for the purge-air covers). Check every BOM cover / lid / plate that is not
+  part of the enclosure STEP.

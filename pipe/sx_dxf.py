@@ -201,7 +201,8 @@ def main(code, hm_file, libroot):
                 if True:
                     outs = ['%s_%d.dxf' % (base, i + 1) for i in range(len(cuts) + 1)]
                     pcs = sx_split.split_dxf(F, cuts, kd, outs); nsplit = len(pcs)
-                    os.remove('%s/out/dxf/%s' % (R, name)); files = [{'f': pn, 'label': '整体展开(参考，不下料)', 'qty': qty, 'scale': '', 'size': 'A3', 'cut': False}]
+                    os.remove('%s/out/dxf/%s' % (R, name)); files = [{'f': pn, 'label': '拆分总图(不下料)', 'qty': qty, 'scale': '', 'size': 'A3', 'cut': False}]
+                    proddraw.split_overview(base + '.dxf', base, dict(pinfo, name=k['zh'] + ' 拆分总图'), kd, cuts, ['%s.%d' % (head, j + 1) for j in range(len(pcs))])
                     degs = (fd or {}).get('deg') or []
                     for i, (fo, wpc, idx) in enumerate(pcs):
                         h2 = '%s.%d' % (head, i + 1); n2 = name.replace(head, h2)
