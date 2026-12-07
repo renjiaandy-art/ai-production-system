@@ -58,3 +58,17 @@ Parts with no geometry or no spec are left **unplaced** and listed in `note` —
 - 🟡 Frame parts: the inner hole can be bigger than the frame bars' area — sort loops by exterior area, not by filled area.
 - 🟡 An attach point that falls in an opening: use the host's exterior only.
 - ❌ Writing Y-up coordinates into specs — specs are Z-up, the conversion happens at output.
+
+## When the customer supplies STEP (`pipe/sx_mesh.py` + `projects/<code>/mesh_extra.json`)
+
+- ✅ Do not trust every STEP body: one supplier STEP contained a `COMPOUND` that is an **envelope of the whole cooler**,
+  not the tube bundle. Rendering it as "tubes" produced the box the engineer rejected. Hide such bodies (`"hide"`).
+- ✅ Tube bundles are generated as **hollow tubes** (outer wall, inner wall, end rings) at the tube-sheet hole centres.
+  With STEP, take the hole centres straight from the cylindrical faces of the tube-sheet body (`"tubes": {"ref_step": …}`) —
+  exact, and avoids flat-pattern orientation mistakes (the extracted DXF of that sheet was upside down relative to the model).
+  Check: number of hole centres = BOM tube quantity (1806 = 1806).
+- ✅ Bodies the automatic BOM matcher missed can be mapped by hand (`"map"`). One unmatched 20×8 bar had length 2940,
+  matching the engineer's chain 1346 + 4 + 1590 — while the customer BOM raw length said 2696. ⏳ BOM vs drawing conflict, reported.
+- ✅ Parts that the STEP does not contain (bottom flat bars) are added as boxes from the drawing (`"boxes"`), Z-up STEP coordinates.
+- ✅ Standard parts (weld nuts, earthing pieces) are rendered **semi-transparent** (`"std"`, material `std`).
+- Check tool for mesh-based assemblies: `pipe/tools/meshcheck.py web/d/<code> out.png "<skip paths>" iso`.

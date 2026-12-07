@@ -1,6 +1,7 @@
 /* 荣凯 v2 三维查看器：按 BOM 路径组织实例，单击选中、双击进入下一级部件 */
 (function () {
-  const MATC = { gen: 0xb9c0c8, ss: 0xd9dee4, zn: 0xc4cbd2, ny: 0x30343a, steel: 0xb9c0c8, perf: 0x3d7fd6 };   // perf：冲孔板孔区（三维不开真孔，用蓝色表示）
+  const MATC = { gen: 0xb9c0c8, ss: 0xd9dee4, zn: 0xc4cbd2, ny: 0x30343a, steel: 0xb9c0c8, perf: 0x3d7fd6, al: 0xdfe5ec, std: 0xd8b25a };
+  const MATOP = { std: 0.45 };   // 标准件半透明(工程师 12-07)   // perf：冲孔板孔区（三维不开真孔，用蓝色表示）
   window.RK3D = function (host) {
     const ren = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
     ren.setPixelRatio(Math.min(devicePixelRatio || 1, 2)); ren.setClearColor(0x1c2230); host.appendChild(ren.domElement);
@@ -78,7 +79,7 @@
       if (!gcache[key]) gcache[key] = (geo[key] || []).map((s) => ({ s, ...shapeGeo(s) }));
       const grp = new THREE.Group();
       for (const c of gcache[key]) {
-        const m = new THREE.Mesh(c.g, matOf(MATC[c.s.mat] || MATC.gen)); m.userData.mat = c.s.mat;
+        const m = new THREE.Mesh(c.g, matOf(MATC[c.s.mat] || MATC.gen, MATOP[c.s.mat])); m.userData.mat = c.s.mat;
         const l = new THREE.LineSegments(c.e, edgeMat); m.add(l);
         m.position.set(...(c.s.pos || [0, 0, 0])); m.rotation.set(...(c.s.rot || [0, 0, 0]).map((d) => d * Math.PI / 180)); grp.add(m);
       }
@@ -117,7 +118,7 @@
           const c = colorFn ? colorFn(it) : null, gh = ghostFn && ghostFn(it);
           it.obj.visible = gh !== 'hide' && !it.hid;
           const op = gh === 'ghost' ? 0.12 : gh === 'semi' ? 0.4 : typeof gh === 'number' ? gh : 1;          // semi：标准件/外购件半透明（RJ 11-01）
-          it.obj.children.forEach((m) => { if (m.userData.ghost) return; m.material = c === 'hl' ? HL : matOf(c == null ? (m.userData.ov ? 0xd9a066 : MATC[m.userData.mat] || MATC.gen) : c, op); if (m.children[0]) m.children[0].visible = gh !== 'ghost'; });
+          it.obj.children.forEach((m) => { if (m.userData.ghost) return; m.material = c === 'hl' ? HL : matOf(c == null ? (m.userData.ov ? 0xd9a066 : MATC[m.userData.mat] || MATC.gen) : c, op || (c == null ? MATOP[m.userData.mat] : undefined)); if (m.children[0]) m.children[0].visible = gh !== 'ghost'; });
         }
         dirty = true;
       },

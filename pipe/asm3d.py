@@ -167,7 +167,7 @@ def main(code, D=None):
                 for P, cs, Tw, tt in ref:
                     for x, y, r in cs:
                         if abs(2 * r - d0) < 0.2: cen.append((Tw @ np.array([x, y, tt / 2, 1]))[:3])
-                pos, idx = tube_mesh(cen, ax, tb['start'], L, od)
+                pos, idx = tube_mesh(cen, ax, tb['start'], L, od, tb.get('wall', 1.0))
                 mk = 'tb:%s' % path; mesh_parts[mk] = (pos, idx)
                 geo[key] = [{'type': 'mesh', 'm': mk}]
                 report.append('%s 冷却管 %d 根（BOM %s）' % (path, len(cen), o.get('q')))
@@ -242,22 +242,24 @@ def rot_from_euler(e):
     x, y, z = [math.radians(v) for v in e]
     return rot_axis('x', x) @ rot_axis('y', y) @ rot_axis('z', z)
 
-def tube_mesh(centers, ax, start, L, od, seg=12):
+def tube_mesh(centers, ax, start, L, od, wall=1.0, seg=16):
+    """空心管阵列(工程师 12-07：管子是一根根空心管，不是箱体)：外壁 + 内壁 + 两端环面，合成一个网格"""
     ax = np.array(ax, float); u = np.cross(ax, [0, 0, 1] if abs(ax[2]) < 0.9 else [1, 0, 0]); u /= np.linalg.norm(u); v = np.cross(ax, u)
     ang = np.linspace(0, 2 * math.pi, seg, endpoint=False); ring = np.outer(np.cos(ang), u) + np.outer(np.sin(ang), v)
+    ri = max(od / 2 - wall, od / 2 * 0.5)
     P, I = [], []
-    for c in centers:
+    for n, c in enumerate(centers):
         c = np.array(c, float); c = c - ax * (c @ ax) + ax * start      # 管起点放在 start（沿轴坐标）
-        b = len(P) * 0
-        p0 = c + ring * od / 2; p1 = p0 + ax * L
-        P.append(np.vstack([p0, p1]))
-    out_i = []
-    for n in range(len(centers)):
-        o = n * 2 * seg
+        o0 = c + ring * od / 2; i0 = c + ring * ri
+        P.append(np.vstack([o0, o0 + ax * L, i0, i0 + ax * L]))        # 0..s 外起, s..2s 外终, 2s..3s 内起, 3s..4s 内终
+        o = n * 4 * seg
         for j in range(seg):
-            a, b = o + j, o + (j + 1) % seg
-            out_i += [[a, b, b + seg], [a, b + seg, a + seg]]
-    return np.vstack(P).astype(np.float32), np.array(out_i, np.uint32)
+            k = (j + 1) % seg; A, B = o + j, o + k
+            I += [[A, B, B + seg], [A, B + seg, A + seg]]                                   # 外壁
+            I += [[A + 2 * seg, B + 3 * seg, B + 2 * seg], [A + 2 * seg, A + 3 * seg, B + 3 * seg]]   # 内壁(反向)
+            I += [[A, A + 2 * seg, B + 2 * seg], [A, B + 2 * seg, B]]                       # 起端环
+            I += [[A + seg, B + 3 * seg, A + 3 * seg], [A + seg, B + seg, B + 3 * seg]]     # 终端环
+    return np.vstack(P).astype(np.float32), np.array(I, np.uint32)
 
 def write_mesh(D, parts):
     pos_l, idx_l, ix = [], [], {}

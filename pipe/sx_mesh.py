@@ -31,9 +31,26 @@ def main(code, stp):
     walk(book['tree'])
     tube = next((p for p, o in nodes.items() if '铝管' in o['n']), None)
     asm = next((p for p, o in nodes.items() if o.get('c') == 'drawing' and p and '机壳' in o['n']), '')
+    X = json.load(open(R + '/mesh_extra.json')) if os.path.exists(R + '/mesh_extra.json') else {}   # 人工补充：隐藏/补映射/标准件/型材/管束
+    mp = dict(mp, **X.get('map', {})); hide = set(X.get('hide', [])); stdn = X.get('std', {})
     pos_all, idx_all, parts, geo, inst = [], [], {}, {}, []
-    vo = io_ = 0; cnt = {}
+    vo = io_ = 0; cnt = {}; extra_paths = set()
+    def add(k, P, I, path, mat):
+        nonlocal vo, io_
+        parts[k] = [vo * 3, len(P), io_ * 3, len(I)]
+        P = [(x, z, -y) for x, y, z in P]
+        pos_all.append(np.array(P, np.float32).ravel()); idx_all.append(np.array(I, np.uint32).ravel()); vo += len(P); io_ += len(I)
+        geo[k] = [{'type': 'mesh', 'm': k, 'profile': [[0, 0], [1, 0], [1, 1]], 'depth': 1, 'mat': mat, 'pos': [0, 0, 0], 'rot': [0, 0, 0]}]
+        occ = [('%s#0' % '.'.join(path.split('.')[:i + 1])) for i in range(len(path.split('.')))] if path else []
+        inst.append([k, path, '|'.join(occ), [0, 0, 0], [0, 0, 0]])
+    tb = X.get('tubes'); ref_shape = None
     for name, s in solids(stp):
+        if tb and name == tb.get('ref_step') and ref_shape is None: ref_shape = s
+        if name in hide: continue                      # 例：COMPOUND 是外形包络，不是管束(工程师 12-07：管子显示成了箱体)
+        if name in stdn:                               # 标准件：半透明
+            P, I = tess(s, 0.5)
+            if P: k = '%s~%d' % (name, cnt.get(name, 0)); cnt[name] = cnt.get(name, 0) + 1; add(k, P, I, stdn[name] or asm, 'std')
+            continue
         path = mp.get(name) or (tube if name == 'COMPOUND' and tube else asm)
         P, I = tess(s, 3.0 if name == 'COMPOUND' else 0.8)
         if not P: continue
@@ -44,6 +61,25 @@ def main(code, stp):
         geo[k] = [{'type': 'mesh', 'm': k, 'profile': [[0, 0], [1, 0], [1, 1]], 'depth': 1, 'mat': 'steel' if path != tube else 'al', 'pos': [0, 0, 0], 'rot': [0, 0, 0]}]
         occ = [('%s#0' % '.'.join(path.split('.')[:i + 1])) for i in range(len(path.split('.')))] if path else []
         inst.append([k, path, '|'.join(occ), [0, 0, 0], [0, 0, 0]])
+    for i, b in enumerate(X.get('boxes', [])):        # 型材/扁钢(STEP 里没有的)
+        (x0, y0, z0), (x1, y1, z1) = b['box']
+        P = [(x0, y0, z0), (x1, y0, z0), (x1, y1, z0), (x0, y1, z0), (x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)]
+        I = [(0, 2, 1), (0, 3, 2), (4, 5, 6), (4, 6, 7), (0, 1, 5), (0, 5, 4), (1, 2, 6), (1, 6, 5), (2, 3, 7), (2, 7, 6), (3, 0, 4), (3, 4, 7)]
+        add('bx:%s:%d' % (b['path'], i), P, I, b['path'], 'steel'); extra_paths.add(b['path'])
+    if tb:                                             # 空心管阵列：取 STEP 管板上的管孔(圆柱面)中心，沿 X 拉空心管
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import asm3d
+        from OCP.TopExp import TopExp_Explorer; from OCP.TopAbs import TopAbs_FACE
+        from OCP.BRepAdaptor import BRepAdaptor_Surface; from OCP.GeomAbs import GeomAbs_Cylinder; from OCP.TopoDS import TopoDS
+        cs = set(); e = TopExp_Explorer(ref_shape, TopAbs_FACE)
+        while e.More():
+            a = BRepAdaptor_Surface(TopoDS.Face_s(e.Current()))
+            if a.GetType() == GeomAbs_Cylinder and abs(a.Cylinder().Radius() * 2 - tb['hole_d']) < 0.3:
+                l = a.Cylinder().Location(); cs.add((round(l.Y(), 2), round(l.Z(), 2)))
+            e.Next()
+        cen = [(tb['x0'], y, z) for y, z in sorted(cs)]
+        P, I = asm3d.tube_mesh(cen, (1, 0, 0), tb['x0'], tb['len'], tb['od'], tb.get('wall', 1.0))
+        add('tb:%s' % tb['path'], P.tolist(), I.tolist(), tb['path'], 'al'); extra_paths.add(tb['path'])
+        print('冷却管', len(cen), '根 (BOM', nodes[tb['path']].get('q'), ')')
     pos = np.concatenate(pos_all); idx = np.concatenate(idx_all)
     with open(D + '/mesh.bin', 'wb') as f: f.write(pos.tobytes()); f.write(idx.tobytes())
     json.dump({'v': 1, 'posBytes': pos.nbytes, 'parts': parts}, open(D + '/mesh.json', 'w'))
@@ -51,7 +87,7 @@ def main(code, stp):
     json.dump(geo, open(D + '/geo.json', 'w'), separators=(',', ':'))
     json.dump({'v': 1, 'mode': 'asm', 'bbox': [lo, hi], 'inst': inst, 'loc': {}}, open(D + '/inst.json', 'w'), separators=(',', ':'))
     for o in nodes.values():
-        if o['p'] in set(mp.values()) or o['p'] == tube: o['g'] = 1
+        if o['p'] in set(mp.values()) or o['p'] in extra_paths or o['p'] in set(stdn.values()) or (o['p'] == tube and 'COMPOUND' not in hide): o['g'] = 1
     json.dump(book, open(D + '/book.json', 'w'), ensure_ascii=False, separators=(',', ':'))
     print(code, '实体', len(inst), '三角形', io_, '顶点', vo, 'mesh.bin %.1f MB' % ((pos.nbytes + idx.nbytes) / 1e6), '外形', [round(h - l) for l, h in zip(lo, hi)])
 if __name__ == '__main__': main(*sys.argv[1:3])
