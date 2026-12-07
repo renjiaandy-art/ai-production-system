@@ -10,8 +10,13 @@ as an editable DXF with real DIMENSION entities (`<part>_图.dxf`) plus a PDF. T
   material, weight, scale, "n件/套", drawing number `<drawing>A-<rev>-<item>`, sheet count, sign-off rows.
 - ✅ Plates: overall size; outline features (symmetric parts are dimensioned as centred widths, e.g. 735 / 565 / 225);
   slope angles; regular hole fields as `n*pitch=total` with the edge offset; holes labelled `n-Ød tolerance`.
-- 🟡 Irregular holes go into a **hole table** (tag next to each hole, X/Y from the lower-left origin, diameter).
-  Chosen because stacked baseline dimensions for 20+ small holes cross each other (engineers forbid crossing).
+- ✅ Irregular holes, openings and (on non-symmetric parts) outline corners use **ordinate dimensions** from the lower-left
+  origin, one text band per side, texts staggered with jogged leaders so nothing overlaps. A hole table is only used
+  above 60 irregular holes. (❌ tag-only hole table was rejected: positions must be dimensioned on the sheet.)
+- ✅ Slopes: the two **leg lengths** are dimensioned next to the edge; the angle only as reference in brackets.
+  Very small chamfers get an a×b call-out. Polygonised fillets are recognised and labelled  (3-point radius fit,
+  snapped to common radii). Vector-extraction jitter (< 1.5 mm legs) is ignored.
+- ✅ Bend inner radius: t3 R4, t4 R5, t5 R6, t6 R8 (confirmed).
 - ✅ Bent parts: flat pattern with bend lines labelled `上/下 angle° R`, distance of each bend line from the nearest edge,
   plus a folded section and the list of developed segment lengths.
 - ✅ Flat bars / tubes / round bars get their own sheet: length, section, bevel note.
@@ -30,7 +35,7 @@ as an editable DXF with real DIMENSION entities (`<part>_图.dxf`) plus a PDF. T
   pieces, prefer keeping large flat segments unbent and grouping the small flanges together
   (e.g. foot + bottom chamfer = one piece, side wall = one flat piece).
 - ✅ Check: gives the factory's historical 3-piece split on a 4.8 m shell and the engineer's 7-piece split on a 6.5 m shell.
-- ⏳ Flat plates wider than 2 m with no bend lines (large tube sheets) are **not** split automatically — ask production.
+- ✅ Flat plates with both sides > 2 m (large tube sheets) are split with one seam outside the hole field (), spliced before punching.
 - Manual override: `projects/<code>/process.json` → `"split": {"1.1": [cut positions]}`.
 
 ## Known gaps

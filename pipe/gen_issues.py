@@ -46,6 +46,9 @@ def build(code):
         if o.get('tray'): out.append({'id': hid(code, 'tray', o['p']), 'type': '建模待完善', 'title': '部件没有装配位置：%s %s' % (o.get('no') or '', o['n']), 'text': '三维里子部件只是按顺序陈列，还没按装配图放到真实位置。', 'no': o.get('no'), 'paths': [o['p']], 'src': '自动检查'})
     up = [o for o in nodes if o.get('up')]
     if up: out.append({'id': hid(code, 'up'), 'type': '建模待完善', 'title': '%d 个零件没放进三维装配' % len(up), 'text': '这些零件有实体，但装配图上没找到位置：' + '、'.join('%s %s' % (o['p'], o['n']) for o in up[:20]), 'no': '', 'paths': [o['p'] for o in up][:30], 'src': '自动检查'})
+    bf = RKR + '/bom_fix.json'
+    for path, fx in (json.load(open(bf)) if os.path.exists(bf) else {}).items():
+        out.append({'id': hid(code, 'bomfix', path), 'type': '图纸/BOM待确认', 'title': '客户BOM错误：%s' % path, 'text': fx.get('note', '') + '（已按正确值生产，需通知客户改 BOM）', 'no': '', 'paths': [path], 'src': '工程师确认'})
     json.dump(out, open('%s/%s/issues.json' % (W, code), 'w'), ensure_ascii=False, separators=(',', ':'))
     c = collections.Counter(x['type'] for x in out); print(code, len(out), dict(c))
 if __name__ == '__main__':

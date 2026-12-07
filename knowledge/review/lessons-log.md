@@ -53,3 +53,22 @@ Source: the factory's engineers checked every BOM item of the 6 generated produc
 - ✅ After modelling, compare the 3D with the drawing at **feature points** — e.g. project one distinctive locating hole and check it lands on the drawing.
 - ✅ Standard parts shown semi-transparent; keep a standard-part library and add new ones as they appear.
 - ✅ Engineers locate views by the drawing's zone grid (sheet / letter / number, e.g. "sheet 3, M–G-8–13"). Use zone references in notes.
+
+## 2026-12-07 (round 2) · engineer / RJ answers
+
+- ✅ Customer BOM can be wrong: a 20×8 bar listed 2696 is 2940 on the drawing and in the customer 3D. Produce to the drawing,
+  record it in `projects/<code>/bom_fix.json`; the BOM row and the issue list show "customer BOM error" so the customer can be told.
+- ✅ Flat plates whose short side exceeds 2 m (large tube sheets) are split too. Our choice (accepted for review): one straight
+  seam **outside the tube-hole field**, full-width straight edge, route = cut blanks → bevel → splice weld → grind/flatten → punch holes.
+- ✅ Drawing rules from review: dimensions must not overlap; hole positions must be dimensioned on the sheet (not only listed);
+  **sloped edges are dimensioned by their two leg lengths** — the shop sets angles from leg lengths, an angle alone gives large errors.
+  Implemented: ordinate (coordinate) dimensions from the lower-left origin with staggered text; local leg dimensions on each
+  slope (angle shown in brackets as reference); small chamfers as "a×b" call-outs; fillets detected and labelled `n-R`.
+- ✅ DXF file names keep the factory's historical `Q235B` wording for now.
+- ✅ "Late weld" parts are defined **by function**, not item number: the NDE end plate plus the general lifting lugs
+  (the type that includes the NDE bottom lugs welded to it). Item numbers differ per product; the function is the same.
+- ✅ Bend inner radius rule confirmed: t3→R4, t4→R5, t5→R6, t6→R8.
+- ✅ Customer sheets showing one part in several views: views stacked **vertically in one column are the same part**
+  (section / developed / isometric). Used to rebuild the air-inlet cowl brackets (items 4/5, mirror pair mounted upside-down).
+- 🟡 Height datum of the cowl brackets/feet derived from the front-view chain 2 / 75 / 1028 / (1178) / (105) / 70; it closes
+  with the box height 1335 and the A-A overall depth 915 — awaiting engineer check.

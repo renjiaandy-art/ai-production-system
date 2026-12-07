@@ -159,7 +159,8 @@ def hole_groups(circles):
         for c in cl:
             if c[0] - 1e-9 <= d <= c[-1] + 1e-9:
                 m = collections.Counter(round(x, 2) for x in c).most_common(1)[0][0]
-                return round(sorted(c)[len(c) // 2] * 20) / 20 if len(c) > 2 else m
+                v = round(sorted(c)[len(c) // 2] * 20) / 20 if len(c) > 2 else round(m * 20) / 20
+                return float(round(v)) if abs(v - round(v)) < 0.051 and abs(m - round(m)) < 0.04 else v
     g = collections.defaultdict(list)
     for x, y, r in circles: g[key(2 * r)].append((x, y))
     return sorted(g.items(), key=lambda kv: -len(kv[1]))
@@ -173,7 +174,7 @@ def cluster(vals, tol=0.3):
 
 # ---------------- 钢板 / 折弯件 ----------------
 class Dims:
-    """先收集后摆放：四周分层(每层 7mm)，去重，太小的不标"""
+    """线性尺寸：先收集后摆放，四周分层(每层 8mm)，去重，太小的不标"""
     def __init__(self, W, H):
         self.W, self.H = W, H; self.lv = dict(b=0, t=0, l=0, r=0); self.seen = set(); self.items = []
     def _ok(self, key, v, force):
@@ -190,6 +191,67 @@ class Dims:
             if o == 'h': sh.dim(M(*p1), M(*p2), M(p1[0], -gap * lv if side == 'b' else self.H + gap * lv), text=text)
             else: sh.dim(M(*p1), M(*p2), M(-gap * lv if side == 'l' else self.W + gap * lv, p1[1]), angle=90, text=text)
 
+class Ords:
+    """坐标标注(原点=左下角)：孔位、外形拐点。每边一条文字带，数字自动错开(折线引出)，不压线不叠字"""
+    def __init__(self): self.v = dict(b={}, t={}, l={}, r={})
+    def add(self, side, val, feat, tol=0.3):
+        d = self.v[side]; k = round(val, 1)
+        if any(abs(k - q) < tol for q in d): return
+        d[k] = feat
+    def count(self, side): return len(self.v[side])
+    def render(self, sh, M, W, H, start, S):
+        """start: 每边已占用的线性尺寸层数(mm, 图纸)"""
+        sep = 4.2 * S
+        for side, d in self.v.items():
+            if not d: continue
+            vals = sorted(d)
+            pos = []                                                   # 文字位置：错开 ≥sep，整体居中贴近原值
+            for v in vals: pos.append(max(v, pos[-1] + sep) if pos else v)
+            for _ in range(3):
+                for i in range(len(pos) - 2, -1, -1): pos[i] = min(pos[i], pos[i + 1] - sep) if pos[i] > vals[i] else pos[i]
+                for i in range(1, len(pos)): pos[i] = max(pos[i], pos[i - 1] + sep)
+            o1 = (start[side] * 8 + 4) * S; o2 = o1 + 3 * S; o3 = o2 + 2 * S
+            for v, tp in zip(vals, pos):
+                f = d[v]; txt = fmt(v)
+                if side in ('b', 't'):
+                    sg = -1 if side == 'b' else 1; e = 0 if side == 'b' else H
+                    a = M(v, f + sg * 1.0 * S); b_ = M(v, e + sg * o1); c = M(tp, e + sg * o2); d_ = M(tp, e + sg * o3)
+                    for p, q in ((a, b_), (b_, c), (c, d_)): sh.m.add_line(p, q, dxfattribs={'layer': 'DIM'})
+                    sh.text(txt, d_[0], d_[1] + sg * 0.6 * S, h=2.5, paper=False, rot=90, align='MIDDLE_RIGHT' if side == 'b' else 'MIDDLE_LEFT', layer='DIM')
+                else:
+                    sg = -1 if side == 'l' else 1; e = 0 if side == 'l' else W
+                    a = M(f + sg * 1.0 * S, v); b_ = M(e + sg * o1, v); c = M(e + sg * o2, tp); d_ = M(e + sg * o3, tp)
+                    for p, q in ((a, b_), (b_, c), (c, d_)): sh.m.add_line(p, q, dxfattribs={'layer': 'DIM'})
+                    sh.text(txt, d_[0] + sg * 0.6 * S, d_[1], h=2.5, paper=False, align='MIDDLE_RIGHT' if side == 'l' else 'MIDDLE_LEFT', layer='DIM')
+            mx = max(len(fmt(v)) for v in vals) * 1.9 + 9          # 这一带占的宽度(mm)
+            start[side] += mx / 8.0
+
+def arcs_of(rings, maxseg=30.0):
+    """多段线里的圆角：连续的短段、同向转、总转角 ≥30° → (段集合, 圆心附近点, 半径)"""
+    out = []
+    for pts in rings:
+        n = len(pts)
+        if n < 4: continue
+        seg = [(pts[i], pts[(i + 1) % n]) for i in range(n)]
+        ang = [math.atan2(b[1] - a[1], b[0] - a[0]) for a, b in seg]
+        L = [math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in seg]
+        turn = [((ang[(i + 1) % n] - ang[i] + math.pi) % (2 * math.pi)) - math.pi for i in range(n)]
+        i = 0; used = set()
+        while i < n:
+            j = i; tot = 0.0; ln = 0.0; sg = 0
+            while j < i + n and L[j % n] < maxseg and abs(turn[j % n]) < math.radians(35) and (sg == 0 or turn[j % n] * sg > 0):
+                sg = sg or (1 if turn[j % n] > 0 else -1); tot += turn[j % n]; ln += L[j % n]; j += 1
+            if (j - i >= 3 or (j - i >= 2 and ln < 25)) and abs(tot) >= math.radians(30):
+                ids = [k % n for k in range(i, j)]; ps = [tuple(seg[ids[0]][0])] + [tuple(seg[k][1]) for k in ids]
+                a_, b_, c_ = ps[0], ps[len(ps) // 2], ps[-1]                       # 过三点求半径(比 弧长/转角 准)
+                la, lb, lc = math.dist(b_, c_), math.dist(a_, c_), math.dist(a_, b_)
+                ar = abs((b_[0] - a_[0]) * (c_[1] - a_[1]) - (c_[0] - a_[0]) * (b_[1] - a_[1])) / 2
+                R = la * lb * lc / (4 * ar) if ar > 1e-6 else ln / abs(tot)
+                out.append((set(ids), ps, b_, R))
+                i = j
+            else: i += 1
+    return out
+
 def ccw(a, b):
     return (math.degrees(math.atan2(b[1], b[0]) - math.atan2(a[1], a[0]))) % 360
 
@@ -204,35 +266,37 @@ def plate_drawing(dxf_in, out_base, info):
         poly = translate(poly, -bx0, -by0); circles = [(x - bx0, y - by0, r) for x, y, r in circles]
         bends = [(k, p - (bx0 if k == 'v' else by0)) for k, p in bends]
     t = info.get('t') or 0; fold = info.get('fold'); bent = bool(bends)
-    D = Dims(W, H); notes = list(STD['tech_plate'])
+    D = Dims(W, H); O = Ords(); notes = list(STD['tech_plate'])
     vx = [(round(a, 1), round(b, 1)) for a, b in list(poly.exterior.simplify(0.8).coords)[:-1]]
-    sym = sum(any(abs((W - a) - c) < 1.0 and abs(b - d) < 1.0 for c, d in vx) for a, b in vx) >= 0.9 * len(vx)
-    # ---- 外形 ----
+    sym = sum(any(abs((W - a) - c) < 2.5 and abs(b - d) < 2.5 for c, d in vx) for a, b in vx) >= 0.85 * len(vx)
+    # ---- 外形：总长总宽；对称件标居中宽度+左侧高度(和工厂图一样)；不对称件拐点用坐标标注 ----
+    S0 = pick_scale(W, H, 215, 150); tolv = max(1.5, 1.0 * S0)          # 图上相距 <1mm 的拐点并成一个
     D.h('b', 0, 0, W, 0, force=True); D.v('l', 0, 0, 0, H, force=True)
-    for top in (True, False):
-        xs = [v for v in cluster([a for a, b in vx if (b > H / 2) == top], 2.0) if 2 < v < W - 2]
-        yref = lambda a: (max if top else min)(b for c, b in vx if abs(c - a) < 2.1)
-        side = 't' if top else 'b'
-        if sym:
-            for w in sorted(set(round(W - 2 * a, 1) for a in xs if a < W / 2 - 0.5))[:4]:
-                a = (W - w) / 2; D.h(side, a, yref(a), a + w, yref(a))
-        else:
-            for a in xs[:4]: D.h(side, 0, H if top else 0, a, yref(a))
-    for left in ((True,) if sym else (True, False)):
-        ys = [v for v in cluster([b for a, b in vx if (a < W / 2) == left], 2.0) if 2 < v < H - 2]
-        for b in ys[:4]:
-            xr = (min if left else max)(a for a, c in vx if abs(c - b) < 2.1)
-            D.v('l' if left else 'r', 0 if left else W, 0, xr, b)
-    # ---- 斜边角度 ----
-    angs = []; seen = set(); pts = vx + vx[:1]
+    if sym:
+        for top in (True, False):
+            xs = [v for v in cluster([a for a, b in vx if (b > H / 2) == top], tolv) if 2 < v < W / 2 - 0.5]
+            for a in xs[:4]:
+                yref = (max if top else min)(b for c, b in vx if abs(c - a) < tolv + 0.1); D.h('t' if top else 'b', a, yref, W - a, yref)
+        for b in [v for v in cluster([b for a, b in vx if a <= W / 2 + 0.5], tolv) if 2 < v < H - 2][:6]:
+            xr = min(a for a, c in vx if abs(c - b) < tolv + 0.1); D.v('l', 0, 0, xr, b)
+    else:
+        for a, b in vx:
+            if 0.5 < a < W - 0.5: O.add('t' if b > H / 2 else 'b', a, b, tolv)
+            if 0.5 < b < H - 0.5: O.add('l' if a <= W / 2 else 'r', b, a, tolv)
+    # ---- 斜边：就近标两条直角边长(生产按边长定角度，角度只作参考) ----
+    angs = []; seen = set(); legs = []; pts = vx + vx[:1]
+    rings = [vx] + [[(round(a, 1), round(b, 1)) for a, b in list(Polygon(it).simplify(0.8).exterior.coords)[:-1]] for it in poly.interiors]
+    ARC = arcs_of(rings); arc_pts = set(p for _, ps, _, _ in ARC for p in ps)
     for a, b in zip(pts, pts[1:]):
+        if a in arc_pts and b in arc_pts: continue                    # 圆角的折线段不当斜边
         dx, dy = b[0] - a[0], b[1] - a[1]; L = math.hypot(dx, dy)
         ang = math.degrees(math.atan2(abs(dy), abs(dx)))
-        if L < 8 or not (0.5 < ang < 89.5): continue
+        if L < 5 or not (0.5 < ang < 89.5) or abs(dx) > 0.7 * W or abs(dy) > 0.7 * H or min(abs(dx), abs(dy)) < 1.5: continue   # 提取抖动(0.1×11 这种)不算斜边
+        if sym and min(a[0], b[0]) > W / 2 - 0.5: continue
+        legs.append((a, b))
         key = round(min(ang, 90 - ang), 1)
-        if key in seen or len(seen) >= 3: continue
-        seen.add(key); angs.append((a, b, L, ang))
-    # ---- 孔 ----
+        if key not in seen and len(seen) < 3: seen.add(key); angs.append((a, b, L, ang))
+    # ---- 孔：规则阵列标 n*p=总长；其余孔逐个坐标标注 ----
     hl = []; irr = []
     for d, pts_ in hole_groups(circles):
         n = len(pts_); tol = STD['hole_tol']['tube'] if n >= STD['tube_holes_min'] else STD['hole_tol']['default']
@@ -252,39 +316,38 @@ def plate_drawing(dxf_in, out_base, info):
             for a, b, rx, yk in pat: D.h('b', a, yk, b, yk, text='%d*%s=%s' % (rx[2] - 1, fmt(rx[1]), fmt(b - a)))
             if pat: D.h('b', 0, 0, pat[0][0], pat[0][3])
         else:
-            irr.append((d, pts_, txt)); continue                   # 不规则孔：进孔位表
+            irr.append((d, pts_))
         at = max(pts_, key=lambda p: (p[0] - p[1] * 0.3)); hl.append((at, d, txt))
-    table = []
-    nirr = sum(len(p) for _, p, _ in irr)
-    if nirr <= 3:
-        for d, pts_, txt in irr:
-            for x, y in pts_: D.h('b', 0, 0, x, y); D.v('l', 0, 0, x, y)
-            at = max(pts_, key=lambda p: (p[0] - p[1] * 0.3)); hl.append((at, d, txt))
-    else:
-        for gi, (d, pts_, txt) in enumerate(irr):
-            tag = 'ABCDEFGHJKLMNPQRSTUVWXYZ'[gi % 24]
-            for j, (x, y) in enumerate(sorted(pts_, key=lambda p: (round(p[1], 0), p[0]))):
-                table.append(('%s%d' % (tag, j + 1), x, y, d, txt))
+    nirr = sum(len(p) for _, p in irr); table = []
+    for d, pts_ in irr:
+        for x, y in pts_:
+            if nirr <= 60:
+                O.add('b' if y <= H / 2 else 't', x, y); O.add('l' if x <= W / 2 else 'r', y, x)
+            else: table.append((x, y, d))
+    if table: notes.append('孔较多(%d 个)，孔位坐标见孔位表，以下料图 DXF 为准' % nirr)
     # ---- 开口 ----
     ops = []
-    for it in list(poly.interiors)[:4]:
+    for it in list(poly.interiors)[:6]:
         a0, b0, a1, b1 = (snap(v) for v in Polygon(it).bounds); ops.append((a0, b0, a1, b1))
-        D.h('b', 0, 0, a0, b0); D.v('l', 0, 0, a0, b0)
-    if len(poly.interiors) > 4: notes.append('其余开口尺寸以下料图 DXF 为准')
+        O.add('b' if b0 <= H / 2 else 't', a0, b0); O.add('l' if a0 <= W / 2 else 'r', b0, a0)
+    if len(poly.interiors) > 6: notes.append('其余开口尺寸以下料图 DXF 为准')
     # ---- 折弯线到边 ----
     hs = sorted(bends, key=lambda b: b[1]); kind = hs[0][0] if hs else None; Lb = (H if kind == 'h' else W) if hs else 0
     for _, p in hs:
         ref = 0 if p <= Lb / 2 else Lb
         if kind == 'h': D.v('r', W, min(ref, p), W, max(ref, p))
         else: D.h('t', min(ref, p), H, max(ref, p), H)
-    # ---- 比例与摆放：主视图 + 四周尺寸层 + 右侧孔径标签，放进 x 32..(bent?315:330)，y 66..285 ----
+    # ---- 比例与摆放 ----
+    def band(side):
+        d = O.v[side]; return (max(len(fmt(v)) for v in d) * 1.9 + 9) if d else 0
     gp = 8.0; lab_w = max([len(x[2]) * 2.3 + 14 for x in hl] or [0])
     xr_max = 318 if (bent or table) else 335
-    aw = xr_max - 32 - gp * (D.lv['l'] + D.lv['r']) - lab_w - 6
-    ah = 285 - 66 - gp * (D.lv['b'] + D.lv['t']) - 6
+    used_l = gp * D.lv['l'] + band('l') + 4; used_r = gp * D.lv['r'] + band('r') + lab_w + 6
+    used_b = gp * D.lv['b'] + band('b') + 4; used_t = gp * D.lv['t'] + band('t') + 4
+    aw = xr_max - 32 - used_l - used_r; ah = 285 - 66 - used_b - used_t
     S = pick_scale(W, H, max(aw, 60), max(ah, 50)); sh = Sheet(S); P = sh.P; gap = gp * S
-    ox = (32 + gp * D.lv['l'] + 4) * S; oy = (64 + gp * D.lv['b'] + 4) * S
-    if H / S + gp * (D.lv['b'] + D.lv['t']) < ah: oy += (ah - H / S - gp * (D.lv['b'] + D.lv['t'])) / 2 * S
+    ox = (32 + used_l) * S; oy = (64 + used_b) * S
+    if H / S < ah: oy += (ah - H / S) / 2 * S
     def M(x, y): return (ox + x, oy + y)
     sh.m.add_lwpolyline([M(*p) for p in poly.exterior.coords], close=True, dxfattribs={'layer': 'OUT'})
     for it in poly.interiors: sh.m.add_lwpolyline([M(*p) for p in it.coords], close=True, dxfattribs={'layer': 'OUT'})
@@ -294,35 +357,57 @@ def plate_drawing(dxf_in, out_base, info):
             e = r * 1.3; sh.m.add_line(M(x - e, y), M(x + e, y), dxfattribs={'layer': 'CENTER'}); sh.m.add_line(M(x, y - e), M(x, y + e), dxfattribs={'layer': 'CENTER'})
     if sym: sh.m.add_line(M(W / 2, -4 * S), M(W / 2, H + 4 * S), dxfattribs={'layer': 'CENTER'})
     D.render(sh, M, gap)
+    O.render(sh, M, W, H, dict(D.lv), S)
+    sh.text('0', *M(-1.2 * S, -1.2 * S), h=2.5, paper=False, align='TOP_RIGHT', layer='DIM')
     for a0, b0, a1, b1 in ops:
         sh.dim(M(a0, b1), M(a1, b1), M(a0, b1 + 3 * S)); sh.dim(M(a1, b0), M(a1, b1), M(a1 + 3 * S, b0), angle=90)
-    for a, b, L, ang in angs:
+    poly_c = poly.centroid; notes_used = []
+    for a, b in legs:
+        lo, hi = (a, b) if a[0] < b[0] else (b, a); top = (a[1] + b[1]) / 2 > poly_c.y; right = (a[0] + b[0]) / 2 > poly_c.x
+        lx_, ly_ = abs(b[0] - a[0]), abs(b[1] - a[1])
+        if min(lx_, ly_) >= 8 * S or (max(lx_, ly_) >= 8 * S and min(lx_, ly_) >= 2):        # 够大：两条直角边就近标
+            yb = max(a[1], b[1]) + 4 * S if top else min(a[1], b[1]) - 4 * S
+            if lx_ >= 2: sh.dim(M(*lo), M(*hi), M(lo[0], yb))
+            lw, hg = (a, b) if a[1] < b[1] else (b, a)
+            xb = max(a[0], b[0]) + 4 * S if right else min(a[0], b[0]) - 4 * S
+            if ly_ >= 2: sh.dim(M(*lw), M(*hg), M(xb, lw[1]), angle=90)
+        else:                                                         # 小倒角：引出标“横×竖”
+            m = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2); dxo = (-1 if not right else 1) * 10 * S; dyo = (1 if top else -1) * 8 * S
+            to = (m[0] + dxo, m[1] + dyo)
+            while any(math.hypot(to[0] - q[0], to[1] - q[1]) < 6 * S for q in notes_used): to = (to[0], to[1] + (1 if top else -1) * 6 * S)
+            notes_used.append(to); sh.leader(M(*m), M(*to), '%s×%s' % (fmt(lx_), fmt(ly_)))
+    rlab = {}
+    for _, ps, mid, R in ARC:                                     # 圆角：同半径合并标 n-R
+        rr = round(R / 0.5) * 0.5 if R < 20 else round(R)
+        rr = min((5, 6, 8, 10, 12, 15, 16, 20, 25, 30, 40, 50, 60, 80, 100), key=lambda q: abs(q - R)) if any(abs(q - R) <= max(1.0, 0.08 * q) for q in (5, 6, 8, 10, 12, 15, 16, 20, 25, 30, 40, 50, 60, 80, 100)) else rr   # 优先常用圆角值
+        rlab.setdefault(rr, []).append(mid)
+    for rr, mids in rlab.items():
+        m = mids[0]; cx_, cy_ = poly_c.x, poly_c.y; dx_ = m[0] - cx_; dy_ = m[1] - cy_; dl = math.hypot(dx_, dy_) or 1
+        sh.leader(M(*m), M(m[0] + dx_ / dl * 12 * S, m[1] + dy_ / dl * 12 * S), ('%d-R%s' % (len(mids), fmt(rr))) if len(mids) > 1 else 'R%s' % fmt(rr))
+    for a, b, L, ang in angs:                                     # 角度作参考(括号)
         c, o = (a, b) if a[1] >= b[1] else (b, a)
-        u = ((o[0] - c[0]) / L, (o[1] - c[1]) / L); r = min(L * 0.7, 18 * S)
+        u = ((o[0] - c[0]) / L, (o[1] - c[1]) / L); r = min(L * 0.6, 15 * S)
         ref = (1 if o[0] > c[0] else -1, 0) if ang <= 45 else (0, -1)
         v1, v2 = (u, ref) if ccw(u, ref) <= 180 else (ref, u)
         p1 = (c[0] + v1[0] * r, c[1] + v1[1] * r); p2 = (c[0] + v2[0] * r, c[1] + v2[1] * r)
         mid = (v1[0] + v2[0], v1[1] + v2[1]); ml = math.hypot(*mid) or 1
-        sh.adim(M(*c), M(*p1), M(*p2), M(c[0] + mid[0] / ml * r * 1.15, c[1] + mid[1] / ml * r * 1.15))
-    lx = W + gap * (D.lv['r'] + 1); used = []
+        try: sh.m.add_angular_dim_3p(base=M(c[0] + mid[0] / ml * r * 1.15, c[1] + mid[1] / ml * r * 1.15), center=M(*c), p1=M(*p1), p2=M(*p2), dimstyle='SX', text='(<>)', dxfattribs={'layer': 'DIM'}).render()
+        except Exception: pass
+    lx = W + gap * (D.lv['r'] + 1) + band('r') * S; used = []
     for at, d, txt in hl:
         ly = min(max(at[1], 0), H)
         while any(abs(ly - q) < 6 * S for q in used): ly -= 6 * S
         used.append(ly); r = d / 2
         sh.leader(M(at[0] + r * 0.7, at[1] - r * 0.7), M(lx, ly), txt)
     if table:
-        for tg, x, y, d, _ in table: sh.text(tg, *M(x + d / 2 + 0.8 * S, y + d / 2 + 0.3 * S), h=2.0, paper=False, align='BOTTOM_LEFT')
-        sh.text('0,0', *M(-1.5 * S, -1.5 * S), h=2.0, paper=False, align='TOP_RIGHT')
         top = 160 if bent else 272; per = max(8, int((top - 72) / 3.6) - 2); rows = table[:per * 2]
-        if len(table) > len(rows): notes.append('孔位表只列前 %d 个，其余以下料图 DXF 为准' % len(rows))
         for c in range((len(rows) + per - 1) // per):
             x0 = 322 + c * 46; y0 = top
             sh.text('孔位表(原点=左下角)' if c == 0 else '', x0, y0 + 4, h=2.5, align='MIDDLE_LEFT')
-            for j, hdr in enumerate(['孔号', 'X', 'Y', '孔径']): sh.text(hdr, x0 + [4, 14, 26, 38][j], y0 - 1.5, h=2.2)
+            for j, hdr in enumerate(['序号', 'X', 'Y', '孔径']): sh.text(hdr, x0 + [4, 14, 26, 38][j], y0 - 1.5, h=2.2)
             sh.line((x0, y0 + 1), (x0 + 45, y0 + 1), 'THIN', True); sh.line((x0, y0 - 3.5), (x0 + 45, y0 - 3.5), 'THIN', True)
-            for i, (tg, x, y, d, _) in enumerate(rows[c * per:(c + 1) * per]):
-                yy = y0 - 6 - i * 3.6
-                for j, v in enumerate([tg, fmt(x), fmt(y), 'Ø' + fmt(d)]): sh.text(v, x0 + [4, 14, 26, 38][j], yy, h=2.0)
+            for i, (x, y, d) in enumerate(rows[c * per:(c + 1) * per]):
+                for j, v in enumerate([str(c * per + i + 1), fmt(x), fmt(y), 'Ø' + fmt(d)]): sh.text(v, x0 + [4, 14, 26, 38][j], y0 - 6 - i * 3.6, h=2.0)
     if bent:
         degs = (fold or {}).get('deg') or []
         R = STD['bend_r'].get(fmt(t)) or (t + 1)
@@ -336,11 +421,7 @@ def plate_drawing(dxf_in, out_base, info):
         notes.append('折弯内圆角 R%s；“上/下”为从本视图看的折弯方向' % fmt(R))
         if not degs: notes.append('折弯角度未从装配规格取得，按原图核对')
         section(sh, hs, Lb, t, degs, R)
-    elif table: notes.insert(0, '板厚 t=%s' % fmt(t))
-    else:                                                       # 侧视：板厚
-        s2 = P(372, 150); hh = min(H, 120 * S)
-        sh.m.add_lwpolyline([(s2[0], s2[1]), (s2[0] + t, s2[1]), (s2[0] + t, s2[1] + hh), (s2[0], s2[1] + hh)], close=True, dxfattribs={'layer': 'OUT'})
-        sh.leader((s2[0] + t, s2[1] + hh * 0.2), (s2[0] + t + 8 * S, s2[1] + hh * 0.2 - 6 * S), 't=%s' % fmt(t))
+    else: notes.insert(0, '板厚 t=%s' % fmt(t))
     if info.get('notes_extra'): notes += info['notes_extra']
     sh.frame(dict(info, notes=notes)); sh.save(out_base)
     return S

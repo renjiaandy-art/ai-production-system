@@ -14,7 +14,7 @@ def main(src, code=None):
     xls = sorted(glob.glob(src + '/*-PL-*.xls'))[0]
     code = code or re.match(r'(L1D\d+|A5E\d+)', os.path.basename(xls)).group(1)
     R = '%s/projects/%s' % (RKM, code)
-    root = sxbom.read(xls, code, src, sxbom.roles_of(R)); env = {'RK_ROOT': R, 'MPLBACKEND': 'Agg'}
+    root = sxbom.read(xls, code, src, sxbom.roles_of(R), sxbom.fixes_of(R)); env = {'RK_ROOT': R, 'MPLBACKEND': 'Agg'}
     for sub in ('work', 'out/drawing/' + code, 'out/prod/' + code, 'mes/web/d/' + code, 'issues', 'asm', 'src'): os.makedirs('%s/%s' % (R, sub), exist_ok=True)
     if not os.path.exists(R + '/issues/seed.json'): json.dump({}, open(R + '/issues/seed.json', 'w'))
     name = '%s %s %s' % (code, root['zh'], re.sub(r'^\S+\s+\S+\s*', '', root['name']) if root['zh'] != root['name'] else '')

@@ -170,10 +170,15 @@ def main(code, hm_file, libroot):
             pinfo = dict(name=k['zh'], dno=head, mat=(k.get('spec') or 'EN,S235JR').split(',')[-1], t=t, qty=qty, kg=kg, fold=fd,
                          notes_extra=['【待确认】' + flag] if flag else [])
             proddraw.plate_drawing(base + '.dxf', base, pinfo)
-            if F['bends']:                                             # 超过 2m 的折弯板：在折弯线上拆块(工程师 12-07)
-                kd = F['bends'][0][0]; bx0, by0, bx1, by1 = F['poly'].bounds; Lf = bx1 if kd == 'v' else by1
+            bx0, by0, bx1, by1 = F['poly'].bounds; kd = None; cuts = None; flat_split = False
+            if F['bends']:                                                # 折弯板：跨折弯方向展开超 2m 就在折弯线上拆(工程师 12-07，进风罩 U 形围板也要拆)
+                kd = F['bends'][0][0]; Lf = bx1 if kd == 'v' else by1
                 cuts = (PROC.get('split') or {}).get(path) or sx_split.split_cuts([b for _, b in F['bends']], Lf)
-                if cuts:
+            elif not F['bends']:                                          # 超 2m 平板(管板)：拼缝避开孔区
+                r_ = sx_split.flat_cuts(F)
+                if r_: kd, cuts = r_; flat_split = True
+            if cuts:
+                if True:
                     outs = ['%s_%d.dxf' % (base, i + 1) for i in range(len(cuts) + 1)]
                     pcs = sx_split.split_dxf(F, cuts, kd, outs); nsplit = len(pcs)
                     os.remove('%s/out/dxf/%s' % (R, name)); files = [{'f': pn, 'label': '整体展开(参考，不下料)', 'qty': qty, 'scale': '', 'size': 'A3', 'cut': False}]
@@ -184,7 +189,7 @@ def main(code, hm_file, libroot):
                         F2 = read_flat(fo); kg2 = round((F2['poly'].area - sum(math.pi * r * r for _, _, r in F2['circles'])) * t * 7.85e-6, 2)
                         proddraw.plate_drawing(fo, fo[:-4], dict(pinfo, name='%s 第%d块' % (k['zh'], i + 1), dno=h2, kg=kg2,
                                                fold={'deg': [degs[j] for j in idx]} if degs else None,
-                                               notes_extra=pinfo['notes_extra'] + ['超 2m 拆分：共 %d 块，在折弯线处拼接，拼接处按原折弯角度坡口焊接' % len(pcs)]))
+                                               notes_extra=pinfo['notes_extra'] + [('超 2m 拆分：共 %d 块拼焊，拼缝在孔区外(%s=%s)，开坡口对接焊，焊后磨平、校平，再冲孔/钻孔' % (len(pcs), 'y' if kd == 'h' else 'x', '/'.join('%g' % c for c in cuts))) if flat_split else ('超 2m 拆分：共 %d 块，在折弯线处拼接，拼接处按原折弯角度坡口焊接' % len(pcs))]))
                         files.append({'f': '%s_%d' % (pn, i + 1), 'label': '拆分 %d/%d' % (i + 1, len(pcs)), 'qty': qty, 'scale': '', 'size': 'A3', 'cut': True})
         except Exception as e:
             print('生产图纸失败(退回简图)', pn, repr(e)[:200]); write_pdf(g, base + '.pdf', info)

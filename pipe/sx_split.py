@@ -3,7 +3,7 @@ split_cuts(bend_positions, L)  → 切口位置（都在折弯线上）
 split_dxf(dxf_in, cuts, out_fmt) → 每块一个 DXF（CUT 外形/孔/开口，BEND 剩下的折弯线），返回 [(文件, 块宽, 块内折弯序号列表)]
 process.json 可写 "split": {"1.1": [切口位置...]} 人工指定（覆盖自动）"""
 import ezdxf
-from shapely.geometry import box, Polygon
+from shapely.geometry import box, Polygon, LineString
 SPLIT_MAX = 2000.0
 
 def split_cuts(bpos, L, maxw=SPLIT_MAX):
@@ -56,3 +56,25 @@ def split_dxf(F, cuts, kind, out_paths):
                 else: ms.add_line(sh(x0, p), sh(x1, p), dxfattribs={'layer': 'BEND'})
         d.saveas(out_paths[n]); res.append((out_paths[n], b - a, idx))
     return res
+
+def flat_cuts(F, maxw=SPLIT_MAX, clear=20.0):
+    """无折弯的超宽平板(两个方向都 >2m)：选一条直拼缝，使每块短边 ≤2m。
+    优先：拼缝不穿过孔区(管板孔阵完整，胀管密封不受影响) → 离孔 ≥clear → 拼缝处外形是整宽直边 → 靠近孔区边缘。
+    返回 (kind, [cut]) kind 'h'=沿 y 切(水平缝) / 'v'=沿 x 切；不需要拆返回 None"""
+    poly = F['poly']; x0, y0, x1, y1 = poly.bounds; W, H = x1 - x0, y1 - y0
+    if min(W, H) <= maxw: return None
+    cs = F['circles']; best = None
+    for kind, lo, hi, span in (('h', y1 - maxw, y0 + maxw, W), ('v', x1 - maxw, x0 + maxw, H)):
+        vals = [(cy if kind == 'h' else cx, r) for cx, cy, r in cs]
+        fmin = min((v - r for v, r in vals), default=None); fmax = max((v + r for v, r in vals), default=None)
+        c = lo
+        while c <= hi:
+            cl = min((abs(c - v) - r for v, r in vals), default=1e9)
+            if cl >= clear:
+                inside = fmin is not None and fmin < c < fmax
+                ln = poly.intersection(LineString([(x0 - 1, c), (x1 + 1, c)] if kind == 'h' else [(c, y0 - 1), (c, y1 + 1)])).length
+                edge = min(abs(c - fmin), abs(c - fmax)) if fmin is not None else 0
+                key = (0 if inside else 1, ln >= span - 1, -edge if not inside else 0, -abs(c - (lo + hi) / 2))
+                if best is None or key > best[0]: best = (key, kind, round(c, 1))
+            c += 1.0
+    return (best[1], [best[2]]) if best else None

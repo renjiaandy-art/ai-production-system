@@ -15,5 +15,6 @@ after the cutting DXFs exist). Project-specific rules live in `projects/<code>/p
 
 New operation codes added for these rules: PUNCH, BEVEL, EXPAND, PREP, WELD2, GRIND2, PAINT2 (see `schema.sql`).
 
-The "late" parts are the NDE end plate and the parts that must go on with it (lifting lugs through its notch).
-⏳ Which mating parts count as "related" was confirmed by the engineer for one product only; for the others it was derived.
+✅ The "late" parts are chosen **by function**: the NDE end plate + the general lifting lugs (incl. the NDE bottom lugs
+welded to it). Item numbers differ between products of the same type;  "late_weld": {"auto": true}.
+| Split flat plate (> 2 m both sides) | cut blanks → BEVEL → WELD (splice) → GRIND (flush, flatten) → PUNCH holes | ✅ |

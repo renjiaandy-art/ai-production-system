@@ -24,6 +24,12 @@ def main(code):
     ix = {i['pn']: i for i in json.load(open('%s/mes/web/d/%s/dxf_index.json' % (R, code)))} if os.path.exists('%s/mes/web/d/%s/dxf_index.json' % (R, code)) else {}
     P = json.load(open(R + '/process.json')) if os.path.exists(R + '/process.json') else {}
     late = P.get('late_weld') or {}; n = 0
+    if late.get('auto'):                                   # 按功能推(工程师 12-07)：同类产品编号不同，功能相同
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import sxbom
+        rl = sxbom.roles_of(R)
+        endp = sorted(p_ for p_, r in rl.items() if 'NDE端板' in r)
+        lugs = sorted(p_ for p_, r in rl.items() if r == '吊耳')       # 通用吊耳：DE 顶 + NDE 底部(焊在端板上)
+        late = dict(late, parts=endp + lugs, why=(late.get('why') or '') + ('按功能推：NDE端板 %s + 吊耳 %s' % ('、'.join(endp), '、'.join(lugs))))
     for p in pays:
         for r in p['parts']:
             path = r['part_no'].split('-', 2)[-1]; rt = list(r.get('route') or []); why = []
@@ -41,6 +47,11 @@ def main(code):
                 elif i:                                         # 钢板
                     if t and t <= PUNCH_T and i['holes'] >= PUNCH_HOLES and 'LASER' in rt:
                         rt[rt.index('LASER')] = 'PUNCH'; why.append('t%g 密集孔板(%d 孔)：数控转塔冲，避免激光热变形' % (t, i['holes']))
+                    if i.get('split') and not i['bends']:          # 超 2m 平板拆块拼焊：先拼后冲孔(孔位不受焊接变形影响)
+                        dense = 'PUNCH' in rt
+                        rt = ['LASER', 'BEVEL', 'WELD', 'GRIND'] + (['PUNCH'] if dense else []) + [x for x in rt if x not in ('LASER', 'PUNCH', 'QC')] + ['QC']
+                        why.append('超 2m 拆 %d 块：下坯料→开坡口→拼焊→磨平校平%s' % (i['split'], '→再冲孔' if dense else ''))
+                    elif i.get('split'): why.append('超 2m 在折弯线处拆 %d 块，拼缝随机壳焊接' % i['split'])
                     if i['bends'] and 'BEND' not in rt:
                         k = next((j for j, x in enumerate(rt) if x in ('LASER', 'PUNCH', 'FLAME', 'PLASMA')), -1); rt.insert(k + 1, 'BEND'); why.append('%d 条折弯线' % i['bends'])
                 if path in (P.get('bevel') or {}):
