@@ -72,3 +72,14 @@ Source: the factory's engineers checked every BOM item of the 6 generated produc
   (section / developed / isometric). Used to rebuild the air-inlet cowl brackets (items 4/5, mirror pair mounted upside-down).
 - 🟡 Height datum of the cowl brackets/feet derived from the front-view chain 2 / 75 / 1028 / (1178) / (105) / 70; it closes
   with the box height 1335 and the A-A overall depth 915 — awaiting engineer check.
+
+## 2026-12-07 (round 3) · air-inlet cowl completed
+
+- ✅ Every leader-numbered item on the customer drawing must end up in the 3D — internal stiffeners included. Missing them was the
+  main complaint. Method: read each section that looks at a wall from inside (B-B = front-plate side, C-C = back-plate side,
+  partial top view, A-A) and list every leader number with its view; then place them.
+- ✅ Cross-checks that confirmed the readings: centre bar length 200 = top to ring; bottom bar 116 = bottom to ring;
+  side bar 284 = wall (Y 780) to ring (Y 496); 2 × 1546 ring halves = π × 984; tube end cut 22° = plan angle of the side tubes.
+- ✅ Lifting lugs on this product have no strict position — place them where the customer isometric shows them.
+- 🟡 New `asm.json` primitives: `bar` (any direction), `tube` (single hollow tube), `ring` (full or partial ring band).
+- 🟡 Rolled flat bars get SAW → ROLL; steel tubes get TUBE (tube cutter) with the end-cut angle in the drawing notes.

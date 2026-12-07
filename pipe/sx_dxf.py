@@ -210,7 +210,7 @@ def main(code, hm_file, libroot):
                 head = sxbom.dxf_name(n, dict(kd, H=0), kd['qty']).split(' - ', 1)[1].split(' ')[0]
                 m = re.match(r'(\d+(?:\.\d+)?)[xX×](\d+(?:\.\d+)?)', sz)
                 inf = dict(L=kd['L'], name=kd['zh'], dno=head, mat=(kd.get('spec') or '').split(',')[-1], qty=q2, kg=kd.get('uw') or 0,
-                           bevel=kd['path'] in (PROC.get('bevel') or {}))
+                           bevel=kd['path'] in (PROC.get('bevel') or {}), notes_extra=[x for x in [(PROC.get('profile_notes') or {}).get(kd['path'])] if x])
                 if kd['sec'] == 'flat' and m: inf.update(kind='flat', b=float(m.group(1)), h=float(m.group(2)))
                 elif kd['sec'] in ('alu', 'pipe') and m: inf.update(kind='tube', od=float(m.group(1)), wall=float(m.group(2)))
                 elif kd['sec'] == 'bar' and re.match(r'^[\d.]+$', sz): inf.update(kind='bar', d=float(sz))

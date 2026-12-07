@@ -44,6 +44,8 @@ def main(code):
                 nm = r.get('name') or ''; sp = r.get('spec') or ''
                 if '铝管' in nm:
                     rt = ['TUBE', 'QC']; why.append('铝管按长度切管，穿管胀管在机壳工序里做')
+                elif '钢管' in nm and 'SAW' in rt:
+                    rt[rt.index('SAW')] = 'TUBE'; why.append('钢管用切管机下料，端头斜切一次切出')
                 elif i:                                         # 钢板
                     if t and t <= PUNCH_T and i['holes'] >= PUNCH_HOLES and 'LASER' in rt:
                         rt[rt.index('LASER')] = 'PUNCH'; why.append('t%g 密集孔板(%d 孔)：数控转塔冲，避免激光热变形' % (t, i['holes']))

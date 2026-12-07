@@ -161,6 +161,9 @@ def main(code, D=None):
             if 'box' in it:                                    # 型材/扁钢：box=[min],[max]
                 (a, b) = it['box']; a = np.array(a, float); b = np.array(b, float); sz = b - a
                 geo[key] = [{'type': 'extrude', 'profile': [[0, 0], [sz[0], 0], [sz[0], sz[1]], [0, sz[1]]], 'holes': [], 'depth': sz[2], 'pos': list(map(float, a)), 'rot': [0, 0, 0]}]
+            elif 'bar' in it or 'tube' in it or 'ring' in it:  # 斜放扁钢/单根空心管/圆环(工程师 12-07：罩内支撑件)
+                P_, I_ = prim_mesh(it); mk = 'pr:%s:%d' % (path, k); mesh_parts[mk] = (P_, I_)
+                geo[key] = [{'type': 'mesh', 'm': mk, 'profile': [[0, 0], [1, 0], [1, 1]], 'depth': 1, 'mat': 'al' if 'tube' in it and it['tube'].get('al') else 'steel', 'pos': [0, 0, 0], 'rot': [0, 0, 0]}]
             elif 'tubes' in it:                                # 管束：在参考板的孔位上沿某轴拉管
                 tb = it['tubes']; ref = world_faces[tb['ref']]; d0 = tb['hole_d']; L = tb['len']; od = tb['od']; ax = AX[tb['axis']]
                 cen = []
@@ -241,6 +244,36 @@ def main(code, D=None):
 def rot_from_euler(e):
     x, y, z = [math.radians(v) for v in e]
     return rot_axis('x', x) @ rot_axis('y', y) @ rot_axis('z', z)
+
+def prim_mesh(it):
+    """bar: {p0,p1,w,h,up}  截面 w(沿 up)×h 的条钢，p0→p1 为中心线
+    tube: {p0,p1,od,wall}   单根空心管(端面平切)
+    ring: {c,axis,r_in,r_out,w}  圆环带(沿 axis 方向宽 w，从 c 起)"""
+    if 'bar' in it:
+        b = it['bar']; p0 = np.array(b['p0'], float); p1 = np.array(b['p1'], float); d = (p1 - p0) / np.linalg.norm(p1 - p0)
+        up = np.array(b.get('up', [0, 0, 1]), float); u = up - d * (up @ d); u /= np.linalg.norm(u); v = np.cross(d, u)
+        cs = [(-1, -1), (1, -1), (1, 1), (-1, 1)]
+        P = [q + u * a * b['w'] / 2 + v * c * b['h'] / 2 for q in (p0, p1) for a, c in cs]
+        I = [(0, 2, 1), (0, 3, 2), (4, 5, 6), (4, 6, 7)] + [(i, (i + 1) % 4, 4 + (i + 1) % 4) for i in range(4)] + [(i, 4 + (i + 1) % 4, 4 + i) for i in range(4)]
+        return np.array(P, np.float32), np.array(I, np.uint32)
+    if 'tube' in it:
+        t = it['tube']; p0 = np.array(t['p0'], float); p1 = np.array(t['p1'], float); L = np.linalg.norm(p1 - p0); d = (p1 - p0) / L
+        return tube_mesh([p0], d, p0 @ d, L, t['od'], t.get('wall', 1.0), seg=20)
+    r = it['ring']; c = np.array(r['c'], float); ax = np.array(r['axis'], float); ax /= np.linalg.norm(ax)
+    u = np.cross(ax, [0, 0, 1] if abs(ax[2]) < 0.9 else [1, 0, 0]); u /= np.linalg.norm(u); v = np.cross(ax, u)
+    full = 'a0' not in r; a0 = math.radians(r.get('a0', 0)); a1 = math.radians(r.get('a1', 360))
+    n = 72 if full else max(8, int(abs(a1 - a0) / (2 * math.pi) * 72)); m = n if full else n + 1; P = []; I = []
+    for k in range(m):
+        a = a0 + (a1 - a0) * k / n; e = u * math.cos(a) + v * math.sin(a)
+        for rr in (r['r_out'], r['r_in']):
+            for z in (0, r['w']): P.append(c + e * rr + ax * z)
+    if not full:                                              # 半圆环两端封口
+        for A in (0, 4 * n): I += [(A, A + 1, A + 3), (A, A + 3, A + 2)]
+    for k in range(n):
+        A = 4 * k; B = 4 * ((k + 1) % m)
+        for (i0, i1) in ((0, 1), (2, 3), (0, 2), (1, 3)):       # 外圆、内圆、两端面
+            I += [(A + i0, B + i0, B + i1), (A + i0, B + i1, A + i1)]
+    return np.array(P, np.float32), np.array(I, np.uint32)
 
 def tube_mesh(centers, ax, start, L, od, wall=1.0, seg=16):
     """空心管阵列(工程师 12-07：管子是一根根空心管，不是箱体)：外壁 + 内壁 + 两端环面，合成一个网格"""

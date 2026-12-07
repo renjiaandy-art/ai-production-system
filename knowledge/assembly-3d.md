@@ -72,3 +72,16 @@ Parts with no geometry or no spec are left **unplaced** and listed in `note` —
 - ✅ Parts that the STEP does not contain (bottom flat bars) are added as boxes from the drawing (`"boxes"`), Z-up STEP coordinates.
 - ✅ Standard parts (weld nuts, earthing pieces) are rendered **semi-transparent** (`"std"`, material `std`).
 - Check tool for mesh-based assemblies: `pipe/tools/meshcheck.py web/d/<code> out.png "<skip paths>" iso`.
+
+## Free-form primitives (for stiffeners, struts, single tubes, rings)
+
+```json
+"1.11": {"inst": [{"bar": {"p0": [10, 510, 1058], "p1": [10, 770, 1318], "w": 20, "h": 10, "up": [1, 0, 0]}}]},
+"1.19": {"tube": {"p0": [-1, 16.5, 1285], "p1": [493, 16.5, 1285], "od": 28, "wall": 3}},
+"1.18": {"inst": [{"ring": {"c": [442, 0, 620], "axis": [1, 0, 0], "r_in": 490, "r_out": 495, "w": 50, "a0": 0, "a1": 180}}]}
+```
+
+- `bar`: centre line p0→p1, section `w` (along `up`) × `h`.
+- `tube`: hollow, flat ends; end-cut angles go into the profile drawing notes (`process.json` "profile_notes").
+- `ring`: band of width `w` along `axis`; `a0/a1` (degrees) for partial rings.
+- Before writing, list **every leader number** on the drawing and the view where it appears — nothing may be left out.
