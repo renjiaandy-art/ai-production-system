@@ -21,7 +21,7 @@ def num(v):
 def classify(name, uom):
     if re.match(r'^Plate', name): return 'raw', 'plate'
     if re.match(r'^Flat bar', name): return 'raw', 'flat'
-    if re.match(r'^(Tube|Pipe)', name): return 'raw', ('alu' if 'AW-' in name else 'pipe')
+    if re.match(r'^(Tube|Pipe)', name): return 'raw', ('alu' if re.search(r'AW-?\d{4}|EN ?AW', name) else 'pipe')
     if re.match(r'^Round', name): return 'raw', 'bar'
     if re.match(r'^Wire', name): return 'buy', None
     if re.match(r'^(WELD|Weld) nut|^Screw|^Washer|^Earthing|^Socket', name, re.I): return 'std', None
@@ -35,7 +35,22 @@ def pdf_revs(folder):
         m = re.match(r'^([A-Z0-9]+?)A_\d+_([A-Z]{2})\.(pdf|tif)$', f, re.I)
         if m: out[m.group(1)] = max(out.get(m.group(1), ''), m.group(2).upper())
     return out
-def read(xls, code, pdfdir=None):
+def roles_of(R):
+    """零件部位名：projects/<代号>/roles.json {路径: 名称}，否则取 asm.json 各件 why 的冒号前部分（去掉尺寸）"""
+    import os
+    f = os.path.join(R, 'roles.json')
+    if os.path.exists(f): return json.load(open(f))
+    f = os.path.join(R, 'asm.json'); out = {}
+    if not os.path.exists(f): return out
+    for k, v in json.load(open(f)).get('parts', {}).items():
+        w = v.get('why') or ((v.get('inst') or [{}])[0].get('why') or '')
+        head = re.split(r'[：:]', w)[0] if re.search(r'[：:]', w) else ''
+        head = re.sub(r'\s*(Ø|D|t|长\s*)?\d[\d.x×X*]*(\s*t\d+)?', '', head).strip()
+        head = re.split(r'[(（，,]', head)[0]
+        head = re.sub(r'\s+', '', re.sub(r'(\s+[x×宽长高])+$', '', head))
+        if head and len(head) <= 14: out[k] = head
+    return out
+def read(xls, code, pdfdir=None, roles=None):
     REV = pdf_revs(pdfdir or __import__('os').path.dirname(xls))
     s = xlrd.open_workbook(xls).sheet_by_index(0); h = [str(x).strip() for x in s.row_values(0)]
     C = {k: i for i, k in enumerate(h)}
@@ -74,14 +89,21 @@ def read(xls, code, pdfdir=None):
                 n.update(H=t, L=L, W=W, size=str(t).rstrip('0').rstrip('.'))
                 n['uw'] = round(L * W * t * 7.85e-6, 2) if L and W and t else mass
             else:
-                n.update(L=L, size=(re.search(r'(\d+(?:\.\d+)?[xX×]\d+(?:\.\d+)?)', name) or re.search(r'(OD\d+x\d+)', name) or re.search(r'(\d+)', name)).group(1))
+                rd = re.search(r'EN ?10060-(\d+(?:\.\d+)?)', name) if sec == 'bar' else None
+                if rd: n.update(L=L, size='Ø' + rd.group(1))
+                else: n.update(L=L, size=(re.search(r'(\d+(?:\.\d+)?[xX×]\d+(?:\.\d+)?)', name) or re.search(r'(OD\d+x\d+)', name) or re.search(r'(\d+)', name)).group(1))
             src = ' '.join([name, mat, str(g(r, 'Additional Name[Part]'))])
-            n['spec'] = 'EN,Q235B' if 'S235' in src else ('EN,6060铝' if 'AW-6060' in src else ('EN,E215' if 'E215' in src else 'EN,' + src[-20:]))
-            if sec == 'alu': n.update(cls='buy', zh='冷却铝管 ' + n['size'], uom='根')      # 铝管按外购(三鑫人工拆图不出下料图)
+            m_ = re.search(r'(S\d{3}J[R0-2]\w*|E\d{3}\+?\w*|EN ?AW-?\d{4}(?:-T\d+)?)', src)
+            n['spec'] = 'EN,' + (m_.group(1).replace('EN AW', 'EN AW-').replace('AW--', 'AW-') if m_ else src[-20:])
+            if sec == 'alu': n.update(zh='冷却铝管 ' + n['size'], uom='根', spec='EN,EN AW-6060')   # 铝管：按长度切管(工程师 12-07：要有生产图)
         else:
             n['spec'] = mat
-        if c == 'raw' and sec == 'plate': n['zh'] = '钢板 t%g' % n['H']
-        elif n['cls'] == 'raw' and n.get('size'): n['zh'] = '%s %s' % (n['zh'], n['size'])
+        if c == 'raw' and sec == 'plate': n['zh'] = ('钢板 t%g %d×%d' % (n['H'], max(L, W), min(L, W))) if L and W else '钢板 t%g' % n['H']
+        elif n['cls'] == 'raw' and n.get('size') and sec != 'alu': n['zh'] = '%s %s' % (n['zh'], n['size'])
+        rl = (roles or {}).get(n['path'])
+        if rl and c == 'raw':       # 工程师 12-07：BOM 名称先显示部位，不能一排“钢板 t4”
+            n['role'] = rl; n['zh'] = '%s %s' % (rl, ('t%g' % n['H']) if sec == 'plate' else n.get('size', ''))
+            n['zh'] = n['zh'].strip()
         n['tw'] = round((n['uw'] or 0) * qty, 2)
         par['kids'].append(n); stack[lv] = n
         for k in [k for k in stack if k > lv]: del stack[k]

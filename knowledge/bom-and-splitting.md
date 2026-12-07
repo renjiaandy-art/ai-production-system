@@ -6,10 +6,18 @@ technicians do it by hand.
 ## Customer PL BOM (Teamcenter export)
 
 - 🟡 Plate rows are recognised by a material text like `Plate EN10029-<t>A` (t = thickness).
-- ✅ Material `S235JR` is produced as `Q235B` (equivalent Chinese grade used by the factory).
+- ✅ Material is shown **as on the customer BOM** (`S235JR`) in BOM, routing and drawings (engineer review 2026-12-07).
+  ❌ Earlier rule "show S235JR as Q235B" was wrong for the BOM/drawings. The cutting-file *names* keep the factory's
+  historical pattern with `Q235B` — ⏳ to be confirmed.
 - ✅ The blank size to cut is the BOM **Raw Measure**, not the finished size.
 - 🟡 Multi-level BOMs must be matched per sub-assembly; matching flat across the whole tree gives wrong find numbers.
 - ✅ The hierarchical BOM format ("有层级") is the one the MES import uses (agreed with the factory).
+
+## Part names
+
+- ✅ Names must be distinguishable: role first, then size (`DE tube sheet t5`, not `Plate t4` ten times). Roles come from
+  `projects/<code>/roles.json` or the text before the colon in each `asm.json` "why"; fallback `Plate t4 1046×887`.
+- ✅ Tubes marked `AW6060` / `AW-6060` are aluminium cooling tubes (EN AW-6060), cut to length (TUBE), not bought complete.
 
 ## DXF naming rule
 
@@ -27,6 +35,5 @@ technicians do it by hand.
 
 ## Open questions
 
-- ⏳ Long shells are split by technicians into 2–3 pieces because of the laser bed size. The split rule
-  (where to cut, overlap/weld prep) is not encoded yet. Needs the factory's rule + equipment ledger.
+- ✅ Plates wider than 2 m are split at bend lines (rule and tie-break in production-drawings.md, code ).
 - ⏳ When to combine small strips into one blank (nesting/production habit) — waiting for engineer input.

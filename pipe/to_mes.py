@@ -3,7 +3,7 @@ import json, re, sys
 import os as _os; RKR = _os.environ.get('RK_ROOT', '/root/rk')
 from bom import CN
 def mat(spec):
-    m = re.search(r'(Q\d{3}[A-E]?|304L?|316L?|QT\d+-\d+|20|45#?|65Mn|Q345[A-E]?)\s*$', spec.replace('，', ',').split(',')[-1].strip())
+    m = re.search(r'(S\d{3}J[R0-2]\w*|EN AW-\d{4}|Q\d{3}[A-E]?|304L?|316L?|QT\d+-\d+|20|45#?|65Mn|Q345[A-E]?)\s*$', spec.replace('，', ',').split(',')[-1].strip())
     return m.group(1) if m else spec
 LASER_MAX_CS, LASER_MAX_SS = 35, 12      # 激光切割上限(mm)：碳钢 35(客户人工拆图证实)、不锈钢 12；更厚的碳钢用火焰切割，不锈钢用等离子(按客户设备可改)
 def cut_of(proc, t, stainless):
@@ -41,7 +41,8 @@ def build(code):
             row.update(kind='part', category='自制件', drawing_no=parent, material=mat(n['spec']) + ('(不锈钢)' if st else ''), thickness=t,
                        spec='%s %s' % (CN.get(sec, ''), ('t%g' % t) if sec == 'plate' else n.get('size', '')),
                        route=steps(n['proc'], sec, t, st) + ['QC'])
-            row['name'] = (pzh + '·' if pzh else '') + zh + (' t%g' % t if sec == 'plate' else (' ' + n.get('size', '') if n.get('size') else ''))
+            sfx = ('t%g' % t) if sec == 'plate' else n.get('size', '')
+            row['name'] = ('' if n.get('role') or not pzh else pzh + '·') + zh + ((' ' + sfx) if sfx and sfx not in zh else '')   # 有部位名时不再加上级名(工程师 12-07)
             if sec == 'plate' and n['L']: row.update(dim_l=int(max(n['L'], n['W'])), dim_w=int(min(n['L'], n['W'])), dim_h=int(t or 0), blank_l=int(max(n['L'], n['W'])), blank_w=int(min(n['L'], n['W'])))
             elif n['L']: row.update(dim_l=int(n['L']))
             P['parts'].append(row); return

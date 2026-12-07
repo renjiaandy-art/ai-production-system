@@ -108,3 +108,8 @@ INSERT OR IGNORE INTO trades(code,name,seq,price,price_type,is_laser,outsourced)
  ('QC','检验',90,0,'piece',0,0);
 CREATE TABLE IF NOT EXISTS blobs(key TEXT NOT NULL, idx INTEGER NOT NULL, data BLOB, PRIMARY KEY(key,idx));
 CREATE TABLE IF NOT EXISTS blob_meta(key TEXT PRIMARY KEY, size INTEGER, ctype TEXT);
+
+-- 2026-12-07 工程师审图新增工序
+INSERT OR IGNORE INTO trades(code,name,seq,price,price_type,is_laser,outsourced) VALUES
+ ('PUNCH','数控转塔冲',15,0,'piece',0,0),('BEVEL','开坡口',22,0,'piece',0,0),('EXPAND','穿管胀管',42,0,'piece',0,0),('PREP','去漆打磨',56,0,'piece',0,0),
+ ('WELD2','补焊(后焊件)',57,0,'piece',0,0),('GRIND2','补焊打磨',58,0,'piece',0,0),('PAINT2','补漆',59,0,'piece',0,0);

@@ -18,8 +18,10 @@ generate the production data, have engineers verify it part by part, and write t
 | [AGENT_GUIDE.md](AGENT_GUIDE.md) | The end-to-end workflow, who does what (script vs. model vs. human), golden rules |
 | [bom-and-splitting.md](bom-and-splitting.md) | Reading customer PL BOMs, hierarchy, material mapping, flat-pattern ("拆图") naming |
 | [drawing-reading.md](drawing-reading.md) | Getting exact geometry out of customer PDF drawings (`pipe/vex.py`), pitfalls |
+| [process-routing.md](process-routing.md) | Routing rules (bend, punch, tap, bevel, enclosure weld sequence) |
 | [geometry-sources.md](geometry-sources.md) | Where each DXF's geometry came from (classes S/V/A/B/C/R/D) and how far to trust it |
 | [assembly-3d.md](assembly-3d.md) | Building the full 3D assembly from DXFs + a human/AI-written `asm.json` (`pipe/asm3d.py`) |
+| [production-drawings.md](production-drawings.md) | Shop-format part drawings, tolerances, splitting plates > 2 m |
 | [viewer-performance.md](viewer-performance.md) | Keeping the web viewer fast with big parts and A0 drawings |
 | [products/](products/) | One file per product type: structure, dimension conventions, typical mistakes |
 | [review/](review/) | How engineers report findings, and the log of verified / corrected lessons |

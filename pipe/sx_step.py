@@ -119,7 +119,9 @@ def main(code, stp):
                      flag='折弯件：外形取 BOM 下料尺寸、孔取三维主面(居中)，展开尺寸和折弯线待核')
         else: g = dict(segs=segs, circles=circles, bends=[], src=name, flag='')
         pn = pn_of.get(k['path'])
-        json.dump(g, open('%s/overrides/%s.json' % (R, pn), 'w')); n += 1
+        of = '%s/overrides/%s.json' % (R, pn)
+        if os.path.exists(of) and json.load(open(of)).get('src', '').startswith('原图矢量'): continue   # 人工按原图提取过(V 类)的不覆盖
+        json.dump(g, open(of, 'w')); n += 1
         print(k['path'], 't%g' % t, '%dx%d' % (L, W), '←', name, kind, 'holes', len(circles))
     json.dump({v[1]: k for k, v in assign.items()}, open(R + '/overrides/_map.json', 'w'))
     print('三维提取', n, '/', len(plates))

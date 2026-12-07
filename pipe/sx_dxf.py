@@ -12,7 +12,7 @@ import ezdxf
 from shapely.geometry import LineString, Polygon, Point
 from shapely.ops import polygonize, unary_union
 HERE = os.path.dirname(os.path.abspath(__file__)); RKM = os.path.dirname(HERE)
-sys.path.insert(0, HERE); import sxbom
+sys.path.insert(0, HERE); import sxbom, proddraw, sx_split
 def q(v): return round(float(v), 3)
 # ---------- 读历史 DXF → 几何 ----------
 def read_geo(path):
@@ -111,6 +111,17 @@ def main(code, hm_file, libroot):
         for r in p['parts']: pn_of[r['part_no'].split('-', 2)[-1]] = r['part_no']
     for d in ('out/dxf', 'out/prod/' + code, 'out/p3d/' + code): os.makedirs('%s/%s' % (R, d), exist_ok=True)
     prod, flat, index = {}, {}, []
+    PROC = json.load(open(R + '/process.json')) if os.path.exists(R + '/process.json') else {}
+    def asm_parts(c):
+        f = '%s/projects/%s/asm.json' % (RKM, c)
+        return json.load(open(f)).get('parts', {}) if os.path.exists(f) else {}
+    AP = asm_parts(code); AP2 = asm_parts(PROC['fold_from']) if PROC.get('fold_from') else {}
+    def fold_of(path):
+        for src in (AP, AP2):
+            v = src.get(path) or {}
+            f = v.get('fold') or next((i.get('fold') for i in v.get('inst', []) if i.get('fold')), None)
+            if f: return f
+        return None
     for par, k, qty, name in sxbom.plate_list(root):
         dno = par.get('dno') or par['code']; r = hm.get((dno, k['find']), {})
         path = k['path']; pn = pn_of.get(path) or '%s-%s-%s' % (code, par['code'], path)
@@ -150,7 +161,33 @@ def main(code, hm_file, libroot):
         title = [name.replace('.DXF', ''), '%s  %s' % (src_txt, flag)]
         write_dxf(g, '%s/out/dxf/%s' % (R, name), title)
         base = '%s/out/prod/%s/%s' % (R, code, pn)
-        shutil.copy('%s/out/dxf/%s' % (R, name), base + '.dxf'); write_pdf(g, base + '.pdf', info)
+        shutil.copy('%s/out/dxf/%s' % (R, name), base + '.dxf')
+        files = [{'f': pn, 'label': '', 'qty': qty, 'scale': '', 'size': 'A3', 'cut': True}]; nsplit = 0
+        try:
+            from asm3d import read_flat
+            F = read_flat(base + '.dxf'); kg = round((F['poly'].area - sum(math.pi * r * r for _, _, r in F['circles'])) * t * 7.85e-6, 2)
+            head = name.split(' - ', 1)[1].split(' ')[0]; fd = fold_of(path)
+            pinfo = dict(name=k['zh'], dno=head, mat=(k.get('spec') or 'EN,S235JR').split(',')[-1], t=t, qty=qty, kg=kg, fold=fd,
+                         notes_extra=['【待确认】' + flag] if flag else [])
+            proddraw.plate_drawing(base + '.dxf', base, pinfo)
+            if F['bends']:                                             # 超过 2m 的折弯板：在折弯线上拆块(工程师 12-07)
+                kd = F['bends'][0][0]; bx0, by0, bx1, by1 = F['poly'].bounds; Lf = bx1 if kd == 'v' else by1
+                cuts = (PROC.get('split') or {}).get(path) or sx_split.split_cuts([b for _, b in F['bends']], Lf)
+                if cuts:
+                    outs = ['%s_%d.dxf' % (base, i + 1) for i in range(len(cuts) + 1)]
+                    pcs = sx_split.split_dxf(F, cuts, kd, outs); nsplit = len(pcs)
+                    os.remove('%s/out/dxf/%s' % (R, name)); files = [{'f': pn, 'label': '整体展开(参考，不下料)', 'qty': qty, 'scale': '', 'size': 'A3', 'cut': False}]
+                    degs = (fd or {}).get('deg') or []
+                    for i, (fo, wpc, idx) in enumerate(pcs):
+                        h2 = '%s.%d' % (head, i + 1); n2 = name.replace(head, h2)
+                        shutil.copy(fo, '%s/out/dxf/%s' % (R, n2))
+                        F2 = read_flat(fo); kg2 = round((F2['poly'].area - sum(math.pi * r * r for _, _, r in F2['circles'])) * t * 7.85e-6, 2)
+                        proddraw.plate_drawing(fo, fo[:-4], dict(pinfo, name='%s 第%d块' % (k['zh'], i + 1), dno=h2, kg=kg2,
+                                               fold={'deg': [degs[j] for j in idx]} if degs else None,
+                                               notes_extra=pinfo['notes_extra'] + ['超 2m 拆分：共 %d 块，在折弯线处拼接，拼接处按原折弯角度坡口焊接' % len(pcs)]))
+                        files.append({'f': '%s_%d' % (pn, i + 1), 'label': '拆分 %d/%d' % (i + 1, len(pcs)), 'qty': qty, 'scale': '', 'size': 'A3', 'cut': True})
+        except Exception as e:
+            print('生产图纸失败(退回简图)', pn, repr(e)[:200]); write_pdf(g, base + '.pdf', info)
         outer, inner = loops(g); x0, y0, x1, y1 = bbox_of(g)
         if outer is None: outer = Polygon([(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
         prof = [[q(x - x0), q(y - y0)] for x, y in list(outer.exterior.coords)[:-1]]
@@ -159,8 +196,27 @@ def main(code, hm_file, libroot):
         flat[pn] = {'outer': prof, 'holes': [h for h in holes if 'c' in h][:3000]}
         json.dump({'object': {'shapes': [{'type': 'extrude', 'profile': prof, 'depth': t, 'holes': holes, 'mat': 'steel', 'pos': [0, 0, 0], 'rot': [0, 0, 0]}],
                               'note': ('【待确认】' + flag) if flag else ''}}, open('%s/out/p3d/%s/%s.json' % (R, code, pn), 'w'))
-        prod[pn] = {'files': [{'f': pn, 'label': '', 'qty': qty, 'scale': '', 'size': 'A3', 'cut': True}], 'kind': 'plate', 'notes': [src_txt], 'warn': [flag] if flag else [], 'src': name, 'v': 5}
-        index.append(dict(pn=pn, dxf=name, cls=cls, src=src_txt, flag=flag, t=t, L=L, W=W, qty=qty, holes=len(g['circles']), bends=len(g['bends'])))
+        prod[pn] = {'files': files, 'kind': 'plate', 'notes': [src_txt], 'warn': [flag] if flag else [], 'src': name, 'v': 5}
+        index.append(dict(pn=pn, dxf=name, cls=cls, src=src_txt, flag=flag, t=t, L=L, W=W, qty=qty, holes=len(g['circles']), bends=len(g['bends']), split=nsplit))
+    def prof(n, mult):                                                  # 扁钢/铝管/圆钢：生产图(工程师 12-07：生产图要体现)
+        for kd in n['kids']:
+            if kd['cls'] == 'raw' and kd.get('sec') in ('flat', 'alu', 'pipe', 'bar') and pn_of.get(kd['path']):
+                pn = pn_of[kd['path']]; sz = (kd.get('size') or '').replace('OD', '').replace('Ø', ''); q2 = kd['qty'] * mult
+                head = sxbom.dxf_name(n, dict(kd, H=0), kd['qty']).split(' - ', 1)[1].split(' ')[0]
+                m = re.match(r'(\d+(?:\.\d+)?)[xX×](\d+(?:\.\d+)?)', sz)
+                inf = dict(L=kd['L'], name=kd['zh'], dno=head, mat=(kd.get('spec') or '').split(',')[-1], qty=q2, kg=kd.get('uw') or 0,
+                           bevel=kd['path'] in (PROC.get('bevel') or {}))
+                if kd['sec'] == 'flat' and m: inf.update(kind='flat', b=float(m.group(1)), h=float(m.group(2)))
+                elif kd['sec'] in ('alu', 'pipe') and m: inf.update(kind='tube', od=float(m.group(1)), wall=float(m.group(2)))
+                elif kd['sec'] == 'bar' and re.match(r'^[\d.]+$', sz): inf.update(kind='bar', d=float(sz))
+                else: continue
+                if not kd['L']: continue
+                try:
+                    proddraw.profile_drawing('%s/out/prod/%s/%s' % (R, code, pn), inf)
+                    prod[pn] = {'files': [{'f': pn, 'label': '', 'qty': q2, 'scale': '', 'size': 'A3', 'cut': False}], 'kind': 'profile', 'notes': ['型材生产图'], 'warn': [], 'src': 'BOM', 'v': 5}
+                except Exception as e: print('型材生产图失败', pn, repr(e)[:200])
+            elif kd['cls'] == 'drawing': prof(kd, mult * kd['qty'])
+    prof(root, 1)
     json.dump(prod, open('%s/work/%s_prod.json' % (R, code), 'w'), ensure_ascii=False)
     md = '%s/mes/web/d/%s' % (R, code); os.makedirs(md, exist_ok=True)
     json.dump(flat, open(md + '/flat.json', 'w'), ensure_ascii=False, separators=(',', ':'))

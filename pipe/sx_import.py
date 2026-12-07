@@ -13,8 +13,8 @@ def sh(args, env):
 def main(src, code=None):
     xls = sorted(glob.glob(src + '/*-PL-*.xls'))[0]
     code = code or re.match(r'(L1D\d+|A5E\d+)', os.path.basename(xls)).group(1)
-    root = sxbom.read(xls, code, src)
-    R = '%s/projects/%s' % (RKM, code); env = {'RK_ROOT': R, 'MPLBACKEND': 'Agg'}
+    R = '%s/projects/%s' % (RKM, code)
+    root = sxbom.read(xls, code, src, sxbom.roles_of(R)); env = {'RK_ROOT': R, 'MPLBACKEND': 'Agg'}
     for sub in ('work', 'out/drawing/' + code, 'out/prod/' + code, 'mes/web/d/' + code, 'issues', 'asm', 'src'): os.makedirs('%s/%s' % (R, sub), exist_ok=True)
     if not os.path.exists(R + '/issues/seed.json'): json.dump({}, open(R + '/issues/seed.json', 'w'))
     name = '%s %s %s' % (code, root['zh'], re.sub(r'^\S+\s+\S+\s*', '', root['name']) if root['zh'] != root['name'] else '')
@@ -42,6 +42,7 @@ def main(src, code=None):
     stps = glob.glob(src + '/*.stp') + glob.glob(src + '/*.STEP') + glob.glob(src + '/*.step')
     if stps: sh([PY, '-W', 'ignore', 'sx_step.py', code, stps[0]], env)      # 客户三维 → 平板件几何
     sh([PY, '-W', 'ignore', 'sx_dxf.py', code, HM, LIB], env)          # 下料图 + 生产图纸 + 零件三维
+    sh([PY, 'sx_route.py', code], env)                                   # 工艺路线细化：折弯/转塔冲/坡口/焊接顺序(process.json)
     sh([PY, 'gen_book.py', code], env)
     if stps: sh([PY, '-W', 'ignore', 'sx_mesh.py', code, stps[0]], env)      # 整机真实三维
     elif os.path.exists(R + '/asm.json'): sh([PY, '-W', 'ignore', 'asm3d.py', code], env)   # 按图装配三维(人写的装配规格)
@@ -52,7 +53,7 @@ def main(src, code=None):
     out = '%s/mes/web/d/%s' % (R, code)
     heihu_bom.write(root, '%s/%s_黑湖BOM_有层级.xlsx' % (out, code))
     pl = [{'parent': par['code'], 'drawing': par.get('dno') or par['code'], 'rev': par.get('drev'), 'find': k['find'], 't': k['H'], 'qty_per_parent': k['qty'], 'qty_per_unit': q,
-           'blank': [k['L'], k['W']], 'mat': 'Q235B', 'dxf': nm, 'kg': k['uw']} for par, k, q, nm in sxbom.plate_list(root)]
+           'blank': [k['L'], k['W']], 'mat': (k['spec'].split(',')[-1] or 'S235JR'), 'dxf': nm, 'kg': k['uw']} for par, k, q, nm in sxbom.plate_list(root)]
     json.dump(pl, open(out + '/plates.json', 'w'), ensure_ascii=False, indent=0)
     for f in glob.glob(src + '/*.stp') + glob.glob(src + '/*.STEP') + glob.glob(src + '/*.step'): shutil.copy(f, '%s/src/' % R)
     import zipfile                                                       # 全部下料图打包，车间一次下载

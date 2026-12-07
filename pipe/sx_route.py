@@ -1,0 +1,58 @@
+"""AI生产系统 · 工艺路线细化（下料图出来以后跑：要用到孔数、折弯线）
+用法: python3 sx_route.py <项目代号>
+读  projects/<代号>/work/<代号>_payloads.json、mes/web/d/<代号>/dxf_index.json、projects/<代号>/process.json(可无)
+写回 payloads 的 route / route_why。规则来源见 knowledge/review/lessons-log.md（2026-12-07 工程师审图）。
+
+通用规则（零件类型）：
+- 有折弯线的板 → 下料后加 BEND
+- 板厚 ≤5 且孔 ≥ PUNCH_HOLES 的密集孔板 → 数控转塔冲 PUNCH（激光热变形大）
+- 铝管 → 切管 TUBE；扁钢/圆钢 → 锯床 SAW
+项目规则 process.json：
+  {"late_weld": {"parts": ["1.5","1.9"], "why": "..."},     # 机壳焊接时后焊的件（先穿管胀管、喷漆，再补焊）
+   "bevel": {"1.12": "说明"},                              # 坡口焊接件：加 BEVEL，下料长度 +2（焊接收缩）
+   "tap": {"1.29": "M10"},                                  # 有螺纹孔 → TAP
+   "route": {"1.18": [["LASER","BEVEL","WELD","GRIND","DRILL","QC"], "说明"]}}   # 整条路线人工指定
+"""
+import os, sys, json, re
+RKM = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PUNCH_T, PUNCH_HOLES = 5, 200     # 管板/孔板几百上千孔；机壳几十个孔不算密集
+SHRINK = 2          # 坡口焊接收缩余量(mm)，工程师 12-07
+
+def main(code):
+    R = '%s/projects/%s' % (RKM, code)
+    pf = '%s/work/%s_payloads.json' % (R, code); pays = json.load(open(pf))
+    ix = {i['pn']: i for i in json.load(open('%s/mes/web/d/%s/dxf_index.json' % (R, code)))} if os.path.exists('%s/mes/web/d/%s/dxf_index.json' % (R, code)) else {}
+    P = json.load(open(R + '/process.json')) if os.path.exists(R + '/process.json') else {}
+    late = P.get('late_weld') or {}; n = 0
+    for p in pays:
+        for r in p['parts']:
+            path = r['part_no'].split('-', 2)[-1]; rt = list(r.get('route') or []); why = []
+            if r.get('kind') == 'assembly' and late and '机壳' in (r.get('name') or ''):
+                rt = ['WELD', 'GRIND', 'EXPAND', 'PAINT', 'PREP', 'WELD2', 'GRIND2', 'PAINT2', 'QC']
+                why.append('焊接顺序：先焊除件 %s 以外的全部 → 打磨 → 穿冷却铝管、胀管固定、清理 → 整体喷漆 → 打磨件 %s 相关边去漆 → 补焊件 %s → 打磨 → 再喷漆（先焊件 %s 会挡住穿管）%s'
+                           % ('、'.join(late['parts']), late['parts'][0], '、'.join(late['parts']), late['parts'][0], ('；' + late['why']) if late.get('why') else ''))
+            elif path in (P.get('route') or {}):
+                rt, w = P['route'][path]; why.append(w)
+            elif r.get('kind') == 'part':
+                i = ix.get(r['part_no']); t = r.get('thickness') or (i or {}).get('t') or 0
+                nm = r.get('name') or ''; sp = r.get('spec') or ''
+                if '铝管' in nm:
+                    rt = ['TUBE', 'QC']; why.append('铝管按长度切管，穿管胀管在机壳工序里做')
+                elif i:                                         # 钢板
+                    if t and t <= PUNCH_T and i['holes'] >= PUNCH_HOLES and 'LASER' in rt:
+                        rt[rt.index('LASER')] = 'PUNCH'; why.append('t%g 密集孔板(%d 孔)：数控转塔冲，避免激光热变形' % (t, i['holes']))
+                    if i['bends'] and 'BEND' not in rt:
+                        k = next((j for j, x in enumerate(rt) if x in ('LASER', 'PUNCH', 'FLAME', 'PLASMA')), -1); rt.insert(k + 1, 'BEND'); why.append('%d 条折弯线' % i['bends'])
+                if path in (P.get('bevel') or {}):
+                    k = next((j for j, x in enumerate(rt) if x in ('SAW', 'LASER', 'PUNCH', 'FLAME', 'TUBE')), -1)
+                    if 'BEVEL' not in rt: rt.insert(k + 1, 'BEVEL')
+                    why.append('坡口焊接：打坡口，下料长度 +%d（焊接收缩）%s' % (SHRINK, ('；' + P['bevel'][path]) if P['bevel'][path] else ''))
+                    if r.get('dim_l'): r['note'] = (r.get('note') or '') + ' · 坡口焊接下料长 %d(+%d)' % (r['dim_l'] + SHRINK, SHRINK)
+                if path in (P.get('tap') or {}) and 'TAP' not in rt:
+                    rt.insert(len(rt) - (1 if rt and rt[-1] == 'QC' else 0), 'TAP'); why.append('螺纹孔 %s：攻丝' % P['tap'][path])
+            if rt != (r.get('route') or []) or why:
+                r['route'] = rt; r['route_why'] = '；'.join([x for x in [r.get('route_why')] + why if x]); n += 1
+    json.dump(pays, open(pf, 'w'), ensure_ascii=False, indent=0)
+    print(code, '工艺路线细化', n, '件')
+
+if __name__ == '__main__': main(sys.argv[1])
