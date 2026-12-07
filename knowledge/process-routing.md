@@ -18,3 +18,14 @@ New operation codes added for these rules: PUNCH, BEVEL, EXPAND, PREP, WELD2, GR
 
 ✅ The "late" parts are chosen **by function**: the NDE end plate + the general lifting lugs (incl. the NDE bottom lugs
 welded to it). Item numbers differ between products of the same type; set `"late_weld": {"auto": true}` in `process.json`.
+
+## Process card content (engineer review 2)
+
+- ✅ Every routing code used in a route must have a card text (`OPS` in `web/rk2/docs.js`); a code without text showed up as a
+  bare code and was rejected. Added: PUNCH, BEVEL, EXPAND, PREP, WELD2, GRIND2, PAINT2.
+- ✅ Part-specific operation text: `sx_route.py` writes `op_notes` per part (e.g. which items are left out of the first welding
+  step, which tubes are expanded); `process.json` → `"op_notes": {"1.18": {"TAP": "..."}}` adds or overrides by hand.
+- ✅ Dense-hole plates t ≤ 5 (≥ 40 holes): PUNCH replaces LASER as the **cutting** operation; split plates are punched per piece
+  (seam outside the holes) and then spliced: PUNCH → BEVEL → WELD → GRIND → QC.
+- ✅ Thick frames from strips: LASER → BEVEL → WELD → GRIND → DRILL → TAP → QC (tap drill after welding).
+- ✅ Bent round bars: SAW → BEND → QC.

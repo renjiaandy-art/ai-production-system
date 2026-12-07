@@ -167,7 +167,7 @@ def main(code, hm_file, libroot):
             from asm3d import read_flat
             F = read_flat(base + '.dxf'); kg = round((F['poly'].area - sum(math.pi * r * r for _, _, r in F['circles'])) * t * 7.85e-6, 2)
             head = name.split(' - ', 1)[1].split(' ')[0]; fd = fold_of(path)
-            pinfo = dict(name=k['zh'], dno=head, mat=(k.get('spec') or 'EN,S235JR').split(',')[-1], t=t, qty=qty, kg=kg, fold=fd,
+            pinfo = dict(name=k['zh'], dno=head, mat=(k.get('spec') or 'EN,S235JR').split(',')[-1].strip('_ '), t=t, qty=qty, kg=kg, fold=fd, tap=(PROC.get('tap') or {}).get(path),
                          notes_extra=['【待确认】' + flag] if flag else [])
             proddraw.plate_drawing(base + '.dxf', base, pinfo)
             bx0, by0, bx1, by1 = F['poly'].bounds; kd = None; cuts = None; flat_split = False
@@ -175,8 +175,28 @@ def main(code, hm_file, libroot):
                 kd = F['bends'][0][0]; Lf = bx1 if kd == 'v' else by1
                 cuts = (PROC.get('split') or {}).get(path) or sx_split.split_cuts([b for _, b in F['bends']], Lf)
             elif not F['bends']:                                          # 超 2m 平板(管板)：拼缝避开孔区
-                r_ = sx_split.flat_cuts(F)
+                r_ = sx_split.flat_cuts(F, frm=(PROC.get('split_from') or {}).get(path, 'bottom'))
                 if r_: kd, cuts = r_; flat_split = True
+            fs_ = (PROC.get('frame_split') or {}).get(path)
+            if fs_ and not cuts and F['poly'].interiors:                   # 框形厚板：4 根条料组焊(上下通长 + 左右夹中间)，省料
+                from shapely.geometry import box as _box
+                w_ = fs_['w']; P_ = F['poly']; X1, Y1 = bx1, by1
+                strips = [('A', _box(0, 0, X1, w_), 2, '上下条料(通长)'), ('B', _box(0, w_, w_, Y1 - w_), 2, '左右条料(夹在 A 之间)')]
+                os.remove('%s/out/dxf/%s' % (R, name)); files = [{'f': pn, 'label': '组焊后整体(参考)', 'qty': qty, 'scale': '', 'size': 'A3', 'cut': False}]
+                for tag, bb, nq, lab in strips:
+                    pc = P_.intersection(bb); x0_, y0_ = pc.bounds[0], pc.bounds[1]
+                    d_ = ezdxf.new('R2010'); ms_ = d_.modelspace(); d_.layers.add('CUT', color=7)
+                    ms_.add_lwpolyline([(x - x0_, y - y0_) for x, y in pc.exterior.coords], close=True, dxfattribs={'layer': 'CUT'})
+                    for cx, cy, rr in F['circles']:
+                        if pc.buffer(-0.1).contains(Point(cx, cy)): ms_.add_circle((cx - x0_, cy - y0_), rr, dxfattribs={'layer': 'CUT'})
+                    fo = '%s_%s.dxf' % (base, tag); d_.saveas(fo)
+                    h2 = '%s.%s' % (head, tag); n2 = name.replace(head, h2).replace(',%g件' % qty, ',%g件' % (qty * nq)) if (',%g件' % qty) in name else name.replace(head, h2)
+                    shutil.copy(fo, '%s/out/dxf/%s' % (R, n2))
+                    F2 = read_flat(fo); kg2 = round((F2['poly'].area - sum(math.pi * r * r for _, _, r in F2['circles'])) * t * 7.85e-6, 2)
+                    proddraw.plate_drawing(fo, fo[:-4], dict(pinfo, name='%s %s' % (k['zh'], lab), dno=h2, kg=kg2, qty=qty * nq,
+                                           notes_extra=pinfo['notes_extra'] + ['本件为 %s 的组焊条料 %s(每件 %d 根)：A 上下通长、B 左右夹在 A 之间；对接处开坡口焊透、磨平，焊后钻底孔攻丝' % (head, tag, nq)]))
+                    files.append({'f': '%s_%s' % (pn, tag), 'label': '条料 %s ×%d' % (tag, nq), 'qty': qty * nq, 'scale': '', 'size': 'A3', 'cut': True})
+                nsplit = 2
             if cuts:
                 if True:
                     outs = ['%s_%d.dxf' % (base, i + 1) for i in range(len(cuts) + 1)]
@@ -189,7 +209,7 @@ def main(code, hm_file, libroot):
                         F2 = read_flat(fo); kg2 = round((F2['poly'].area - sum(math.pi * r * r for _, _, r in F2['circles'])) * t * 7.85e-6, 2)
                         proddraw.plate_drawing(fo, fo[:-4], dict(pinfo, name='%s 第%d块' % (k['zh'], i + 1), dno=h2, kg=kg2,
                                                fold={'deg': [degs[j] for j in idx]} if degs else None,
-                                               notes_extra=pinfo['notes_extra'] + [('超 2m 拆分：共 %d 块拼焊，拼缝在孔区外(%s=%s)，开坡口对接焊，焊后磨平、校平，再冲孔/钻孔' % (len(pcs), 'y' if kd == 'h' else 'x', '/'.join('%g' % c for c in cuts))) if flat_split else ('超 2m 拆分：共 %d 块，在折弯线处拼接，拼接处按原折弯角度坡口焊接' % len(pcs))]))
+                                               notes_extra=pinfo['notes_extra'] + [('超 2m 拆分：按原图从下边往上 2000 处一条拼缝(本图坐标 %s=%s；碰孔时落在两排孔正中)，共 %d 块，开坡口对接焊，焊后磨平、校平' % ('y' if kd == 'h' else 'x', '/'.join('%g' % c for c in cuts), len(pcs))) if flat_split else ('超 2m 拆分：共 %d 块，在折弯线处拼接，拼接处按原折弯角度坡口焊接' % len(pcs))]))
                         files.append({'f': '%s_%d' % (pn, i + 1), 'label': '拆分 %d/%d' % (i + 1, len(pcs)), 'qty': qty, 'scale': '', 'size': 'A3', 'cut': True})
         except Exception as e:
             print('生产图纸失败(退回简图)', pn, repr(e)[:200]); write_pdf(g, base + '.pdf', info)
@@ -209,11 +229,11 @@ def main(code, hm_file, libroot):
                 pn = pn_of[kd['path']]; sz = (kd.get('size') or '').replace('OD', '').replace('Ø', ''); q2 = kd['qty'] * mult
                 head = sxbom.dxf_name(n, dict(kd, H=0), kd['qty']).split(' - ', 1)[1].split(' ')[0]
                 m = re.match(r'(\d+(?:\.\d+)?)[xX×](\d+(?:\.\d+)?)', sz)
-                inf = dict(L=kd['L'], name=kd['zh'], dno=head, mat=(kd.get('spec') or '').split(',')[-1], qty=q2, kg=kd.get('uw') or 0,
-                           bevel=kd['path'] in (PROC.get('bevel') or {}), notes_extra=[x for x in [(PROC.get('profile_notes') or {}).get(kd['path'])] if x])
+                inf = dict(L=kd['L'], name=kd['zh'], dno=head, mat=(kd.get('spec') or '').split(',')[-1].strip('_ '), qty=q2, kg=kd.get('uw') or 0,
+                           bevel=('K' if kd['path'] in (PROC.get('bevel') or {}) else None), ends=(PROC.get('profile_ends') or {}).get(kd['path']), notes_extra=[x for x in [(PROC.get('profile_notes') or {}).get(kd['path'])] if x])
                 if kd['sec'] == 'flat' and m: inf.update(kind='flat', b=float(m.group(1)), h=float(m.group(2)))
                 elif kd['sec'] in ('alu', 'pipe') and m: inf.update(kind='tube', od=float(m.group(1)), wall=float(m.group(2)))
-                elif kd['sec'] == 'bar' and re.match(r'^[\d.]+$', sz): inf.update(kind='bar', d=float(sz))
+                elif kd['sec'] == 'bar' and re.match(r'^[\d.]+$', sz): inf.update(kind='bar', d=float(sz), ushape=((PROC.get('profile_shape') or {}).get(kd['path']) or {}).get('u'))
                 else: continue
                 if not kd['L']: continue
                 try:

@@ -25,8 +25,10 @@ this knowledge base. If none of these gives the answer, mark the item ⏳ and sa
 |---|---|---|---|---|
 | 1 | Import BOM, build the hierarchy, map materials | script | `pipe/sx_import.py` | hierarchical BOM, plate list (`plates.json`), MES import sheet |
 | 2 | One flat-pattern DXF per plate | script + model | `pipe/sx_dxf.py`, `pipe/vex.py` | DXFs with a geometry class (see geometry-sources.md) |
+| 2b | Part production drawings (scale, breaks, details, bend drawing, routing) | script | `pipe/proddraw.py`, `pipe/sx_route.py` | A3 DXF+PDF per part, routes with per-operation text (see production-drawings.md, process-routing.md) |
 | 3 | 3D: customer STEP if present | script | `pipe/sx_mesh.py`, `pipe/sx_step.py` | assembly mesh |
 | 3' | 3D: otherwise assemble from drawings | **model reads drawings** → script builds | `projects/<code>/asm.json` → `pipe/asm3d.py` | assembly mesh, per-part "why" notes |
+| 3b | Assembly / weldment drawings | script | `pipe/asm_draw.py` (+ `projects/<code>/sub_asm.json` for covers not in the 3D) | 3 views with hidden lines removed, balloons, parts list with drawing numbers, weld symbols |
 | 4 | Self-check | script + model | `pipe/tools/asmcheck.py`, compare with drawing views | overall dimensions match, no collisions, counts match BOM |
 | 5 | Review list | script | `pipe/sx_review.py` | checklist ordered by risk (high / medium / low) |
 | 6 | Engineer review | human | the web system + `review/feedback-template.md` | findings |

@@ -68,6 +68,7 @@ def build(code):
             if r['part_no'] in V3: o['ms'] = 'v3'; o['mnote'] = V3[r['part_no']]
             if r['part_no'] in notes: o['mnote'] = notes[r['part_no']]
             if r.get('route_why'): o['rw'] = r['route_why']
+            if r.get('op_notes'): o['ro'] = r['op_notes']
             if r.get('excluded'): o['x'] = 1
             if r['part_no'] in PROD: o['prod'] = PROD[r['part_no']]
         if o.get('no') and o['no'] in dwg: o['dw'] = o['no']

@@ -32,9 +32,18 @@ def main(code):
         late = dict(late, parts=endp + lugs, why=(late.get('why') or '') + ('按功能推：NDE端板 %s + 吊耳 %s' % ('、'.join(endp), '、'.join(lugs))))
     for p in pays:
         for r in p['parts']:
-            path = r['part_no'].split('-', 2)[-1]; rt = list(r.get('route') or []); why = []
+            path = r['part_no'].split('-', 2)[-1]; rt = list(r.get('route') or []); why = []; ops = {}
             if r.get('kind') == 'assembly' and late and '机壳' in (r.get('name') or ''):
                 rt = ['WELD', 'GRIND', 'EXPAND', 'PAINT', 'PREP', 'WELD2', 'GRIND2', 'PAINT2', 'QC']
+                lp = '、'.join(late['parts']); alu = [x['part_no'].split('-', 2)[-1] for x in p['parts'] if '铝管' in (x.get('name') or '')]
+                ops = {'WELD': '按焊接图组对、点焊定位，复核总体尺寸和对角线后满焊。件 %s 本工序不焊(会挡住穿管)' % lp,
+                       'GRIND': '清渣、去飞溅，打磨焊缝和锐边',
+                       'EXPAND': '穿冷却铝管%s：两端管板逐根穿入，用胀管器胀管固定，管口平齐、清理' % (' ' + '、'.join(alu) if alu else ''),
+                       'PAINT': '整体除油除锈 → 底漆 → 面漆(颜色、漆膜厚度按技术要求)',
+                       'PREP': '件 %s 与机壳相连的焊边两侧各约 30mm 打磨去漆' % lp,
+                       'WELD2': '补焊件 %s，焊脚按焊接图' % lp,
+                       'GRIND2': '补焊焊缝清渣打磨',
+                       'PAINT2': '补焊处补底漆、面漆'}
                 why.append('焊接顺序：先焊除件 %s 以外的全部 → 打磨 → 穿冷却铝管、胀管固定、清理 → 整体喷漆 → 打磨件 %s 相关边去漆 → 补焊件 %s → 打磨 → 再喷漆（先焊件 %s 会挡住穿管）%s'
                            % ('、'.join(late['parts']), late['parts'][0], '、'.join(late['parts']), late['parts'][0], ('；' + late['why']) if late.get('why') else ''))
             elif path in (P.get('route') or {}):
@@ -51,8 +60,13 @@ def main(code):
                         rt[rt.index('LASER')] = 'PUNCH'; why.append('t%g 密集孔板(%d 孔)：数控转塔冲，避免激光热变形' % (t, i['holes']))
                     if i.get('split') and not i['bends']:          # 超 2m 平板拆块拼焊：先拼后冲孔(孔位不受焊接变形影响)
                         dense = 'PUNCH' in rt
-                        rt = ['LASER', 'BEVEL', 'WELD', 'GRIND'] + (['PUNCH'] if dense else []) + [x for x in rt if x not in ('LASER', 'PUNCH', 'QC')] + ['QC']
-                        why.append('超 2m 拆 %d 块：下坯料→开坡口→拼焊→磨平校平%s' % (i['split'], '→再冲孔' if dense else ''))
+                        cut0 = 'PUNCH' if dense else 'LASER'
+                        rt = [cut0, 'BEVEL', 'WELD', 'GRIND'] + [x for x in rt if x not in ('LASER', 'PUNCH', 'QC', 'BEVEL', 'WELD', 'GRIND')] + ['QC']
+                        why.append('超 2m 从下往上 2m 处拆 %d 块：%s→开坡口→拼焊→磨平校平' % (i['split'], '数控转塔冲下料(外形+孔，拼缝在孔区外)' if dense else '激光下料'))
+                        ops['PUNCH' if dense else 'LASER'] = ('按拆分生产图逐块用数控转塔冲冲出外形和孔(各块冲完再拼焊)；各块对接边留坡口' if dense else '按拆分生产图逐块激光切割外形和孔；各块对接边留坡口')
+                        ops['BEVEL'] = '各块对接边开 V 形坡口(钝边 1~2)，清除氧化皮'
+                        ops['WELD'] = '各块按拼接图对齐(孔区不得错位)，背面加垫板对接焊，单面焊双面成形'
+                        ops['GRIND'] = '焊缝磨平(与板面齐平)，整板校平，平面度 ≤2/1000'
                     elif i.get('split'): why.append('超 2m 在折弯线处拆 %d 块，拼缝随机壳焊接' % i['split'])
                     if i['bends'] and 'BEND' not in rt:
                         k = next((j for j, x in enumerate(rt) if x in ('LASER', 'PUNCH', 'FLAME', 'PLASMA')), -1); rt.insert(k + 1, 'BEND'); why.append('%d 条折弯线' % i['bends'])
@@ -63,6 +77,8 @@ def main(code):
                     if r.get('dim_l'): r['note'] = (r.get('note') or '') + ' · 坡口焊接下料长 %d(+%d)' % (r['dim_l'] + SHRINK, SHRINK)
                 if path in (P.get('tap') or {}) and 'TAP' not in rt:
                     rt.insert(len(rt) - (1 if rt and rt[-1] == 'QC' else 0), 'TAP'); why.append('螺纹孔 %s：攻丝' % P['tap'][path])
+            if ops: r['op_notes'] = ops
+            if path in (P.get('op_notes') or {}): r['op_notes'] = dict(r.get('op_notes') or {}, **P['op_notes'][path])
             if rt != (r.get('route') or []) or why:
                 r['route'] = rt; r['route_why'] = '；'.join([x for x in [r.get('route_why')] + why if x]); n += 1
     json.dump(pays, open(pf, 'w'), ensure_ascii=False, indent=0)

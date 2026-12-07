@@ -83,3 +83,30 @@ Source: the factory's engineers checked every BOM item of the 6 generated produc
 - ✅ Lifting lugs on this product have no strict position — place them where the customer isometric shows them.
 - 🟡 New `asm.json` primitives: `bar` (any direction), `tube` (single hollow tube), `ring` (full or partial ring band).
 - 🟡 Rolled flat bars get SAW → ROLL; steel tubes get TUBE (tube cutter) with the end-cut angle in the drawing notes.
+
+## 2026-12-07 (round 4) · engineer review 2 (all six products)
+
+- ✅ Core requirement: production drawings must look like the customer originals — clear dimensions, rich detail, no large empty
+  areas. Rebuilt `pipe/proddraw.py`: standard scales per view, break symbol for long parts (aluminium tube example),
+  chain dimensions packed by level, virtual sharp corners, detail views for crowded corners, side/thickness view.
+- ✅ Bent parts need a bend drawing (formed section with leg lengths and angles) in addition to the developed view.
+- ✅ Flat plates > 2 m (tube sheets 1.2/1.4 and end plate 1.5): split **2 m from the bottom**, same rule for all of them.
+- ✅ Dense-hole plates t ≤ 5 are blanked on the CNC turret punch (PUNCH is the first operation, also for split pieces).
+- ✅ Process cards must show the full requested sequence with content per operation (weld all but late-weld items → grind →
+  insert and expand tubes → paint → strip paint at late-weld edges → weld late items → grind → touch-up paint). The new trades
+  had no text in the card template; now every operation has a description and part-specific text (`op_notes`).
+- ✅ Bevel: K-shape, both faces, 2–3 mm root face.
+- ✅ Chamfers: `n-C3` with a leader to the chamfer.
+- ✅ Flange holes: dimension the bolt circle (PCD) from the axis centre, not x/y.
+- ✅ Assembly drawing (1.0) needs weld positions and symbols, important tolerances and item balloons → `pipe/asm_draw.py`.
+- ✅ Thick frames welded from strips must show the strips' own shapes and sizes (frame_split).
+- ✅ Bent round-bar handle: route needs BEND and the drawing the bend dimensions (190×55, R5, blank 272).
+- ✅ A 30×30 t20 block with a centre M10 tapped hole had been taken from a history drawing whose centre lines were read as
+  bend lines → manual override. Lesson: a history-drawing match on a tiny part must be checked for "bend lines" that are really
+  centre lines.
+- ✅ A cover strip had x/y of its holes swapped (3 of 4 holes outside the part) — fixed; check every hand-read hole list against
+  the part outline (holes must lie inside).
+- ✅ Wire-mesh cover: two strip types welded into a frame, mesh welded inside → sub-assembly drawing from `sub_asm.json`.
+- ✅ Cowl lifting lug position comes from section A-A: 174 from the front plate inner face, top 80 below the top; a4 all round,
+  ISO 5817-C.
+- 🟡 Inlet/outlet frame strips: top/bottom strips full length, side strips between them (our choice; original only shows 4 strips).

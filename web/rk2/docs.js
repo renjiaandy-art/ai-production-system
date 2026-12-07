@@ -111,6 +111,13 @@
     GRIND: (o) => ['打磨', '清除焊渣、飞溅，打磨焊缝及锐边，表面无毛刺', '角磨机', '目视'],
     PAINT: (o) => ['喷漆', '表面除锈除油 → 底漆 → 面漆；颜色、漆膜厚度按技术要求', '喷涂设备', '漆膜测厚仪'],
     ASSY: (o) => ['装配', '按装配图装配；紧固件按规定拧紧，运动部件转动灵活无卡滞', '装配工具', '扭力扳手、卷尺'],
+    PUNCH: (o) => ['数控转塔冲', `${o.material || ''} t=${o.thickness || ''} mm 密集孔板，按生产图纸/DXF 数控转塔冲外形和孔(激光切割热变形大，不用激光)；冲后去毛刺、校平`, '数控转塔冲床', '卷尺、游标卡尺'],
+    BEVEL: (o) => ['开坡口', '按生产图纸坡口形式和角度开坡口(钝边按图)，去氧化皮', '坡口机/角磨机', '角度尺、卡尺'],
+    EXPAND: (o) => ['穿管胀管', '冷却管逐根穿入两端管板孔，胀管器胀接固定，管口平齐，清理', '胀管器', '目视、卡尺'],
+    PREP: (o) => ['去漆打磨', '后焊件相关焊边两侧打磨去漆，露出金属', '角磨机', '目视'],
+    WELD2: (o) => ['补焊(后焊件)', '补焊后焊件，焊脚按焊接图', 'CO₂ 气保焊机', '焊缝规'],
+    GRIND2: (o) => ['补焊打磨', '补焊焊缝清渣、打磨', '角磨机', '目视'],
+    PAINT2: (o) => ['补漆', '补焊处补底漆、面漆', '喷涂设备', '漆膜测厚仪'],
     QC: (o) => ['检验', '按原图全尺寸检验，首件三检，填写检验记录；合格后标识入库/转序', '—', '卷尺、卡尺、角尺'],
   };
   function card(o, c) {
@@ -118,7 +125,7 @@
     const rt = (o.rt && o.rt.length) ? o.rt : (o.k === 'standard' || o.k === 'purchased' || o.c === 'std' || o.c === 'buy') ? ['PURCH'] : [];
     const blank = o.cut || (o.blank_l ? `${o.blank_l}×${o.blank_w}${o.thickness ? '×t' + o.thickness : ''}` : sizeTxt(o)) || (o.sp2 || '');
     const mtype = o.thickness ? '钢板' : o.sec ? ({ tube: '方矩管', angle: '角钢', flat: '扁钢', bar: '圆/方钢', pipe: '无缝管', channel: '槽钢' }[o.sec] || '型材') : (o.sp2 && /管|角钢|扁钢|槽钢|圆钢/.test(o.sp2) ? o.sp2.split(' ')[0] : o.k === 'assembly' ? '组件' : '');
-    const rows = rt.map((t, i) => { const f = OPS[t]; const r = f ? f(o) : [t, '', '', '']; return `<tr><td>${(i + 1) * 10}</td><td>${r[0]}</td><td class="l">${esc(r[1])}</td><td>${r[2]}</td><td>${r[3]}</td><td></td><td></td></tr>`; }).join('');
+    const rows = rt.map((t, i) => { const f = OPS[t]; const r = f ? f(o) : [t, '', '', '']; if (o.ro && o.ro[t]) r[1] = o.ro[t]; return `<tr><td>${(i + 1) * 10}</td><td>${r[0]}</td><td class="l">${esc(r[1])}</td><td>${r[2]}</td><td>${r[3]}</td><td></td><td></td></tr>`; }).join('');
     return `<div class="pcard"><table class="ph"><tr><td rowspan="2" class="co">AI生产系统</td><td rowspan="2" class="tt">${o.k === 'assembly' ? '装配/焊接工艺过程卡片' : '机械加工工艺过程卡片'}</td><th>项目</th><td colspan="3">${esc(b.name)}</td></tr>
       <tr><th>所属部件</th><td colspan="3">${par ? esc((par.no ? par.no + ' ' : '') + par.n) : '—'}</td></tr>
       <tr><th>零件图号</th><td>${esc(dno(o))}</td><th>BOM序号</th><td>${o.p || '总装'}</td><th>零件名称</th><td>${esc(o.n)}</td></tr>

@@ -57,24 +57,15 @@ def split_dxf(F, cuts, kind, out_paths):
         d.saveas(out_paths[n]); res.append((out_paths[n], b - a, idx))
     return res
 
-def flat_cuts(F, maxw=SPLIT_MAX, clear=20.0):
-    """无折弯的超宽平板(两个方向都 >2m)：选一条直拼缝，使每块短边 ≤2m。
-    优先：拼缝不穿过孔区(管板孔阵完整，胀管密封不受影响) → 离孔 ≥clear → 拼缝处外形是整宽直边 → 靠近孔区边缘。
-    返回 (kind, [cut]) kind 'h'=沿 y 切(水平缝) / 'v'=沿 x 切；不需要拆返回 None"""
+def flat_cuts(F, maxw=SPLIT_MAX, clear=10.0, frm='bottom'):
+    """无折弯的超宽平板(两个方向都 >2m)：从原图的下边往上 2m 处一条拼缝(工程师 12-07 第 2 轮：管板/端板统一这样拆)。
+    frm = 原图下边在下料 DXF 里是哪条边(bottom/top/left/right)：三维提取的 DXF 可能和原图转了 90°，由 process.json "split_from" 给。
+    拼缝碰孔就往原图下边方向挪到两排孔正中。返回 (kind, [位置])；不需要拆返回 None"""
     poly = F['poly']; x0, y0, x1, y1 = poly.bounds; W, H = x1 - x0, y1 - y0
     if min(W, H) <= maxw: return None
-    cs = F['circles']; best = None
-    for kind, lo, hi, span in (('h', y1 - maxw, y0 + maxw, W), ('v', x1 - maxw, x0 + maxw, H)):
-        vals = [(cy if kind == 'h' else cx, r) for cx, cy, r in cs]
-        fmin = min((v - r for v, r in vals), default=None); fmax = max((v + r for v, r in vals), default=None)
-        c = lo
-        while c <= hi:
-            cl = min((abs(c - v) - r for v, r in vals), default=1e9)
-            if cl >= clear:
-                inside = fmin is not None and fmin < c < fmax
-                ln = poly.intersection(LineString([(x0 - 1, c), (x1 + 1, c)] if kind == 'h' else [(c, y0 - 1), (c, y1 + 1)])).length
-                edge = min(abs(c - fmin), abs(c - fmax)) if fmin is not None else 0
-                key = (0 if inside else 1, ln >= span - 1, -edge if not inside else 0, -abs(c - (lo + hi) / 2))
-                if best is None or key > best[0]: best = (key, kind, round(c, 1))
-            c += 1.0
-    return (best[1], [best[2]]) if best else None
+    kind = 'h' if frm in ('bottom', 'top') else 'v'; sg = 1 if frm in ('bottom', 'left') else -1
+    base = {'bottom': y0, 'top': y1, 'left': x0, 'right': x1}[frm]
+    def gap(c): return min((abs(c - (cy if kind == 'h' else cx)) - r for cx, cy, r in F['circles']), default=1e9)
+    c0 = base + sg * maxw
+    c = max((c0 - sg * k * 0.5 for k in range(0, 201)), key=lambda v: (min(gap(v), clear * 3), -abs(v - c0)))
+    return (kind, [round(c, 1)])

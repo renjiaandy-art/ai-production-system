@@ -11,6 +11,7 @@ def sh(args, env):
     print('$', ' '.join(os.path.basename(a) for a in args[:2]), (r.stdout + r.stderr).strip()[-600:])
     if r.returncode: raise SystemExit('失败: %s' % args[1])
 def main(src, code=None):
+    src = os.path.abspath(src)                                       # 子步骤在 pipe/ 下跑，相对路径会找不到 STEP(OCC 直接崩)
     xls = sorted(glob.glob(src + '/*-PL-*.xls'))[0]
     code = code or re.match(r'(L1D\d+|A5E\d+)', os.path.basename(xls)).group(1)
     R = '%s/projects/%s' % (RKM, code)
@@ -46,6 +47,8 @@ def main(src, code=None):
     sh([PY, 'gen_book.py', code], env)
     if stps: sh([PY, '-W', 'ignore', 'sx_mesh.py', code, stps[0]], env)      # 整机真实三维
     elif os.path.exists(R + '/asm.json'): sh([PY, '-W', 'ignore', 'asm3d.py', code], env)   # 按图装配三维(人写的装配规格)
+    try: sh([PY, '-W', 'ignore', 'asm_draw.py', code], env)              # 部件/焊接图：三视图消隐 + 件号 + 明细表 + 焊缝符号
+    except SystemExit as e: print('跳过 asm_draw', e)
     for s in ('gen_issues.py', 'gen_bomxls.py'):
         try: sh([PY, s, code], env)
         except SystemExit as e: print('跳过', s, e)

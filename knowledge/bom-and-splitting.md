@@ -35,5 +35,5 @@ technicians do it by hand.
 
 ## Open questions
 
-- ✅ Plates wider than 2 m are split at bend lines (rule and tie-break in production-drawings.md, code ).
+- ✅ Plates wider than 2 m: bent plates split at bend lines, flat plates one seam 2 m from the bottom; thick frames from 4 strips (rules in production-drawings.md, code pipe/sx_split.py, pipe/sx_dxf.py).
 - ⏳ When to combine small strips into one blank (nesting/production habit) — waiting for engineer input.

@@ -120,7 +120,7 @@ def main(code, stp):
         else: g = dict(segs=segs, circles=circles, bends=[], src=name, flag='')
         pn = pn_of.get(k['path'])
         of = '%s/overrides/%s.json' % (R, pn)
-        if os.path.exists(of) and json.load(open(of)).get('src', '').startswith('原图矢量'): continue   # 人工按原图提取过(V 类)的不覆盖
+        if os.path.exists(of) and json.load(open(of)).get('src', '').startswith('原图'): continue   # 人工按原图提取过(V 类)的不覆盖
         json.dump(g, open(of, 'w')); n += 1
         print(k['path'], 't%g' % t, '%dx%d' % (L, W), '←', name, kind, 'holes', len(circles))
     json.dump({v[1]: k for k, v in assign.items()}, open(R + '/overrides/_map.json', 'w'))
