@@ -135,3 +135,20 @@ Source: the factory's engineers checked every BOM item of the 6 generated produc
 - Where the three views cannot show a part, add a view; hidden areas need a (local) section. → automatic full section for hidden
   BOM items; local sections across every weld.
 - The split overview must also show the finished product: side view after bending and welding, finished sizes and weld process.
+
+## Round 7 (12-08) — interference, GB line standard, self-contained part drawings
+- 3D must be interference-free: a lug floated in the air, a support tube had square ends running through both plates.
+  → `pipe/interf.py` (ray-parity solid overlap, two ray directions, plus "touches nothing" check) runs on every model;
+  lugs are welded against an edge, tubes between plates get mitre-cut ends (`tube.cut`).
+- Lugs that pass through K-slots must be centred in the slot read from the plate outline; bottom bars sit against the
+  wall, cross bars between them; middle tube-support plates sit on the bottom plate (original A-A).
+- Finding kept for the engineer: in all five coolers (2D drawings and the customer STEP alike) the middle support
+  plate's holes are exactly 5.0 mm higher than the tube-sheet holes — treated as customer design, to be confirmed.
+- Drawings must follow GB line rules: thick outlines, thin dimensions, chain centre lines on every circle, axis and
+  symmetry line (`knowledge/standards/gb-mechanical-drawing.md`).
+- Dimension values may not sit in another dimension's row or be crossed by extension lines; hole groups are located
+  by one hole, the rest hole-to-hole; inner openings get length × width first; counts like 8×R8 are whole-part counts.
+- No "see original drawing", "to be confirmed" or customer view names on production drawings.
+- Crowded parts move to A2/A1 (at most one scale step larger than A3); weldment drawings aim at ~1:10 on A2/A1 like the
+  customer's sheets; weld symbols on the main views only with short leaders (the rest are in the section nodes).
+

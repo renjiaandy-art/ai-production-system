@@ -189,6 +189,71 @@ def main(code, only=None):
         for k in n.get('kids', []): put(k)
     put(book['tree']); json.dump(book, open(D + '/book.json', 'w'), ensure_ascii=False, separators=(',', ':'))
 
+def center_lines(sh, code, nd, parts, projs, to_sheet, S, Rm, lo, hi):
+    """国标细点画线(GB/T 4457.4)：整体对称中心线、圆孔/圆口中心线、管/杆轴线；超出轮廓 3mm"""
+    D_ = '%s/projects/%s/mes/web/d/%s' % (RKM, code, code)
+    geo = json.load(open(D_ + '/geo.json')); inst = json.load(open(D_ + '/inst.json'))['inst']
+    pref = nd['p'] + '.'
+    circ = []; axes = []
+    for k, p, occ, t, r in inst:
+        if not (p == nd['p'] or p.startswith(pref)): continue
+        for s in geo.get(k, []):
+            if s.get('type') != 'extrude': continue
+            R1 = rotm(s.get('rot') or [0, 0, 0]); T1 = np.array(s.get('pos') or [0, 0, 0], float); R2 = rotm(r); T2 = np.array(t, float)
+            nrm = Rm @ (R2 @ R1 @ np.array([0, 0, 1.0]))
+            for h in s.get('holes', []):
+                if 'r' not in h or h['r'] < 6: continue
+                c = Rm @ ((np.array([h['c'][0], h['c'][1], 0.0]) @ R1.T + T1) @ R2.T + T2)
+                circ.append((c, nrm, h['r'], s.get('depth') or 0))
+    try:
+        A = json.load(open('%s/projects/%s/asm.json' % (RKM, code)))['parts']
+        for path, v in A.items():
+            if not (path.startswith(pref)): continue
+            for it in (v.get('inst') or [v]):
+                A2M = lambda q: np.array([q[0], q[2], -q[1]], float)          # 装配坐标(X,Y,Z 上) → 网格坐标(X,上,-Y)
+                tb = it.get('tube') or (v.get('tube') if it is v else None)
+                if tb: axes.append((Rm @ A2M(tb['p0']), Rm @ A2M(tb['p1']), tb['od'] / 2))
+                rg = it.get('ring')
+                if rg: circ.append((Rm @ A2M(np.array(rg['c'], float) + np.array(rg['axis'], float) * rg['w'] / 2), Rm @ A2M(rg['axis']), rg['r_out'], rg['w']))
+    except Exception: pass
+    # 整体对称(按零件包围盒成对)
+    bbs = [(p['V'].min(0), p['V'].max(0)) for p in parts]; ctr = (lo + hi) / 2; sym = []
+    for k in range(3):
+        ok = 0
+        for a, b in bbs:
+            ma, mb = a.copy(), b.copy(); ma[k], mb[k] = 2 * ctr[k] - b[k], 2 * ctr[k] - a[k]
+            if any(np.all(np.abs(ma - c) < 3) and np.all(np.abs(mb - d) < 3) for c, d in bbs): ok += 1
+        sym.append(ok >= 0.85 * len(bbs))
+    seen = set()
+    for v, P in projs.items():
+        U, V_, Dv = [np.asarray(x, float) for x in VIEWS[v]]
+        f = lambda q: to_sheet(v, (q @ U - P['u0']) / P['pix'], (q @ V_ - P['v0']) / P['pix'])
+        a0 = f(lo); a1 = f(hi); x0, x1 = sorted((a0[0], a1[0])); y0, y1 = sorted((a0[1], a1[1]))
+        for k in range(3):
+            if not sym[k]: continue
+            e = np.eye(3)[k]; c = f(ctr)
+            if abs(e @ U) > 0.99: sh.line((c[0], y0 - 3), (c[0], y1 + 3), 'CENTER')
+            elif abs(e @ V_) > 0.99: sh.line((x0 - 3, c[1]), (x1 + 3, c[1]), 'CENTER')
+        for c3, n3, r, dep in circ:
+            c = f(c3); rp = r / S
+            if abs(n3 @ Dv) > 0.99:
+                key = (v, round(c[0], 1), round(c[1], 1))
+                if key in seen or rp < 1.2: continue
+                seen.add(key); e = rp + 3
+                sh.line((c[0] - e, c[1]), (c[0] + e, c[1]), 'CENTER'); sh.line((c[0], c[1] - e), (c[0], c[1] + e), 'CENTER')
+            elif abs(n3 @ Dv) < 0.02 and rp >= 2:                          # 侧面看：孔轴线(穿过板厚)
+                d2 = np.array([n3 @ U, n3 @ V_]); d2 /= (np.linalg.norm(d2) or 1)
+                L = max(dep, 1) / S / 2 + 3
+                c2 = f(c3 - n3 * dep / 2)
+                sh.line((c2[0] - d2[0] * L, c2[1] - d2[1] * L), (c2[0] + d2[0] * L, c2[1] + d2[1] * L), 'CENTER')
+        for p0, p1, r in axes:
+            a = f(p0); b = f(p1); L = math.dist(a, b)
+            if L < 2:
+                e = r / S + 3; sh.line((a[0] - e, a[1]), (a[0] + e, a[1]), 'CENTER'); sh.line((a[0], a[1] - e), (a[0], a[1] + e), 'CENTER'); continue
+            u = ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
+            sh.line((a[0] - u[0] * 3, a[1] - u[1] * 3), (b[0] + u[0] * 3, b[1] + u[1] * 3), 'CENTER')
+
+
 def draw_asm(code, R, book, nd, parts, prod, PROC):
     kids = {k['p']: k for k in nd.get('kids', [])}
     def item(path): return kids.get('.'.join(path.split('.')[:len(nd['p'].split('.')) + 1]))
@@ -205,8 +270,9 @@ def draw_asm(code, R, book, nd, parts, prod, PROC):
         m = re.findall(r'(\d+(?:\.\d+)?)', (k.get('sp2') or k.get('n') or '').split(' ')[-1])
         return min(float(x) for x in m) if m else 5.0
     allp = np.vstack([p['V'] for p in parts]); lo = allp.min(0); hi = allp.max(0); ext = hi - lo
+    Rm_used = np.eye(3)
     if ext[2] * ext[1] > ext[0] * ext[1] * 1.05:                          # 主视图取投影面最大的方向(左视面大就把模型转 90°)
-        Rm = np.array([[0, 0, 1], [0, 1, 0], [-1, 0, 0]], float)
+        Rm = np.array([[0, 0, 1], [0, 1, 0], [-1, 0, 0]], float); Rm_used = Rm
         for p in parts: p['V'] = p['V'] @ Rm.T; p['N'] = p['N'] @ Rm.T
         allp = np.vstack([p['V'] for p in parts]); lo = allp.min(0); hi = allp.max(0); ext = hi - lo
     nlist = len([k for k in kids.values() if k.get('c') != 'skip'])
@@ -236,7 +302,8 @@ def draw_asm(code, R, book, nd, parts, prod, PROC):
         return rects
     for size, (PW_, PH_) in (('A3', (420.0, 297.0)), ('A2', (594.0, 420.0)), ('A1', (841.0, 594.0))):
         S = next((s_ for s_ in PD.SCALES if s_ >= 1 and place(s_, PW_, PH_)), None)
-        if S and (S <= 25 or size == 'A1' or nlist <= 8 and S <= 40): break
+        tgt = next((s_ for s_ in PD.SCALES if s_ >= max(ext) / 170), PD.SCALES[-1])        # 工程师 12-08：视图要大，客户原图 A1 1:10 左右
+        if S and (S <= tgt or size == 'A1'): break
     if not S: size, PW_, PH_, S = 'A1', 841.0, 594.0, PD.SCALES[-1]
     rects = place(S, PW_, PH_) or place(PD.SCALES[-1], PW_, PH_)
     print('  外形', [round(x) for x in ext], '明细', nlist, '图幅', size, '比例', S)
@@ -246,8 +313,34 @@ def draw_asm(code, R, book, nd, parts, prod, PROC):
     org = {k: (r[0], r[1]) for k, r in rects.items()}
     names = {'front': '主视图', 'top': '俯视图', 'left': '左视图'}
     projs = {}
+    # 工程师 12-08：箱体类焊接件主视图按原图画成 A-A 全剖视(沿长度方向从中间剖开，看得见内部孔板/条板)
+    import weld_detail as WD
+    ctr3 = (lo + hi) / 2; Uf, Vf, Df = [np.asarray(x, float) for x in VIEWS['front']]
+    hid = 0
+    try:
+        P0 = project(parts, 'front', pix); vis = set(item(parts[i]['path'])['p'] for i in np.unique(P0['ID'][P0['ID'] >= 0]) if item(parts[i]['path']))
+        hid = len([k for k in kids.values() if welded(k['p']) and k['p'] not in vis and any(p['path'] == k['p'] or p['path'].startswith(k['p'] + '.') for p in parts)])
+    except Exception: pass
+    main_sec = hid >= 3 and ext[0] > 1.5 * ext[2]
     for v in rects:
-        P = project(parts, v, pix); projs[v] = P; ox, oy = org[v]
+        if v == 'front' and main_sec:
+            P = project(parts, v, pix, zr=(ctr3 @ Df + 0.05, np.inf)); projs[v] = P; ox, oy = org[v]
+            secs = {}
+            for p in parts:
+                it = item(p['path'])
+                if not it: continue
+                g = WD.slice_part(p, ctr3, Uf, Vf, Df, 1e6)
+                if g is not None and not g.is_empty: secs[it['p']] = WD.unary_union([secs[it['p']], g]) if it['p'] in secs else g
+            uc, vc = ctr3 @ Uf, ctr3 @ Vf
+            for i_, (k_, g) in enumerate(sorted(secs.items())):
+                g = WD.affinity.translate(WD.affinity.scale(g, 1 / S, 1 / S, origin=(0, 0)), ox + (uc - P['u0']) / S, oy + (vc - P['v0']) / S)
+                for pg in getattr(g, 'geoms', [g]):
+                    if pg.geom_type != 'Polygon': continue
+                    sh.pl(list(pg.exterior.coords), True, 'OUT')
+                WD.hatch(sh, g, 45 if i_ % 2 == 0 else 135)
+            names = dict(names, front='A-A')
+        else:
+            P = project(parts, v, pix); projs[v] = P; ox, oy = org[v]
         for pi, sg in P['segs'].items():
             for a, b in sg:
                 sh.line((ox + a[0] * pix / S, oy + a[1] * pix / S), (ox + b[0] * pix / S, oy + b[1] * pix / S))
@@ -255,6 +348,8 @@ def draw_asm(code, R, book, nd, parts, prod, PROC):
         sh.text('%s  %s' % (names[v], PD.sc_txt(S)), ox + P['w'] / S / 2, oy + P['h'] / S + (15 if v == 'front' else 5), h=3.5)
     def to_sheet(v, i, j):
         P = projs[v]; ox, oy = org[v]; return (ox + i * P['pix'] / S, oy + j * P['pix'] / S)
+    try: center_lines(sh, code, nd, parts, projs, to_sheet, S, Rm_used, lo, hi)
+    except Exception as e: print('  中心线失败', repr(e)[:160])
     # 总体尺寸
     for v, (wv, hv) in [x for x in (('front', (W1, H1)), ('top', (W1, W3)), ('left', (W3, H1))) if x[0] in rects]:
         ox, oy = org[v]; w = projs[v]['w'] / S; h = projs[v]['h'] / S
@@ -307,7 +402,7 @@ def draw_asm(code, R, book, nd, parts, prod, PROC):
                 ii, jj = int(round(i)), int(round(j))
                 if not (0 <= ii < P['nx'] and 0 <= jj < P['ny']): continue
                 if q @ D_ <= P['Z'][ii, jj] + 3 * P['pix']:
-                    if weld_sym(sh, to_sheet(v, i, j), 'a%d' % aval, rect=rects[v]): placed = True; nweld += 1
+                    if weld_sym(sh, to_sheet(v, i, j), 'a%d' % aval): placed = True; nweld += 1     # 只用短引线；远处的不硬拉长线(节点图里都有)
                     break
             if placed: break
         table.append((a, b, aval, Lw, placed))
@@ -342,8 +437,11 @@ def draw_asm(code, R, book, nd, parts, prod, PROC):
     for d in dets: d['R'] = 20 * next((s_ for s_ in PD.SCALES if s_ >= d['R'] / 20), PD.SCALES[-1])
     dets = [d for d in dets if WD.sections(parts, lambda pth: (item(pth) or {}).get('p'), d)]
     L0 = 0; marks_at = []
+    if main_sec and 'top' in projs:                                     # 俯视图上画 A-A 剖切位置
+        half = abs(np.asarray(VIEWS['top'][0], float) @ (hi - lo)) / 2
+        WD.mark(sh, 'top', projs['top'], to_sheet, Df, ctr3, half + 3 * S, S, 'A'); L0 = 1
     if fsec:
-        fsec['letter'] = WD.LETTERS[0]; L0 = 1
+        fsec['letter'] = WD.LETTERS[L0]; L0 += 1
         for v in [x for x in ('front', 'top', 'left') if x in projs]:
             ext_ = (fsec['HI'] - fsec['LO']) / 2
             U_, V_, _ = VIEWS[v]; half = abs(np.asarray(U_, float) @ ext_) if abs(np.asarray(V_, float) @ np.asarray(VIEWS[fsec['v']][2], float)) > 0.9 else abs(np.asarray(V_, float) @ ext_)

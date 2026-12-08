@@ -22,6 +22,7 @@ generate the production data, have engineers verify it part by part, and write t
 | [geometry-sources.md](geometry-sources.md) | Where each DXF's geometry came from (classes S/V/A/B/C/R/D) and how far to trust it |
 | [assembly-3d.md](assembly-3d.md) | Building the full 3D assembly from DXFs + a human/AI-written `asm.json` (`pipe/asm3d.py`) |
 | [production-drawings.md](production-drawings.md) | Shop-format part drawings, tolerances, splitting plates > 2 m |
+| [standards/gb-mechanical-drawing.md](standards/gb-mechanical-drawing.md) | GB drawing rules: line types/widths, dimensioning, sections, sheets (summary + where to read the standards) |
 | [viewer-performance.md](viewer-performance.md) | Keeping the web viewer fast with big parts and A0 drawings |
 | [products/](products/) | One file per product type: structure, dimension conventions, typical mistakes |
 | [review/](review/) | How engineers report findings, and the log of verified / corrected lessons |

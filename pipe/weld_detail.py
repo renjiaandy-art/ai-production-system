@@ -258,9 +258,10 @@ def mark(sh, v, P_, to_sheet, D, ctr, R, S, letter):
         a = np.array(c) + sgn * tr * (ext + 0.8); b = a + sgn * tr * 4
         sh.pl([tuple(a), tuple(b)], layer='OUT', const_width=0.7)
         e = b + dp * 3.5; sh.line(tuple(b), tuple(e), 'DIM'); sh.arrow(tuple(e), tuple(b))
-        for k in range(4):
-            t = e + dp * 2.2 + sgn * tr * (0.5 + 2.2 * k); w_ = PD.tw(letter, 3)
-            if not sh.occ.hit(t[0] - w_ / 2, t[1] - 1.5, t[0] + w_ / 2, t[1] + 1.5, pad=0.3): break
+        w_ = PD.tw(letter, 3); small = [r for r in sh.occ.r if (r[2] - r[0]) * (r[3] - r[1]) < 600]     # 只避开字、件号圈、符号(视图大框不算)
+        def free(t): return not any(not (t[0] + w_ / 2 + 0.6 < a or t[0] - w_ / 2 - 0.6 > c_ or t[1] + 2.1 < b_ or t[1] - 2.1 > d) for a, b_, c_, d in small)
+        cands = [e + dp * 2.2 + sgn * tr * (0.5 + 2.2 * k) for k in range(6)] + [b + dp * (-2.5 - 2.2 * k) + sgn * tr * 1.5 for k in range(4)] + [e + dp * (4.5 + 2.2 * k) for k in range(4)]
+        t = next((q for q in cands if free(q)), cands[0])
         sh.text(letter, t[0], t[1], h=3, occ=True)
     return True
 

@@ -106,3 +106,14 @@ details enlarged where they are crowded. Engineers judge the drawings against th
 - ✅ Split parts: the whole developed drawing is a split overview (pieces, sizes, seams, totals only).
 - ✅ Fill empty sheet areas with an isometric view (parts: folded shape; assemblies: whole weldment) or detail views.
 - ✅ Symmetric parts: centre-to-centre spans across the centre line, nested small inside / large outside.
+
+## GB line and dimension rules (engineer review 4, 12-08)
+- ✅ Line types/widths per GB/T 4457.4 / GB/T 14665 — see `standards/gb-mechanical-drawing.md`.
+- ✅ Centre lines on weldment views: symmetry lines, circle centres (holes ≥ Ø12, openings, rings), tube axes.
+- ✅ Dimension text placement avoids other rows and extension lines (`DimSet.place_texts`).
+- ✅ Hole groups (by proximity, any diameter): one reference hole to the edges, the others hole-to-hole, laid out in rows
+  next to the group (`local_dims`); inner rectangular openings: length × width, then the nearest corner to the edges.
+- ✅ Bevelled flat bars: leader "坡口 K45°" at each bevelled end + local enlarged view I (2:1) with angle, land, depth.
+- ✅ Small end angles (< 10°) on tubes/bars are labelled with a leader, not an angular dimension.
+- ⏳ Main view of the weldment as a full section like the customer's A-A (today: three views + automatic section A-A).
+

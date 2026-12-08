@@ -258,7 +258,16 @@ def prim_mesh(it):
         return np.array(P, np.float32), np.array(I, np.uint32)
     if 'tube' in it:
         t = it['tube']; p0 = np.array(t['p0'], float); p1 = np.array(t['p1'], float); L = np.linalg.norm(p1 - p0); d = (p1 - p0) / L
-        return tube_mesh([p0], d, p0 @ d, L, t['od'], t.get('wall', 1.0), seg=20)
+        P, I = tube_mesh([p0], d, p0 @ d, L, t['od'], t.get('wall', 1.0), seg=24)
+        cut = t.get('cut')                                      # 端面斜切(工程师 12-08：圆杆两端切斜口贴板面，不能穿进板里)
+        if cut:
+            P = P.astype(float); sg = 24
+            for (lo, hi), q, n in (((0, sg), p0, cut[0]), ((2 * sg, 3 * sg), p0, cut[0]), ((sg, 2 * sg), p1, cut[1]), ((3 * sg, 4 * sg), p1, cut[1])):
+                if n is None: continue
+                n = np.array(AX[n] if isinstance(n, str) else n, float); n /= np.linalg.norm(n)
+                S_ = P[lo:hi]; P[lo:hi] = S_ + np.outer(((q - S_) @ n) / (d @ n), d)
+            P = P.astype(np.float32)
+        return P, I
     r = it['ring']; c = np.array(r['c'], float); ax = np.array(r['axis'], float); ax /= np.linalg.norm(ax)
     u = np.cross(ax, [0, 0, 1] if abs(ax[2]) < 0.9 else [1, 0, 0]); u /= np.linalg.norm(u); v = np.cross(ax, u)
     full = 'a0' not in r; a0 = math.radians(r.get('a0', 0)); a1 = math.radians(r.get('a1', 360))

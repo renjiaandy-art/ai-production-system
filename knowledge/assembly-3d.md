@@ -85,3 +85,12 @@ Parts with no geometry or no spec are left **unplaced** and listed in `note` —
 - `tube`: hollow, flat ends; end-cut angles go into the profile drawing notes (`process.json` "profile_notes").
 - `ring`: band of width `w` along `axis`; `a0/a1` (degrees) for partial rings.
 - Before writing, list **every leader number** on the drawing and the view where it appears — nothing may be left out.
+
+## Interference check (engineer review 4, 12-08)
+- ✅ `python3 pipe/interf.py <code>`: overlap volume between every pair of parts (vertical ray parity on a 1 mm grid,
+  confirmed with a second ray direction to drop false hits from open meshes), plus parts that touch nothing (floating).
+- ✅ `tube` primitives accept `"cut": ["+X", "+X"]` — end planes through p0/p1 with that normal (mitre-cut ends that
+  sit flat on the plates, length = long side).
+- Known, accepted: tubes × middle support plate (holes 5.0 mm higher, customer design, being confirmed);
+  plate corners vs. shell bend radius ≤ 1.5 mm.
+
