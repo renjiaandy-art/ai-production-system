@@ -68,22 +68,40 @@ VIEWS = {   # (u 轴, v 轴, 看的方向: 深度 = 到观察者距离)  三维 
     'left': (np.array([0, 0, 1]), np.array([0, 1, 0]), np.array([1, 0, 0])),
 }
 
-def project(parts, view, pix):
-    """深度缓冲消隐 → 每个零件看得见的线段、id 图"""
+def project(parts, view, pix, zr=None, win=None):
+    """深度缓冲消隐 → 每个零件看得见的线段、id 图
+    zr=(z0, z1): 只保留深度在这段里的材料(剖切：z0 = 剖切面，前面的切掉)；win=(u0, v0, u1, v1): 只算这个窗口(局部视图)"""
     U, Vv, Dd = VIEWS[view] if isinstance(view, str) else view
-    allp = np.vstack([p['V'] for p in parts]); u0, v0 = (allp @ U).min(), (allp @ Vv).min(); u1, v1 = (allp @ U).max(), (allp @ Vv).max()
+    if win: u0, v0, u1, v1 = win
+    else:
+        allp = np.vstack([p['V'] for p in parts]); u0, v0 = (allp @ U).min(), (allp @ Vv).min(); u1, v1 = (allp @ U).max(), (allp @ Vv).max()
+    zc0, zc1 = zr if zr else (-np.inf, np.inf)
     nx, ny = int((u1 - u0) / pix) + 3, int((v1 - v0) / pix) + 3
     Z = np.full(nx * ny, np.inf, np.float32); ID = np.full(nx * ny, -1, np.int32)
     for pi, p in enumerate(parts):
         V = p['V']; F = p['F']; uv = np.c_[(V @ U - u0) / pix, (V @ Vv - v0) / pix]; dz = V @ Dd
-        T = uv[F]; Tz = dz[F]
+        if zr or win:                                                  # 只留跟窗口/深度范围有交的三角形
+            T = uv[F]; Tz = dz[F]
+            keep = (Tz.max(1) >= zc0) & (Tz.min(1) <= zc1) & (T[:, :, 0].max(1) >= -1) & (T[:, :, 0].min(1) <= nx) & (T[:, :, 1].max(1) >= -1) & (T[:, :, 1].min(1) <= ny)
+            T = T[keep]; Tz = Tz[keep]
+            for _ in range(10):                                         # 大三角形(比窗口大)细分后再裁，采样才够密
+                el = np.linalg.norm(T - np.roll(T, -1, axis=1), axis=2).max(1); big = el > 500
+                if not big.any() or not len(T): break
+                A, B, C = T[big, 0], T[big, 1], T[big, 2]; za, zb, zc = Tz[big, 0], Tz[big, 1], Tz[big, 2]
+                ab, bc, ca = (A + B) / 2, (B + C) / 2, (C + A) / 2; zab, zbc, zca = (za + zb) / 2, (zb + zc) / 2, (zc + za) / 2
+                T = np.concatenate([T[~big], np.stack([A, ab, ca], 1), np.stack([ab, B, bc], 1), np.stack([ca, bc, C], 1), np.stack([ab, bc, ca], 1)])
+                Tz = np.concatenate([Tz[~big], np.stack([za, zab, zca], 1), np.stack([zab, zb, zbc], 1), np.stack([zca, zbc, zc], 1), np.stack([zab, zbc, zca], 1)])
+                keep = (Tz.max(1) >= zc0) & (Tz.min(1) <= zc1) & (T[:, :, 0].max(1) >= -1) & (T[:, :, 0].min(1) <= nx) & (T[:, :, 1].max(1) >= -1) & (T[:, :, 1].min(1) <= ny)
+                T = T[keep]; Tz = Tz[keep]
+            if not len(T): continue
+        else: T = uv[F]; Tz = dz[F]
         # 以最长边为底、向对顶点扫：采样数 = 底长 × 高(细长三角形不会爆)
-        el = np.linalg.norm(T - np.roll(T, -1, axis=1), axis=2); k0 = np.argmax(el, axis=1); r_ = np.arange(len(F))
+        el = np.linalg.norm(T - np.roll(T, -1, axis=1), axis=2); k0 = np.argmax(el, axis=1); r_ = np.arange(len(T))
         P0 = T[r_, k0]; P1 = T[r_, (k0 + 1) % 3]; P2 = T[r_, (k0 + 2) % 3]; z0 = Tz[r_, k0]; z1 = Tz[r_, (k0 + 1) % 3]; z2 = Tz[r_, (k0 + 2) % 3]
         base = el[r_, k0]; cr = np.abs((P1[:, 0] - P0[:, 0]) * (P2[:, 1] - P0[:, 1]) - (P1[:, 1] - P0[:, 1]) * (P2[:, 0] - P0[:, 0]))
         hgt = cr / np.maximum(base, 1e-9)
         BK = np.array([1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256, 384, 512, 768, 1024, 1536, 2048, 4096])
-        ns_ = BK[np.searchsorted(BK, np.ceil(base * 1.4))]; nt_ = BK[np.searchsorted(BK, np.ceil(hgt * 1.4))]
+        ns_ = BK[np.minimum(np.searchsorted(BK, np.ceil(base * 1.4)), len(BK) - 1)]; nt_ = BK[np.minimum(np.searchsorted(BK, np.ceil(hgt * 1.4)), len(BK) - 1)]
         for a_, b_ in set(zip(ns_.tolist(), nt_.tolist())):
             sel = np.nonzero((ns_ == a_) & (nt_ == b_))[0]
             ss, tt = np.meshgrid(np.linspace(0, 1, a_ + 1), np.linspace(0, 1, b_ + 1)); ss = ss.ravel(); tt = tt.ravel()
@@ -93,7 +111,10 @@ def project(parts, view, pix):
                 bu = P0[s_, 0][:, None] + (P1[s_, 0] - P0[s_, 0])[:, None] * ss; bv = P0[s_, 1][:, None] + (P1[s_, 1] - P0[s_, 1])[:, None] * ss
                 bz = z0[s_][:, None] + (z1[s_] - z0[s_])[:, None] * ss
                 pu = (bu + (P2[s_, 0][:, None] - bu) * tt).ravel(); pv = (bv + (P2[s_, 1][:, None] - bv) * tt).ravel(); pz = (bz + (z2[s_][:, None] - bz) * tt).ravel()
-                k = (np.round(pu).astype(np.int64)) * ny + np.round(pv).astype(np.int64)
+                iu = np.round(pu).astype(np.int64); iv = np.round(pv).astype(np.int64)
+                if zr or win:
+                    m_ = (pz >= zc0) & (pz <= zc1) & (iu >= 0) & (iu < nx) & (iv >= 0) & (iv < ny); iu, iv, pz = iu[m_], iv[m_], pz[m_]
+                k = iu * ny + iv
                 o = np.argsort(-pz, kind='stable'); kk = k[o]; zz = pz[o].astype(np.float32)
                 cur = Z[kk]; w = zz < cur; Z[kk[w]] = zz[w]; ID[kk[w]] = pi
     Z = Z.reshape(nx, ny); ID = ID.reshape(nx, ny)
@@ -114,6 +135,7 @@ def project(parts, view, pix):
         eid = np.repeat(np.arange(len(L)), ns); st = np.cumsum(ns) - ns; t = (np.arange(ns.sum()) - np.repeat(st, ns)) / np.repeat(ns - 1, ns)
         q = A_[eid] + (B_[eid] - A_[eid]) * t[:, None]; z = za[eid] + (zb[eid] - za[eid]) * t
         qi = np.clip(np.round(q).astype(np.int64), 0, [nx - 1, ny - 1]); vis = z <= Z[qi[:, 0], qi[:, 1]] + eps
+        if zr or win: vis &= (z >= zc0 - eps) & (z <= zc1) & (q[:, 0] >= -0.5) & (q[:, 0] <= nx - 2.5) & (q[:, 1] >= -0.5) & (q[:, 1] <= ny - 2.5)
         # 连续可见的一段 → 一条线段
         brk = np.r_[True, (eid[1:] != eid[:-1]) | (vis[1:] != vis[:-1])]; rs = np.nonzero(brk)[0]; re_ = np.r_[rs[1:], len(vis)] - 1
         ok = vis[rs] & (re_ > rs)

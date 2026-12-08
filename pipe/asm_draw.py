@@ -217,7 +217,7 @@ def draw_asm(code, R, book, nd, parts, prod, PROC):
     if PROC.get('late_weld') and nd.get('k') == 'assembly' and nd.get('rw'): notes.append('焊接顺序：' + nd['rw'].split('焊接顺序：')[-1][:120])
     notes += PROC.get('asm_notes') or []
     if any('管板' in (k.get('n') or '') for k in kids.values()): notes.append('两端管板对应管孔同轴，孔位置度 Ø0.6；穿管前用芯棒检查，冷却管胀管连接不焊')
-    notes += ['焊缝符号按 ISO 2553：实线侧三角 = 箭头侧角焊缝，a 为焊脚计算厚度；同类焊缝只标一处',
+    notes += ['焊缝符号按 ISO 2553：实线侧三角 = 箭头侧角焊缝，上下都有三角 = 双面角焊缝，a 为焊缝计算厚度，尾部 n处 = 相同焊缝的数量',
               '内部焊缝 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx']
     nh = PD.notes_h(notes); notes.pop()
     # 区域：左侧大区放视图，右侧标题栏上方放明细表
@@ -332,17 +332,73 @@ def draw_asm(code, R, book, nd, parts, prod, PROC):
             sh.text(v_, xx + w / 2, yy + RH / 2, h=h, occ=False); xx += w
     sh.occ.add(x0, y, x1, y + RH * (nlist + 1))
     sh.line((x0, y + RH * (nlist + 1)), (x1, y + RH * (nlist + 1)), 'FRAME')
-    hid = [(a, b, av) for a, b, av, Lw, pl in table if not pl]
-    if hid:
-        g = collections.defaultdict(list)
-        for a, b, av in hid: g[av].append('%s+%s' % (a.split('.')[-1], b.split('.')[-1]))
-        notes.append('内部焊缝(视图上看不到)：' + '；'.join('a%d 角焊：件 %s' % (av, '、'.join(v[:14]) + ('等' if len(v) > 14 else '')) for av, v in sorted(g.items())))
+    # 节点剖视(工程师 12-08)：每处焊缝横截一刀，剖面 + 焊脚 + 引线符号；主视图画剖切符号；放不下的放第 2 张
+    import weld_detail as WD
+    # 整体剖视(工程师 12-08：三视图表达不全的组件加一个视图；被挡住的用剖视)
+    item_p = lambda pth: (item(pth) or {}).get('p')
+    missing = [k['p'] for k in kids.values() if k['p'] not in cnt and welded(k['p']) and any(p['path'] == k['p'] or p['path'].startswith(k['p'] + '.') for p in parts)]
+    fsec = WD.full_section(parts, item_p, missing) if missing else None
+    dets = WD.plan(welds, thick)
+    for d in dets: d['R'] = 20 * next((s_ for s_ in PD.SCALES if s_ >= d['R'] / 20), PD.SCALES[-1])
+    dets = [d for d in dets if WD.sections(parts, lambda pth: (item(pth) or {}).get('p'), d)]
+    L0 = 0; marks_at = []
+    if fsec:
+        fsec['letter'] = WD.LETTERS[0]; L0 = 1
+        for v in [x for x in ('front', 'top', 'left') if x in projs]:
+            ext_ = (fsec['HI'] - fsec['LO']) / 2
+            U_, V_, _ = VIEWS[v]; half = abs(np.asarray(U_, float) @ ext_) if abs(np.asarray(V_, float) @ np.asarray(VIEWS[fsec['v']][2], float)) > 0.9 else abs(np.asarray(V_, float) @ ext_)
+            if WD.mark(sh, v, projs[v], to_sheet, np.asarray(VIEWS[fsec['v']][2], float), fsec['ctr'], half + 3 * S, S, fsec['letter']): break
+    dets.sort(key=lambda d: (d['ctr'][1] < (lo[1] + hi[1]) / 2, d['ctr'][0]))
+    for k, d in enumerate(dets):
+        d['letter'] = WD.LETTERS[k + L0]; d['S'] = next((s_ for s_ in PD.SCALES if s_ >= d['R'] / 20), PD.SCALES[-1]); d['R'] = 20 * d['S']
+        cand = []
+        for v in [x for x in ('front', 'top', 'left') if x in projs]:
+            U_, V_, D_ = VIEWS[v]; Dd = np.asarray(d['view'][2], float)
+            if abs(np.asarray(D_, float) @ Dd) > 0.15: continue
+            P_ = projs[v]; q = to_sheet(v, (d['ctr'] @ U_ - P_['u0']) / P_['pix'], (d['ctr'] @ V_ - P_['v0']) / P_['pix'])
+            cand.append((sum(1 for m in marks_at if math.dist(m, q) < 14), v, q))
+        for _, v, q in sorted(cand, key=lambda c: c[0]):
+            if WD.mark(sh, v, projs[v], to_sheet, d['view'][2], d['ctr'], d['R'], S, d['letter']): marks_at.append(q); break
+    if dets:
+        notes.append('每处焊缝在节点剖视图 %s-%s ~ %s-%s 中用引线标注(剖切位置见视图上的剖切符号，涂黑三角为焊缝截面)；焊接方法 135(MAG)' % (dets[0]['letter'], dets[0]['letter'], dets[-1]['letter'], dets[-1]['letter']))
+    nh = PD.notes_h(notes); sheets = [sh]; cur = sh; nh_cur = nh
+    if fsec:
+        fw, fh = (np.ptp(np.vstack([p['V'] for p in parts]) @ np.asarray(VIEWS[fsec['v']][0], float)) / S, np.ptp(np.vstack([p['V'] for p in parts]) @ np.asarray(VIEWS[fsec['v']][1], float)) / S)
+        sp = WD.find_spot(sh, fw + 30, fh + 30, nh)
+        if not sp: cur = Sheet(size); sheets.append(cur); nh_cur = 0; sp = WD.find_spot(cur, fw + 30, fh + 30, 0)
+        if sp:
+            try: WD.render_full(cur, parts, item_p, fsec, S, (sp[0] + 15, sp[1] + 15), fsec['letter'], missing)
+            except Exception as e: print('  整体剖视失败', repr(e)[:160])
+            print('  整体剖视', fsec['v'], '切到', fsec['cut'], '补件号', missing)
+    for d in dets:
+        sp = None
+        for shx in sheets:                                              # 先填第 1 张的空白，满了再往后
+            sp = WD.find_spot(shx, 88, 82, nh if shx is sh else 0)
+            if sp: cur = shx; break
+        if not sp:
+            cur = Sheet(size); sheets.append(cur); sp = WD.find_spot(cur, 88, 82, 0)
+        if not sp: continue
+        cc = ((sp[0] + sp[2]) / 2, (sp[1] + sp[3]) / 2 - 4)
+        try: WD.render(cur, parts, lambda pth: (item(pth) or {}).get('p'), thick, d, cc, d['S'], d['letter'], None)
+        except Exception as e: print('  节点失败', d['letter'], repr(e)[:120])
+    print('  节点剖视', len(dets), '图纸张数', len(sheets))
     pn = nd.get('pn') or '%s-%s' % (code, nd.get('no'))
-    info = dict(name=nd.get('n'), dno=(nd.get('no') or '') + ' 焊接图', size=size, mat='组焊件', qty=nd.get('tq') or 1, kg=round(sum((k.get('uw') or 0) * (k.get('q') or 0) for k in rows), 1), S=S, notes=notes)
-    try: PD.fill_iso(sh, parts, PD.notes_h(notes), label='轴测图', forward=(-1.0, -0.75, -1.0), up=(0, 1, 0))
-    except Exception as e: print('轴测图失败', repr(e)[:120])
-    sh.frame(info)
-    base = '%s/out/prod/%s/%s_装配' % (R, code, pn); os.makedirs(os.path.dirname(base), exist_ok=True); sh.save(base)
+    info = dict(name=nd.get('n'), dno=(nd.get('no') or '') + ' 焊接图', size=size, mat='组焊件', qty=nd.get('tq') or 1, kg=round(sum((k.get('uw') or 0) * (k.get('q') or 0) for k in rows), 1), S=S, notes=notes, sheets=len(sheets))
+    iso_ok = False
+    for shx in ([sh] + sheets[1:][-1:]):
+        try: iso_ok = PD.fill_iso(shx, parts, PD.notes_h(notes) if shx is sh else 0, label='轴测图', forward=(-1.0, -0.75, -1.0), up=(0, 1, 0))
+        except Exception as e: print('轴测图失败', repr(e)[:120])
+        if iso_ok: break
+    base = '%s/out/prod/%s/%s_装配' % (R, code, pn); os.makedirs(os.path.dirname(base), exist_ok=True)
+    for k, shx in enumerate(sheets):
+        shx.frame(dict(info, sheet_no=k + 1, notes=notes if k == 0 else []))
+        shx.save(base if k == 0 else base + '%d' % (k + 1))
+    if len(sheets) > 1:
+        import fitz
+        doc = fitz.open(base + '.pdf')
+        for k in range(1, len(sheets)):
+            d2 = fitz.open(base + '%d.pdf' % (k + 1)); doc.insert_pdf(d2); d2.close(); os.remove(base + '%d.pdf' % (k + 1))
+        doc.save(base + '.tmp.pdf'); doc.close(); os.replace(base + '.tmp.pdf', base + '.pdf')
     ent = prod.get(pn) or {'files': [], 'kind': 'assembly', 'notes': [], 'warn': [], 'src': '三维', 'v': 5}
     ent['files'] = [f for f in ent['files'] if not f['f'].endswith('_装配')] + [{'f': pn + '_装配', 'label': '焊接/装配图', 'qty': nd.get('tq') or 1, 'scale': '1:%s' % fmt(S), 'size': size, 'cut': False}]
     ent['kind'] = ent.get('kind') or 'assembly'; prod[pn] = ent

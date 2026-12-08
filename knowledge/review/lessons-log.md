@@ -128,3 +128,10 @@ Source: the factory's engineers checked every BOM item of the 6 generated produc
   "plates" places a part from its own cutting DXF at an opening found on the STEP shell (hole Ø80 + PCD180 on the top;
   10-hole pattern 306×256 on both side walls for the purge-air covers). Check every BOM cover / lid / plate that is not
   part of the enclosure STEP.
+
+## Round 6 (12-08) — weld callouts, sections, finished view of split shells
+- Every weld that has to be made must be called out with a leader; "same weld marked once" is not enough. → one local section node
+  per weld region, symbol tail `n处` only for truly identical joints of the same item pair.
+- Where the three views cannot show a part, add a view; hidden areas need a (local) section. → automatic full section for hidden
+  BOM items; local sections across every weld.
+- The split overview must also show the finished product: side view after bending and welding, finished sizes and weld process.

@@ -71,7 +71,15 @@ details enlarged where they are crowded. Engineers judge the drawings against th
   (items placed from their cutting DXFs) and drawn the same way.
 - ⏳ Customer weld symbols (intermittent welds such as `a3 4×40(69)`, quality ISO 5817-C) are drawn as stroked text on the
   originals; they are not read automatically yet. Copy the important ones into `sub_asm.json` notes / process notes.
-- ⏳ Section views for hidden internal parts (engineer review 1 asked for sections / details where balloons are crowded).
+- ✅ **Every weld is called out with a leader** (engineer review 3): each connected contact region between two welded items is one
+  weld. A local section node `X-X` cuts across it (plane through the weld midpoint, normal = local weld direction, snapped to a
+  world axis); the node shows the hatched cut faces (thin plates filled black), the visible edges up to 1.2 R behind the plane,
+  the fillet as a black triangle (leg a·√2) and the ISO 2553 symbol on a leader. Identical joints of the same item pair are drawn
+  once with `n处` in the symbol tail; fillets on both corners → double fillet symbol. Welds cut by an existing node are labelled in
+  that node instead of getting a new one. The cut position is marked on the main / top view (thick strokes, arrows, letter).
+- ✅ Nodes go into the blank areas of sheet 1 first, then onto further sheets of the same drawing (`共n张 第k张`, one PDF).
+- ✅ **Extra view for hidden parts**: BOM items not visible in any of the three views get a full section `A-A` (plane chosen
+  among the three directions × 13 positions so that it cuts most hidden items), with balloons for those items.
 - ✅ Covers that are separate BOM drawings are not in the customer enclosure STEP: place them with mesh_extra.json "plates" (cutting DXF + opening centre, normal, in-plane axis).
 
 ## Tolerances
@@ -88,6 +96,9 @@ details enlarged where they are crowded. Engineers judge the drawings against th
 - ✅ Thick frame plates (t30 inlet/outlet frames) are made from 4 strips: `process.json` "frame_split": `{"1.18": {"w": 35}}`
   → strip A (top/bottom, full length) ×2 and strip B (sides, between A) ×2, each with its own drawing and cutting DXF.
 - Manual override: `process.json` → `"split": {"1.1": [cut positions]}`.
+- ✅ The split overview of a bent shell also carries the **finished side view** (engineer review 3): the formed cross-section with
+  each leg's outside size, the overall finished width / height, the seams as thick ticks with ISO 2553 butt weld symbols
+  (t ≥ 4 V 60°, root 1, gap 1–2; t ≤ 3 I-butt) and process 135; notes give the order (pieces cut and bent, then fitted and welded).
 
 ## Round-5 rules (RJ, 2026-12-07)
 

@@ -155,7 +155,7 @@ class Sheet:
         T('阶段标记', xm + 11, 36.5, 2.2); T('重量', xm + 29, 36.5, 2.2); T('比例', xm + 43, 36.5, 2.2)
         T(fmt(info.get('kg') or 0), xm + 29, 29.5); T(sc_txt(info.get('S') or 1)[2:], xm + 43, 29.5)
         T('%s件/套' % fmt(info.get('qty') or 1), xm + 25, 20, 3.5)
-        T('共1张  第1张', xm + 15, 9.5, 2.2); L((xm + 30, y0), (xm + 30, 14)); T('版本', xm + 36, 9.5, 2.2)
+        T('共%d张  第%d张' % (info.get('sheets') or 1, info.get('sheet_no') or 1), xm + 15, 9.5, 2.2); L((xm + 30, y0), (xm + 30, 14)); T('版本', xm + 36, 9.5, 2.2)
         xr = xm + 50
         for y in (47, 33, 14): L((xr, y), (x1, y))
         T(STD['company'], xr + 25, 54, 2.8); nm = info.get('name') or ''
@@ -695,7 +695,7 @@ def detail(sh, poly, circles, c, nm, bx_, V, S):
             loc = (bx - 0.7 - TH / 2, p2[1] + 1.5 + tw(it['text']) / 2) if it['loc'] else None
             sh.dim(p1, p2, (bx, p1[1]), 90, it['text'], loc)
 
-def bend_view(sh, pos, L, t, degs, R, area):
+def bend_view(sh, pos, L, t, degs, R, area, marks=None, title='折弯图', overall=False):
     """折弯图：按展开各段 + 角度画成形截面(带板厚)，每边标外形尺寸，标折弯角"""
     ps = [0.0] + list(pos) + [L]; flat = [b - a for a, b in zip(ps, ps[1:])]
     th = [math.radians(abs(d)) for d in degs]
@@ -725,7 +725,7 @@ def bend_view(sh, pos, L, t, degs, R, area):
         else: sh.pl(Q, layer='OUT', const_width=0.5)
     else: sh.pl(Q, layer='OUT', const_width=max(tt, 0.5))
     sh.occ.add(min(q[0] for q in Q) - 1, min(q[1] for q in Q) - 1, max(q[0] for q in Q) + 1, max(q[1] for q in Q) + 1)
-    sh.text('折弯图  ' + sc_txt(S2), cx, ay1 - 4, h=3.5)
+    sh.text(title + '  ' + sc_txt(S2), cx, ay1 - 4, h=3.5)
     cen = (sum(q[0] for q in Q) / len(Q), sum(q[1] for q in Q) / len(Q))
     for i in range(len(Q) - 1):
         p, q = Q[i], Q[i + 1]; dx, dy = q[0] - p[0], q[1] - p[1]; Ls = math.hypot(dx, dy) or 1
@@ -737,11 +737,26 @@ def bend_view(sh, pos, L, t, degs, R, area):
         try: sh.m.add_aligned_dim(p1=p, p2=q, distance=dist if (nx * -dy / Ls + ny * dx / Ls) > 0 else -dist, text=txt, dimstyle='SX', dxfattribs={'layer': 'DIM'}).render()
         except Exception: pass
     for i in range(1, len(Q) - 1):
-        c = Q[i]; p, q = Q[i - 1], Q[i + 1]; r = min(math.dist(c, p), math.dist(c, q)) * 0.4
+        c = Q[i]; p, q = Q[i - 1], Q[i + 1]; r = min(min(math.dist(c, p), math.dist(c, q)) * 0.4, 9)
         u = ((p[0] - c[0]) / math.dist(c, p), (p[1] - c[1]) / math.dist(c, p)); v = ((q[0] - c[0]) / math.dist(c, q), (q[1] - c[1]) / math.dist(c, q))
         a1, a2 = (u, v) if ((math.degrees(math.atan2(v[1], v[0]) - math.atan2(u[1], u[0]))) % 360) <= 180 else (v, u)
         mm = (a1[0] + a2[0], a1[1] + a2[1]); ml = math.hypot(*mm) or 1
         sh.adim(c, (c[0] + a1[0] * r, c[1] + a1[1] * r), (c[0] + a2[0] * r, c[1] + a2[1] * r), (c[0] + mm[0] / ml * r * 1.15, c[1] + mm[1] / ml * r * 1.15))
+    out = []
+    for m in (marks or []):                                             # 展开坐标 → 成形图上的点(按各边外形长度比例)
+        i = max(k for k in range(len(flat)) if ps[k] <= m + 1e-6) if m > 0 else 0; i = min(i, len(flat) - 1)
+        d = (m - ps[i]) + ((OS[i - 1] - BA[i - 1] / 2) if i > 0 else 0); f = min(max(d / max(outer[i], 1e-6), 0), 1)
+        p, q = Q[i], Q[i + 1]; pt = (p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f)
+        Ls = math.dist(p, q) or 1; nrm = (-(q[1] - p[1]) / Ls, (q[0] - p[0]) / Ls)
+        if (pt[0] - cen[0]) * nrm[0] + (pt[1] - cen[1]) * nrm[1] < 0: nrm = (-nrm[0], -nrm[1])
+        out.append((pt, nrm))
+    if overall:                                                         # 成品外形总尺寸(最外层)
+        xs_ = [q[0] for q in Q]; ys_ = [q[1] for q in Q]; x0_, x1_, y0_, y1_ = min(xs_), max(xs_), min(ys_), max(ys_)
+        sh.dim((x0_, y0_), (x1_, y0_), (x0_, y0_ - 16), 0, fmt(round((x1_ - x0_) * S2 + t, 1)))
+        sh.dim((x0_, y0_), (x0_, y1_), (x0_ - 16, y0_), 90, fmt(round((y1_ - y0_) * S2 + t, 1)))
+        sh.occ.add(x0_ - 20, y0_ - 20, x1_ + 2, y1_ + 2)
+    return dict(S=S2, Q=Q, marks=out)
+
 
 # ======================= 型材 =======================
 def profile_drawing(out_base, info):
@@ -888,10 +903,15 @@ def split_overview(dxf_in, out_base, info, kind, cuts, piece_names):
         circ = [(y, W - x, r) for x, y, r in circ]; bends = [('h' if k == 'v' else 'v', W - p if k == 'v' else p) for k, p in bends]
         kind, cs = ('h', [W - c for c in cs]) if kind == 'v' else ('v', cs); W, H = H, W
     t = info.get('t') or 0; notes = ['本图为拆分总图：只表示拆块位置、每块大小和总尺寸；外形、孔位、折弯尺寸见各块零件图(%s)' % '、'.join(piece_names),
-                                     '拼缝开坡口焊透，焊后磨平；拼焊后整体复核总尺寸和对角线'] + (['本图比原图旋转 90° 摆放(长边水平)'] if rot else [])
-    nh = notes_h(notes); bot = max(66, 10 + nh); AH = 284 - bot - 40
-    S = next((s_ for s_ in SCALES if W / s_ <= 320 and H / s_ <= AH), SCALES[-1])
-    sh = Sheet(); V = View(S); V.ox = 29 + 30 + (320 - W / S) / 2; V.oy = bot + 26 + (AH - H / S) / 2; M = V.M
+                                     '拼缝 %d 处：%s，135(MAG) 焊透，背面清根封底，焊后磨平；拼焊后整体复核总尺寸和对角线' % (len(cs), 'V 形坡口 60°、钝边 1、间隙 1~2' if t >= 4 else 'I 形对接、间隙 1~1.5'),
+                                     '各块先下料、折弯(见各块零件图)，再按成品侧视图组对拼焊；成品尺寸以成品侧视图为准(外形尺寸，K=%s 推算)' % K_FACTOR] + (['本图比原图旋转 90° 摆放(长边水平)'] if rot else [])
+    degs = (info.get('fold') or {}).get('deg')
+    side_ok = bool(degs and len(degs) == len(F['bends']) and bends and all(b[0] == kind for b in bends))
+    size = 'A2' if side_ok else 'A3'; PW_, PH_ = (594.0, 420.0) if side_ok else (420.0, 297.0)   # 有成品侧视图：A2，右边放侧视图
+    WB = PW_ - 59 - 7 - (215 if side_ok else 34)
+    nh = notes_h(notes); bot = max(66, 10 + nh); AH = PH_ - 13 - bot - 40
+    S = next((s_ for s_ in SCALES if W / s_ <= WB and H / s_ <= AH), SCALES[-1])
+    sh = Sheet(size); V = View(S); V.ox = 29 + 30 + (WB - W / S) / 2; V.oy = bot + 26 + (AH - H / S) / 2; M = V.M
     for rg in [poly.exterior] + list(poly.interiors): sh.pl([M(*p) for p in rg.coords], True)
     for x, y, r in circ: sh.circle(M(x, y), max(r / S, 0.3), 'THIN')
     for k, p in bends:
@@ -912,11 +932,42 @@ def split_overview(dxf_in, out_base, info, kind, cuts, piece_names):
         wpc = b_ - a_; sz = '%s×%s' % (fmt(wpc), fmt(H)) if kind == 'v' else '%s×%s' % (fmt(W), fmt(wpc))
         sh.text(sz, c[0], c[1] - 6.5, h=2.5, rot=0 if (wpc / S > 22 or kind == 'h') else 90, align='TOP_CENTER' if (wpc / S > 22 or kind == 'h') else 'MIDDLE_RIGHT')
     sh.text('拆分总图  ' + sc_txt(S), V.ox + W / S / 2, V.oy + H / S + 18, h=3.5)
-    degs = (info.get('fold') or {}).get('deg')
+    if side_ok:                                                         # 成品侧视图(工程师 12-08)：拼焊折弯后的截面、成品尺寸、拼缝焊接
+        try:
+            order = sorted(range(len(bends)), key=lambda i: bends[i][1]); dd = [degs[i] for i in order]
+            if rot and kind == 'h': dd = dd[::-1]
+            rc = (V.ox + W / S + 30, max(bot + 4, V.oy - 45), sh.PW - 8, min(sh.PH - 14, V.oy + H / S + 50))
+            if rc:
+                Lb = W if kind == 'v' else H; R_in = {3: 4, 4: 5, 5: 6, 6: 8}.get(int(round(t)), max(t, 2) * 1.3)
+                bv = bend_view(sh, [bends[i][1] for i in order], Lb, t, dd, R_in, (rc[0], rc[1] + 8, rc[2], rc[3]), marks=cs, title='成品侧视图(拼焊、折弯后)', overall=True)
+                for k_, (pt, nrm) in enumerate(bv['marks']):
+                    a_ = (pt[0] - nrm[0] * 2.5, pt[1] - nrm[1] * 2.5); b_ = (pt[0] + nrm[0] * 2.5, pt[1] + nrm[1] * 2.5)
+                    sh.pl([a_, b_], layer='OUT', const_width=0.6)
+                    butt_sym(sh, (pt[0] + nrm[0] * 0.6, pt[1] + nrm[1] * 0.6), t)
+                sh.text('粗短线 = 拼缝(共 %d 处)，焊后磨平' % len(cs), (rc[0] + rc[2]) / 2, min(q[1] for q in bv['Q']) - 24, h=2.5)
+        except Exception as e: print('成品侧视图失败', repr(e)[:160])
     try: fill_iso(sh, part_meshes(dxf_in, t, degs if degs and len(degs) == len(F['bends']) else None), nh)
     except Exception as e: print('轴测图失败', repr(e)[:120])
     sh.frame(dict(info, S=S, notes=notes)); sh.save(out_base)
     return S
+
+def butt_sym(sh, at, t, n=1, proc='135'):
+    """ISO 2553 对接焊缝：t≤3 I 形(‖)，t≥4 V 形(60°)；尾部写焊接方法"""
+    Lr = 22; tail = proc + ('  %d处' % n if n > 1 else '')
+    for R_ in (12, 17, 23, 30, 38, 47):
+        for ang in (60, 120, -60, -120, 35, 145, -35, -145):
+            ex = at[0] + R_ * math.cos(math.radians(ang)); ey = at[1] + R_ * math.sin(math.radians(ang)); d = 1 if math.cos(math.radians(ang)) > 0 else -1
+            Lt = tw(tail, 2.5) + 3; x0, x1 = sorted((ex, ex + d * (Lr + Lt)))
+            if sh.occ.hit(x0, ey - 4.5, x1, ey + 5) or not (28 < x0 and x1 < sh.PW - 8 and 10 < ey < sh.PH - 11) or (x1 > sh.TB[0] and ey < sh.TB[3] + 5): continue
+            sh.line(at, (ex, ey), 'DIM'); sh.arrow(at, (ex, ey)); sh.line((ex, ey), (ex + d * Lr, ey), 'DIM')
+            for k in range(4): xa = ex + d * (2 + k * 5); sh.line((xa, ey - 1.6), (xa + d * 2.8, ey - 1.6), 'DIM')
+            cx = ex + d * Lr * 0.5
+            if t >= 4: sh.line((cx, ey), (cx - 1.8, ey + 3.1), 'DIM'); sh.line((cx, ey), (cx + 1.8, ey + 3.1), 'DIM')
+            else: sh.line((cx - 0.8, ey), (cx - 0.8, ey + 3), 'DIM'); sh.line((cx + 0.8, ey), (cx + 0.8, ey + 3), 'DIM')
+            xe = ex + d * Lr; sh.line((xe, ey), (xe + d * 2, ey + 1.6), 'DIM'); sh.line((xe, ey), (xe + d * 2, ey - 1.6), 'DIM')
+            sh.text(tail, xe + d * 2.6, ey, h=2.5, align='MIDDLE_LEFT' if d > 0 else 'MIDDLE_RIGHT', layer='DIM', occ=False)
+            sh.occ.add(x0 - 1, ey - 4.5, x1 + 1, ey + 4.5); return True
+    return False
 
 def kdet(sh, hv, at):
     """K 形坡口详图(放大)：厚度 hv，钝边 2~3，两面 45°"""
