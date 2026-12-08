@@ -112,7 +112,7 @@ def hatch(sh, g, ang, sp=1.6):
                 if s.geom_type == 'LineString' and s.length > 0.2: sh.line(s.coords[0], s.coords[-1], 'THIN')
 
 
-def wsym(sh, at, lab, both=False, rects=(), Rs=(12, 17, 23, 30, 38, 47, 57), cnt=1):
+def wsym(sh, at, lab, both=False, rects=(), Rs=(12, 17, 23, 30, 38, 47, 57, 68, 80), cnt=1):
     """ISO 2553 角焊缝符号：箭头 → 基准线 + (单面时)虚线识别线 + 三角 + a 值；双面角焊缝三角上下都画"""
     TB = sh.TB; Lr = 20
     for R in Rs:
@@ -120,9 +120,10 @@ def wsym(sh, at, lab, both=False, rects=(), Rs=(12, 17, 23, 30, 38, 47, 57), cnt
             ex = at[0] + R * math.cos(math.radians(ang)); ey = at[1] + R * math.sin(math.radians(ang)); d = 1 if math.cos(math.radians(ang)) > 0 else -1
             tl = (' %d处' % cnt) if cnt > 1 else ''; Lt = PD.tw(tl, 2.5) + 2 if tl else 0
             x0, x1 = sorted((ex, ex + d * (Lr + Lt)))
-            if sh.occ.hit(x0, ey - 4.5, x1, ey + 5) or not (28 < x0 and x1 < sh.PW - 8 and 10 < ey < sh.PH - 11) or (x1 > TB[0] and ey < TB[3] + 5): continue
+            if not (28 < x0 and x1 < sh.PW - 8 and 10 < ey < sh.PH - 11) or (x1 > TB[0] and ey < TB[3] + 5): continue
             if any(not (x1 < r[0] or x0 > r[2] or ey + 5 < r[1] or ey - 4.5 > r[3]) for r in rects): continue
-            sh.line(at, (ex, ey), 'DIM'); sh.arrow(at, (ex, ey)); sh.line((ex, ey), (ex + d * Lr, ey), 'DIM')
+            if not sh.lead_ok([at, (ex, ey)], (x0, ey - 4.5, x1, ey + 5)): continue
+            sh.line(at, (ex, ey), 'LEAD'); sh.arrow(at, (ex, ey), layer='LEAD'); sh.line((ex, ey), (ex + d * Lr, ey), 'DIM')
             cx = ex + d * Lr * 0.55
             sh.pl([(cx - 1.6, ey), (cx - 1.6, ey + 3.2), (cx + 1.6, ey)], True, 'DIM')
             if both: sh.pl([(cx - 1.6, ey), (cx - 1.6, ey - 3.2), (cx + 1.6, ey)], True, 'DIM'); sh.text(lab, cx - 2.5, ey - 0.4, h=2.5, align='TOP_RIGHT', layer='DIM', occ=False)
@@ -132,7 +133,7 @@ def wsym(sh, at, lab, both=False, rects=(), Rs=(12, 17, 23, 30, 38, 47, 57), cnt
             if tl:
                 xe = ex + d * Lr; sh.line((xe, ey), (xe + d * 2, ey + 1.6), 'DIM'); sh.line((xe, ey), (xe + d * 2, ey - 1.6), 'DIM')
                 sh.text(tl.strip(), xe + d * 2.6, ey, h=2.5, align='MIDDLE_LEFT' if d > 0 else 'MIDDLE_RIGHT', layer='DIM', occ=False)
-            sh.occ.add(x0 - 1, ey - 4.5, x1 + 1, ey + 4.5)
+            sh.lead_commit([at, (ex, ey), (ex + d * Lr, ey)], (x0 - 1, ey - 4.5, x1 + 1, ey + 4.5))
             a0, a1 = sorted((at[0], ex)); b0, b1 = sorted((at[1], ey))
             if a1 - a0 > 4 and b1 - b0 > 4: pass
             return True
@@ -221,13 +222,13 @@ def render(sh, parts, item_of, thick, d, cc, S, letter, ballooned):
     nsym = 0; done = []
     for w in d['welds']:
         A, B = secs.get(w['a']), secs.get(w['b'])
-        a_ = max(3, min(8, math.floor(0.7 * min(thick(w['a']), thick(w['b'])))))
-        fl = fillets(A, B, a_ * 1.414) if A is not None and B is not None else []
+        a_ = max(3, round(1.2 * min(thick(w['a']), thick(w['b']))))          # 未注焊脚高度 z = 1.2×最薄板(工程师 12-08)
+        fl = fillets(A, B, a_) if A is not None and B is not None else []
         fl = [f for f in fl if f.centroid.distance(Point(0, 0)) < R * 0.92]
         for f in fl:
             fp = affinity.translate(affinity.scale(f, 1 / S, 1 / S, origin=(0, 0)), cc[0], cc[1])
             h = sh.m.add_hatch(dxfattribs={'layer': 'WELD'}); h.set_solid_fill(color=7); h.paths.add_polyline_path(list(fp.exterior.coords)[:-1], is_closed=True, flags=1)
-        txt = 'a%d' % a_
+        txt = 'z%d' % a_
         if fl:
             f = max(fl, key=lambda f: f.area); at = P(*f.centroid.coords[0])
         elif A is not None and B is not None and A.distance(B) < 8:
@@ -257,12 +258,20 @@ def mark(sh, v, P_, to_sheet, D, ctr, R, S, letter):
     for sgn in (1, -1):
         a = np.array(c) + sgn * tr * (ext + 0.8); b = a + sgn * tr * 4
         sh.pl([tuple(a), tuple(b)], layer='OUT', const_width=0.7)
+        e_ = b + dp * 3.5
+        sh.__dict__.setdefault('mocc', []).append((min(a[0], b[0], e_[0]) - 1, min(a[1], b[1], e_[1]) - 1, max(a[0], b[0], e_[0]) + 1, max(a[1], b[1], e_[1]) + 1))
         e = b + dp * 3.5; sh.line(tuple(b), tuple(e), 'DIM'); sh.arrow(tuple(e), tuple(b))
         w_ = PD.tw(letter, 3); small = [r for r in sh.occ.r if (r[2] - r[0]) * (r[3] - r[1]) < 600]     # 只避开字、件号圈、符号(视图大框不算)
-        def free(t): return not any(not (t[0] + w_ / 2 + 0.6 < a or t[0] - w_ / 2 - 0.6 > c_ or t[1] + 2.1 < b_ or t[1] - 2.1 > d) for a, b_, c_, d in small)
+        def free(t):
+            bx_ = (t[0] - w_ / 2 - 0.4, t[1] - 1.9, t[0] + w_ / 2 + 0.4, t[1] + 1.9)
+            if any(PD._seg_box(p, q, bx_, 0.2) for p, q in sh.lsegs): return False      # 字母不压引线
+            if any(not (bx_[2] < r[0] or bx_[0] > r[2] or bx_[3] < r[1] or bx_[1] > r[3]) for r in sh.tocc): return False   # 不压任何文字(尺寸数字、标题)
+            return not any(not (t[0] + w_ / 2 + 0.6 < a or t[0] - w_ / 2 - 0.6 > c_ or t[1] + 2.1 < b_ or t[1] - 2.1 > d) for a, b_, c_, d in small)
         cands = [e + dp * 2.2 + sgn * tr * (0.5 + 2.2 * k) for k in range(6)] + [b + dp * (-2.5 - 2.2 * k) + sgn * tr * 1.5 for k in range(4)] + [e + dp * (4.5 + 2.2 * k) for k in range(4)]
+        cands += [e + dp * (2.2 + 2.2 * k) + sgn * tr * (0.5 + 2.2 * j) for k in range(1, 6) for j in range(-3, 6)]
+        cands += [b + np.array([math.cos(math.radians(a)), math.sin(math.radians(a))]) * rr for rr in (5, 7, 9, 12, 15) for a in range(0, 360, 30)]
         t = next((q for q in cands if free(q)), cands[0])
-        sh.text(letter, t[0], t[1], h=3, occ=True)
+        sh.text(letter, t[0], t[1], h=3, occ=True); sh.__dict__.setdefault('mocc', []).append((t[0] - w_ / 2 - 0.5, t[1] - 2, t[0] + w_ / 2 + 0.5, t[1] + 2))
     return True
 
 

@@ -151,4 +151,10 @@ Source: the factory's engineers checked every BOM item of the 6 generated produc
 - No "see original drawing", "to be confirmed" or customer view names on production drawings.
 - Crowded parts move to A2/A1 (at most one scale step larger than A3); weldment drawings aim at ~1:10 on A2/A1 like the
   customer's sheets; weld symbols on the main views only with short leaders (the rest are in the section nodes).
+- Engineer answers (12-08 afternoon):
+  - Unmarked fillet welds: **leg length z = 1.2 × thinnest plate** (symbol z, not a = 0.7t).
+  - Plates spliced because of length always get a **K-groove** (double bevel 45°): land 1 mm for t ≤ 5, 2–3 mm for t > 5.
+  - Cooler NDE end plate 5 is mounted **inclined**: top 20 mm further out than the bottom (original sheet 1, F-17 "20");
+    the gap between plates 4 and 5 is smaller at the bottom. With it the 560 strip 18 fits up to strip 17.
+  - 5 mm higher holes in the middle support plate: confirmed as design.
 

@@ -116,4 +116,13 @@ details enlarged where they are crowded. Engineers judge the drawings against th
 - ✅ Bevelled flat bars: leader "坡口 K45°" at each bevelled end + local enlarged view I (2:1) with angle, land, depth.
 - ✅ Small end angles (< 10°) on tubes/bars are labelled with a leader, not an angular dimension.
 - ⏳ Main view of the weldment as a full section like the customer's A-A (today: three views + automatic section A-A).
+- ✅ Unmarked fillet welds: z = 1.2 × thinnest plate (engineer); weld symbols and section nodes use z.
+- ✅ Splice butt welds of plates > 2 m: K-groove symbol, land 1 (t ≤ 5) / 2–3 (t > 5), process 135 welded through from both sides.
+- ✅ Leaders (engineer 12-08): no leader may cross text, a balloon or another leader, and no text may sit on a leader or on
+  the drawing. Every placed text/symbol box goes into `Sheet.tocc`, every leader segment into `Sheet.lsegs`;
+  `Sheet.lead_ok(pts, box)` rejects a candidate that crosses either, and the label box must be in free space (`occ`).
+  Leaders may be polylines (slanted leg + horizontal shoulder lengthened to reach a blank area). Leaders are on layer
+  `LEAD` (0.18, blue in the PDF) so they stand apart from dimensions and outlines.
+- ✅ View titles and overall dimensions of weldment views are reserved first and drawn last, moved off section-cut
+  marks (title shifted, dimension value moved along its line or one row out).
 

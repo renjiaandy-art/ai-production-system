@@ -51,6 +51,28 @@ def runs(vals, tol=0.2):
     return (vals[0], p, len(vals)) if p > 0.5 and all(abs(x - p) < tol for x in d) else None
 
 # ======================= 图纸 =======================
+def _seg_box(a, b, r, pad=0.3):
+    """线段 a-b 是否穿过矩形 r=(x0,y0,x1,y1)(外扩 pad)：Liang-Barsky"""
+    x0, y0, x1, y1 = r[0] - pad, r[1] - pad, r[2] + pad, r[3] + pad
+    dx, dy = b[0] - a[0], b[1] - a[1]; t0, t1 = 0.0, 1.0
+    for p, q in ((-dx, a[0] - x0), (dx, x1 - a[0]), (-dy, a[1] - y0), (dy, y1 - a[1])):
+        if abs(p) < 1e-12:
+            if q < 0: return False
+        else:
+            t = q / p
+            if p < 0: t0 = max(t0, t)
+            else: t1 = min(t1, t)
+            if t0 > t1: return False
+    return True
+
+def _seg_seg(a, b, c, d):
+    """两线段是否相交(端点挨着不算)"""
+    if min(math.dist(a, c), math.dist(a, d), math.dist(b, c), math.dist(b, d)) < 0.4: return False
+    def cr(o, p, q): return (p[0] - o[0]) * (q[1] - o[1]) - (p[1] - o[1]) * (q[0] - o[0])
+    d1, d2, d3, d4 = cr(c, d, a), cr(c, d, b), cr(a, b, c), cr(a, b, d)
+    return (d1 > 0) != (d2 > 0) and (d3 > 0) != (d4 > 0)
+
+
 class Occ:
     """已占用区域(图纸 mm 矩形)，引出标注找空位用"""
     def __init__(self): self.r = []
@@ -72,8 +94,9 @@ class Sheet:
         # 图层颜色按 GB/T 14665：粗实线 白(7)，细实线 绿(3)，虚线 黄(2)，点画线 红(1)，双点画线 粉红(6)
         for n, lw, col, lt in (('OUT', thick, 7, 'CONTINUOUS'), ('THIN', thin, 3, 'CONTINUOUS'), ('CENTER', thin, 1, 'GB_CENTER'), ('HIDDEN', thin, 2, 'GB_HIDDEN'),
                                ('DIM', thin, 3, 'CONTINUOUS'), ('FRAME', thick, 7, 'CONTINUOUS'), ('TEXT', thin, 3, 'CONTINUOUS'), ('BEND', thin, 6, 'GB_PHANTOM'),
-                               ('WELD', thick, 7, 'CONTINUOUS')):
+                               ('WELD', thick, 7, 'CONTINUOUS'), ('LEAD', 18, 5, 'CONTINUOUS')):     # 引线：比尺寸线还细，蓝色(工程师 12-08)
             d.layers.add(n, lineweight=lw, color=col, linetype=lt)
+        self.tocc = []; self.lsegs = []                                # 已放的文字/符号框、已画的引线段(引线不压字、字不压引线)
         d.header['$LTSCALE'] = 1.0; d.header['$CELTSCALE'] = 1.0; d.header['$LWDISPLAY'] = 1
         ds = d.dimstyles.new('SX')
         for k, v in dict(dimtxsty='CN', dimtxt=TH, dimasz=2.2, dimexe=1.5, dimexo=1.0, dimscale=1, dimgap=0.7, dimdec=2, dimadec=0, dimzin=8, dimazin=2,
@@ -83,16 +106,28 @@ class Sheet:
         t = self.m.add_text(s, height=h, rotation=rot, dxfattribs={'style': 'CN', 'layer': layer}); t.set_placement((x, y), align=TextEntityAlignment[align])
         if occ:
             w = tw(s, h); ax = {'LEFT': 0, 'CENTER': 0.5, 'RIGHT': 1}[align.split('_')[1]]; ay = {'BOTTOM': 0, 'MIDDLE': 0.5, 'TOP': 1}[align.split('_')[0]]
-            if rot % 180 == 0: self.occ.add(x - ax * w, y - ay * h, x + (1 - ax) * w, y + (1 - ay) * h)
-            else: self.occ.add(x - (1 - ay) * h, y - ax * w, x + ay * h, y + (1 - ax) * w)
+            bx = (x - ax * w, y - ay * h, x + (1 - ax) * w, y + (1 - ay) * h) if rot % 180 == 0 else (x - (1 - ay) * h, y - ax * w, x + ay * h, y + (1 - ax) * w)
+            self.occ.add(*bx); self.tocc.append(bx)
         return t
     def line(self, a, b, layer='OUT'): return self.m.add_line(a, b, dxfattribs={'layer': layer})
     def pl(self, pts, closed=False, layer='OUT', **kw): return self.m.add_lwpolyline(pts, close=closed, dxfattribs=dict(layer=layer, **kw))
     def circle(self, c, r, layer='OUT'): return self.m.add_circle(c, r, dxfattribs={'layer': layer})
-    def arrow(self, tip, frm, size=2.2):
+    def arrow(self, tip, frm, size=2.2, layer='DIM'):
         dx, dy = tip[0] - frm[0], tip[1] - frm[1]; L = math.hypot(dx, dy) or 1; ux, uy = dx / L, dy / L
         b = (tip[0] - ux * size, tip[1] - uy * size); n = (-uy * size * 0.18, ux * size * 0.18)
-        self.m.add_solid([tip, (b[0] + n[0], b[1] + n[1]), (b[0] - n[0], b[1] - n[1])], dxfattribs={'layer': 'DIM'})
+        self.m.add_solid([tip, (b[0] + n[0], b[1] + n[1]), (b[0] - n[0], b[1] - n[1])], dxfattribs={'layer': layer})
+    def lead_ok(self, pts, box=None):
+        """引线折线 pts 不穿过任何已放的文字/符号/件号，不和已有引线交叉；文字框 box 不压图形、不压引线"""
+        if box is not None:
+            if self.occ.hit(*box, pad=0.5): return False
+            if any(_seg_box(p, q, box, 0.4) for p, q in self.lsegs): return False
+        for a, b in zip(pts, pts[1:]):
+            if any(_seg_box(a, b, r, 0.4) for r in self.tocc): return False
+            if any(_seg_seg(a, b, c, d) for c, d in self.lsegs): return False
+        return True
+    def lead_commit(self, pts, box=None):
+        self.lsegs += list(zip(pts, pts[1:]))
+        if box is not None: self.tocc.append(box); self.occ.add(*box)
     def dim(self, p1, p2, base, angle=0, text='', loc=None):
         kw = dict(base=base, p1=p1, p2=p2, angle=angle, dimstyle='SX', dxfattribs={'layer': 'DIM'}, text=text)
         if loc: kw['location'] = loc
@@ -101,35 +136,42 @@ class Sheet:
         try: self.m.add_angular_dim_3p(base=base, center=center, p1=p1, p2=p2, dimstyle='SX', text=text, dxfattribs={'layer': 'DIM'}).render()
         except Exception: pass
     def leader(self, at, s, pref=None, arrow=True, h=TH, dot=False):
-        """引出标注：在 at 附近找空位放文字(不压别的字/尺寸)，折线引出"""
+        """引出标注(工程师 12-08)：折线引出，文字放空白处；引线不压字、字不压引线和图形"""
         w = tw(s, h) + 1.5
-        cands = []
-        for r in (9, 13, 18, 24, 31, 40, 52):
-            for a in (pref or []) + [45, 135, -45, -135, 0, 180, 90, -90, 20, 160, -20, -160]:
-                cands.append((r, a))
-        for r, a in cands:
-            ex = at[0] + r * math.cos(math.radians(a)); ey = at[1] + r * math.sin(math.radians(a))
-            d = 1 if math.cos(math.radians(a)) >= -0.01 else -1
-            x0, x1 = (ex, ex + d * w)
-            if not (27 < min(x0, x1) and max(x0, x1) < self.PW - 7 and 8 < ey < self.PH - 8) or self.occ.hit(min(x0, x1), ey - 0.5, max(x0, x1), ey + h + 0.8): continue
-            if self.TB[0] - 1 < max(x0, x1) and min(x0, x1) < self.TB[2] and ey < self.TB[3] + 1: continue
-            self.line(at, (ex, ey), 'DIM'); self.line((ex, ey), (ex + d * w, ey), 'DIM')
-            if dot: self.m.add_circle(at, 0.5, dxfattribs={'layer': 'DIM'})
-            elif arrow: self.arrow(at, (ex, ey))
-            self.text(s, ex + d * w / 2, ey + 0.6, h=h, align='BOTTOM_CENTER', layer='DIM')
-            self.occ.add(min(x0, x1), ey - 0.3, max(x0, x1), ey + h + 0.8)
-            return (ex, ey)
+        for r in (9, 13, 18, 24, 31, 40, 52, 66, 82):
+            for a in (pref or []) + [45, 135, -45, -135, 0, 180, 90, -90, 20, 160, -20, -160, 65, 115, -65, -115]:
+                ex = at[0] + r * math.cos(math.radians(a)); ey = at[1] + r * math.sin(math.radians(a))
+                d = 1 if math.cos(math.radians(a)) >= -0.01 else -1
+                for ext in (0, 10, 22, 36):
+                    xs, xe = ex + d * ext, ex + d * (ext + w)
+                    x0, x1 = min(xs, xe, ex), max(xs, xe, ex)
+                    if not (27 < x0 and x1 < self.PW - 7 and 8 < ey < self.PH - 8): continue
+                    if self.TB[0] - 1 < x1 and x0 < self.TB[2] and ey < self.TB[3] + 1: continue
+                    box = (min(xs, xe), ey - 0.3, max(xs, xe), ey + h + 0.8)
+                    pts = [at, (ex, ey), (xe, ey)]
+                    if not self.lead_ok(pts[:2], box) or not self.lead_ok([(ex, ey), (xs, ey)]): continue
+                    self.line(at, (ex, ey), 'LEAD'); self.line((ex, ey), (xe, ey), 'LEAD')
+                    if dot: self.m.add_circle(at, 0.5, dxfattribs={'layer': 'LEAD'})
+                    elif arrow: self.arrow(at, (ex, ey), layer='LEAD')
+                    self.text(s, (xs + xe) / 2, ey + 0.6, h=h, align='BOTTOM_CENTER', layer='DIM', occ=False)
+                    self.lead_commit(pts, box); return (ex, ey)
         self.text(s, at[0] + 3, at[1] + 3, h=h, align='BOTTOM_LEFT', layer='DIM'); return None
     def balloon(self, at, n, pref=(45,)):
-        """件号：引线 + 圆圈数字(装配图/零件图左上)"""
+        """件号：引线 + 圆圈数字；引线可折，不压字、不和别的引线交叉(工程师 12-08)"""
         r = 4.0
-        for R in (14, 20, 27, 35, 45):
-            for a in list(pref) + [45, 135, -45, -135, 90, -90, 0, 180]:
-                cx = at[0] + R * math.cos(math.radians(a)); cy = at[1] + R * math.sin(math.radians(a))
-                if 30 < cx < self.PW - 10 and 12 < cy < self.PH - 10 and not self.occ.hit(cx - r, cy - r, cx + r, cy + r) and not (cx + r > self.TB[0] and cy - r < self.TB[3]):
-                    k = r / math.hypot(cx - at[0], cy - at[1])
-                    self.line(at, (cx - (cx - at[0]) * k, cy - (cy - at[1]) * k), 'DIM'); self.m.add_circle(at, 0.6, dxfattribs={'layer': 'DIM'})
-                    self.circle((cx, cy), r, 'DIM'); self.text(str(n), cx, cy, h=3.5); self.occ.add(cx - r, cy - r, cx + r, cy + r); return (cx, cy)
+        for R in (14, 20, 27, 35, 45, 58, 72):
+            for a in list(pref) + [45, 135, -45, -135, 90, -90, 0, 180, 25, 155, -25, -155]:
+                ex = at[0] + R * math.cos(math.radians(a)); ey = at[1] + R * math.sin(math.radians(a)); d = 1 if math.cos(math.radians(a)) >= 0 else -1
+                for ext in (0, 9, 18):                                  # ext>0：折一下再水平拉到圆圈
+                    cx, cy = (ex + d * (ext + r), ey) if ext else (ex, ey)
+                    if not (30 < cx < self.PW - 10 and 12 < cy < self.PH - 10) or (cx + r > self.TB[0] and cy - r < self.TB[3]): continue
+                    box = (cx - r, cy - r, cx + r, cy + r)
+                    if ext: pts = [at, (ex, ey), (cx - d * r, cy)]
+                    else: k = r / max(math.hypot(cx - at[0], cy - at[1]), 1e-6); pts = [at, (cx - (cx - at[0]) * k, cy - (cy - at[1]) * k)]
+                    if not self.lead_ok(pts, box): continue
+                    for p, q in zip(pts, pts[1:]): self.line(p, q, 'LEAD')
+                    self.m.add_circle(at, 0.6, dxfattribs={'layer': 'LEAD'})
+                    self.circle((cx, cy), r, 'DIM'); self.text(str(n), cx, cy, h=3.5, occ=False); self.lead_commit(pts, box); return (cx, cy)
         return None
     def wave(self, x, y0, y1, amp=1.2):
         """断裂线(波浪线)"""
@@ -190,7 +232,9 @@ class Sheet:
         from ezdxf.addons.drawing.matplotlib import MatplotlibBackend
         from ezdxf.addons.drawing.config import Configuration, BackgroundPolicy, ColorPolicy, LineweightPolicy
         fig = plt.figure(figsize=(self.PW / 25.4, self.PH / 25.4)); ax = fig.add_axes([0, 0, 1, 1]); ax.set_axis_off()
-        cfg = Configuration(background_policy=BackgroundPolicy.WHITE, color_policy=ColorPolicy.BLACK, lineweight_policy=LineweightPolicy.ABSOLUTE, lineweight_scaling=1.0)
+        for ly in self.doc.layers:                                     # PDF：引线蓝色区分，其余黑色(DXF 里仍是国标颜色)
+            ly.color = 5 if ly.dxf.name == 'LEAD' else 7
+        cfg = Configuration(background_policy=BackgroundPolicy.WHITE, color_policy=ColorPolicy.COLOR, lineweight_policy=LineweightPolicy.ABSOLUTE, lineweight_scaling=1.0)
         Frontend(RenderContext(self.doc), MatplotlibBackend(ax), config=cfg).draw_layout(self.m, finalize=False)
         ax.set_xlim(0, self.PW); ax.set_ylim(0, self.PH); ax.set_aspect('equal')
         fig.savefig(base + '.pdf'); plt.close(fig)
@@ -277,6 +321,7 @@ class DimSet:
                 p1 = V.M(it['a'], ya); p2 = V.M(it['b'], yb); by = V.M(0, 0)[1] - off if s == 'b' else V.M(0, H)[1] + off
                 loc = (V.ox + it['tc'], by + 0.7 + TH / 2) if it['loc'] else None
                 sh.dim(p1, p2, (p1[0], by), 0, it['text'], loc)
+                tcx = loc[0] if loc else (p1[0] + p2[0]) / 2; sh.tocc.append((tcx - tw(it['text']) / 2, by + 0.3, tcx + tw(it['text']) / 2, by + 0.7 + TH + 0.3))
                 xs_ = [p1[0], p2[0]] + ([loc[0] - tw(it['text']) / 2, loc[0] + tw(it['text']) / 2] if loc else [])
                 sh.occ.add(min(xs_), by - 0.5, max(xs_), by + TH + 1.2)
             else:
@@ -284,6 +329,7 @@ class DimSet:
                 p1 = V.M(xa, it['a']); p2 = V.M(xb, it['b']); bx = V.M(0, 0)[0] - off if s == 'l' else V.M(W, 0)[0] + off
                 loc = (bx - 0.7 - TH / 2, V.oy + it['tc']) if it['loc'] else None
                 sh.dim(p1, p2, (bx, p1[1]), 90, it['text'], loc)
+                tcy = loc[1] if loc else (p1[1] + p2[1]) / 2; sh.tocc.append((bx - 0.7 - TH - 0.3, tcy - tw(it['text']) / 2, bx - 0.3, tcy + tw(it['text']) / 2))
                 ys_ = [p1[1], p2[1]] + ([loc[1] - tw(it['text']) / 2, loc[1] + tw(it['text']) / 2] if loc else [])
                 sh.occ.add(bx - TH - 1.2, min(ys_), bx + 0.5, max(ys_))
 
@@ -708,7 +754,7 @@ def plate_drawing(dxf_in, out_base, info):
         if at:
             for m in mids[1:]:
                 q = M(*m)
-                if math.dist(q, at) < 90: sh.line(q, at, 'DIM'); sh.arrow(q, at)
+                if math.dist(q, at) < 90 and sh.lead_ok([q, at]): sh.line(q, at, 'LEAD'); sh.arrow(q, at, layer='LEAD'); sh.lead_commit([q, at])
     seen = set()
     for a, b in slopes:
         c, o = (a, b) if a[1] >= b[1] else (b, a); L = math.dist(a, b)
@@ -982,7 +1028,7 @@ def profile_drawing(out_base, info):
     notes = list(STD['tech_profile']) + (info.get('notes_extra') or [])
     if info.get('ushape'): notes.append('圆钢下料长 %s(展开长)，冷弯成 U 形，内弯半径 R%s；两腿平行、等长' % (fmt(L), fmt(info['ushape'][2])))
     if any(ends): notes[1:2] = ['端头按图示角度斜切，去毛刺']
-    if bevel: notes.append('两端开 K 形坡口(两面各 45°)，中间留钝边 2~3mm；下料长度加 %s(焊接收缩)，焊后总长 %s' % (fmt(STD['bevel_shrink']), fmt(L)))
+    if bevel: notes.append('两端开 K 形坡口(两面各 45°)，中间留钝边 %smm；' % ('1' if info.get('h', 9) <= 5 else '2~3') + '下料长度加 %s(焊接收缩)，焊后总长 %s' % (fmt(STD['bevel_shrink']), fmt(L)))
     try: fill_iso(sh, profile_mesh(info), notes_h(notes), forward=(-1.0, 1.2, -0.9))
     except Exception as e: print('轴测图失败', repr(e)[:120])
     sh.frame(dict(info, S=S, notes=notes)); sh.save(out_base)
@@ -1015,7 +1061,7 @@ def split_overview(dxf_in, out_base, info, kind, cuts, piece_names):
         circ = [(y, W - x, r) for x, y, r in circ]; bends = [('h' if k == 'v' else 'v', W - p if k == 'v' else p) for k, p in bends]
         kind, cs = ('h', [W - c for c in cs]) if kind == 'v' else ('v', cs); W, H = H, W
     t = info.get('t') or 0; notes = ['本图为拆分总图：只表示拆块位置、每块大小和总尺寸；外形、孔位、折弯尺寸见各块零件图(%s)' % '、'.join(piece_names),
-                                     '拼缝 %d 处：%s，135(MAG) 焊透，背面清根封底，焊后磨平；拼焊后整体复核总尺寸和对角线' % (len(cs), 'V 形坡口 60°、钝边 1、间隙 1~2' if t >= 4 else 'I 形对接、间隙 1~1.5'),
+                                     '拼缝 %d 处：%s，135(MAG) 两面焊透，焊后磨平；拼焊后整体复核总尺寸和对角线' % (len(cs), 'K 形坡口(两面各 45°)、钝边 %s' % ('1' if t <= 5 else '2~3')),
                                      '各块先下料、折弯(见各块零件图)，再按成品侧视图组对拼焊；成品尺寸以成品侧视图为准(外形尺寸，K=%s 推算)' % K_FACTOR] + (['本图长边水平摆放'] if rot else [])
     degs = (info.get('fold') or {}).get('deg')
     side_ok = bool(degs and len(degs) == len(F['bends']) and bends and all(b[0] == kind for b in bends))
@@ -1064,18 +1110,19 @@ def split_overview(dxf_in, out_base, info, kind, cuts, piece_names):
     return S
 
 def butt_sym(sh, at, t, n=1, proc='135'):
-    """ISO 2553 对接焊缝：t≤3 I 形(‖)，t≥4 V 形(60°)；尾部写焊接方法"""
+    """ISO 2553 对接焊缝：拼接板一律 K 形坡口(工程师 12-08：t≤5 钝边 1，t>5 钝边 2~3)；尾部写焊接方法"""
     Lr = 22; tail = proc + ('  %d处' % n if n > 1 else '')
-    for R_ in (12, 17, 23, 30, 38, 47):
-        for ang in (60, 120, -60, -120, 35, 145, -35, -145):
+    for R_ in (12, 17, 23, 30, 38, 47, 58, 70):
+        for ang in (60, 120, -60, -120, 35, 145, -35, -145, 80, 100, -80, -100):
             ex = at[0] + R_ * math.cos(math.radians(ang)); ey = at[1] + R_ * math.sin(math.radians(ang)); d = 1 if math.cos(math.radians(ang)) > 0 else -1
             Lt = tw(tail, 2.5) + 3; x0, x1 = sorted((ex, ex + d * (Lr + Lt)))
-            if sh.occ.hit(x0, ey - 4.5, x1, ey + 5) or not (28 < x0 and x1 < sh.PW - 8 and 10 < ey < sh.PH - 11) or (x1 > sh.TB[0] and ey < sh.TB[3] + 5): continue
-            sh.line(at, (ex, ey), 'DIM'); sh.arrow(at, (ex, ey)); sh.line((ex, ey), (ex + d * Lr, ey), 'DIM')
+            if not (28 < x0 and x1 < sh.PW - 8 and 10 < ey < sh.PH - 11) or (x1 > sh.TB[0] and ey < sh.TB[3] + 5): continue
+            if not sh.lead_ok([at, (ex, ey)], (x0, ey - 4.5, x1, ey + 5)): continue
+            sh.line(at, (ex, ey), 'LEAD'); sh.arrow(at, (ex, ey), layer='LEAD'); sh.line((ex, ey), (ex + d * Lr, ey), 'DIM')
+            sh.lead_commit([at, (ex, ey), (ex + d * Lr, ey)], (x0 - 1, ey - 4.5, x1 + 1, ey + 4.5))
             for k in range(4): xa = ex + d * (2 + k * 5); sh.line((xa, ey - 1.6), (xa + d * 2.8, ey - 1.6), 'DIM')
             cx = ex + d * Lr * 0.5
-            if t >= 4: sh.line((cx, ey), (cx - 1.8, ey + 3.1), 'DIM'); sh.line((cx, ey), (cx + 1.8, ey + 3.1), 'DIM')
-            else: sh.line((cx - 0.8, ey), (cx - 0.8, ey + 3), 'DIM'); sh.line((cx + 0.8, ey), (cx + 0.8, ey + 3), 'DIM')
+            sh.line((cx, ey - 3.1), (cx, ey + 3.1), 'DIM'); sh.line((cx, ey), (cx + 1.8, ey + 3.1), 'DIM'); sh.line((cx, ey), (cx + 1.8, ey - 3.1), 'DIM')   # K 形(双面单边 V)坡口(工程师 12-08)
             xe = ex + d * Lr; sh.line((xe, ey), (xe + d * 2, ey + 1.6), 'DIM'); sh.line((xe, ey), (xe + d * 2, ey - 1.6), 'DIM')
             sh.text(tail, xe + d * 2.6, ey, h=2.5, align='MIDDLE_LEFT' if d > 0 else 'MIDDLE_RIGHT', layer='DIM', occ=False)
             sh.occ.add(x0 - 1, ey - 4.5, x1 + 1, ey + 4.5); return True
@@ -1084,20 +1131,20 @@ def butt_sym(sh, at, t, n=1, proc='135'):
 def kdet(sh, hv, at, mark=None, n=2):
     """K 形坡口局部放大图 I(工程师 12-08：坡口位置直接标注，侧面画出坡口形状)：
     mark=(俯视图上坡口端的中心, 圈半径) → 在视图上画细实线圆 + 引出 "I"，旁边出放大图"""
-    S = next((s_ for s_ in SCALES if hv / s_ <= 34), 1); x0, y0 = at; rf = 2.5; c = (hv - rf) / 2; Lx = hv * 1.6
+    S = next((s_ for s_ in SCALES if hv / s_ <= 34), 1); x0, y0 = at; land = '1' if hv <= 5 else '2~3'; rf = 1.0 if hv <= 5 else 2.5; c = (hv - rf) / 2; Lx = hv * 1.6
     P = lambda x, y: (x0 + x / S, y0 + y / S)
     sh.pl([P(Lx, 0), P(c, 0), P(0, c), P(0, c + rf), P(c, hv), P(Lx, hv)], layer='OUT')
     sh.wave(P(Lx, 0)[0], P(0, 0)[1] - 1.5, P(0, hv)[1] + 1.5)
     sh.line(P(-hv * 0.25, hv / 2), P(Lx + hv * 0.1, hv / 2), 'CENTER')                 # 对称中心线
     # 尺寸：钝边、坡口深、厚度、角度
     xl = P(0, 0)[0] - 7
-    sh.dim(P(0, c), P(0, c + rf), (xl, P(0, c)[1]), 90, '2~3', (xl - 0.7 - TH / 2, P(0, c + rf)[1] + 2 + tw('2~3') / 2))
+    sh.dim(P(0, c), P(0, c + rf), (xl, P(0, c)[1]), 90, land, (xl - 0.7 - TH / 2, P(0, c + rf)[1] + 2 + tw(land) / 2))
     sh.dim(P(0, 0), P(c, 0), (P(0, 0)[0], P(0, 0)[1] - 6), 0, fmt(c))
     sh.dim(P(Lx, 0), P(Lx, hv), (P(Lx, 0)[0] + 6, P(0, 0)[1]), 90, fmt(hv))
     sh.adim(P(0, c), P(c, 0), P(0, -c * 0.2), P(c * 0.55, -c * 0.05), '45°')
     sh.adim(P(0, c + rf), P(c, hv), P(0, hv + c * 0.2), P(c * 0.55, hv + c * 0.05), '45°')
     sh.text('I  ' + sc_txt(S), x0 + Lx / S / 2, P(0, hv)[1] + 7, 3.5)
-    sh.text('K 形坡口：两面各 45°，钝边 2~3，%s 端' % ('两' if n == 2 else '一'), x0 + Lx / S / 2, P(0, 0)[1] - 13, 2.5)
+    sh.text('K 形坡口：两面各 45°，钝边 %s，%s 端' % (land, '两' if n == 2 else '一'), x0 + Lx / S / 2, P(0, 0)[1] - 13, 2.5)
     sh.occ.add(xl - 8, P(0, 0)[1] - 16, P(Lx, 0)[0] + 10, P(0, hv)[1] + 10)
     if mark:
         (cx, cy), r = mark

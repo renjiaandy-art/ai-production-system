@@ -83,6 +83,8 @@ Our layers: `OUT` thick continuous; `THIN`, `DIM`, `TEXT` thin continuous; `CENT
 - Sheet sizes A0 1189×841, A1 841×594, A2 594×420, A3 420×297. Choose the sheet so the views are readable; the
   customer's weldment drawings are A1/A0 at about 1:5–1:10.
 - Preferred scales: 1:1, 1:2, 1:5, 1:10 (×10ⁿ); allowed 1:1.5, 1:2.5, 1:3, 1:4, 1:6; enlargements 2:1, 4:1, 5:1.
+- Leaders (引出线, GB/T 4457.2 / GB/T 4458.2): thin continuous, must not cross each other or any text, may be bent once;
+  item-number leaders end in a dot on the part, others in an arrow on an edge.
 - Lettering heights 1.8, 2.5, 3.5, 5, 7, 10 mm; Chinese characters in long imitation Song (长仿宋), height ≥ 3.5 mm
   for titles; dimension values 2.5–3.5 mm.
 

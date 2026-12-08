@@ -120,13 +120,15 @@ def weld_sym(sh, at, lab, side=1, allround=False, rect=None):
         for ang in (50, 130, -50, -130, 70, 110, -70, -110):
             ex = at[0] + R * math.cos(math.radians(ang)); ey = at[1] + R * math.sin(math.radians(ang)); d = 1 if math.cos(math.radians(ang)) > 0 else -1
             Lr = 20; x0, x1 = sorted((ex, ex + d * Lr))
-            if sh.occ.hit(x0, ey - 4.5, x1, ey + 5) or not (28 < x0 and x1 < sh.PW - 8 and 10 < ey < sh.PH - 11) or (x1 > TB[0] and ey < TB[3] + 5): continue
-            sh.line(at, (ex, ey), 'DIM'); sh.arrow(at, (ex, ey)); sh.line((ex, ey), (ex + d * Lr, ey), 'DIM')
+            if not (28 < x0 and x1 < sh.PW - 8 and 10 < ey < sh.PH - 11) or (x1 > TB[0] and ey < TB[3] + 5): continue
+            if not sh.lead_ok([at, (ex, ey)], (x0, ey - 4.5, x1, ey + 5)): continue
+            sh.line(at, (ex, ey), 'LEAD'); sh.arrow(at, (ex, ey), layer='LEAD'); sh.line((ex, ey), (ex + d * Lr, ey), 'DIM')
+            sh.lead_commit([at, (ex, ey), (ex + d * Lr, ey)], (x0 - 1, ey - 3, x1 + 1, ey + 4.5))
             for k in range(4): xa = ex + d * (2 + k * 4.5); sh.line((xa, ey - 1.6), (xa + d * 2.6, ey - 1.6), 'DIM')       # 识别线(虚线)
             cx = ex + d * Lr * 0.55; sh.pl([(cx - 1.6, ey), (cx - 1.6, ey + 3.2), (cx + 1.6, ey)], True, 'DIM')                # 角焊缝三角(箭头侧)
             sh.text(lab, cx - 2.5, ey + 0.4, h=2.5, align='BOTTOM_RIGHT', layer='DIM', occ=False)
             if allround: sh.circle((ex, ey), 1.4, 'DIM')
-            sh.occ.add(x0 - 1, ey - 3, x1 + 1, ey + 4.5); return True
+            return True
     if rect:
         p = slot(sh, rect, at, 22, 8)
         if p:
@@ -278,12 +280,12 @@ def draw_asm(code, R, book, nd, parts, prod, PROC):
     nlist = len([k for k in kids.values() if k.get('c') != 'skip'])
     RH = 5.5; list_h = RH * (nlist + 1) + 2
     notes = ['焊接件未注尺寸公差按 ISO 13920-B，未注形位公差按 ISO 13920-F（客户图纸要求）',
-             '未注焊缝为连续角焊缝，焊脚 a=0.7×较薄件厚度；焊缝不得有裂纹、气孔、咬边、未焊透',
+             '未注焊缝为连续角焊缝，焊脚高度 z = 1.2×较薄件厚度；焊缝不得有裂纹、气孔、咬边、未焊透',
              '组对后先点焊定位，复核总体尺寸和对角线(差 ≤3)后再满焊；焊后清渣、去飞溅、矫正变形']
     if PROC.get('late_weld') and nd.get('k') == 'assembly' and nd.get('rw'): notes.append('焊接顺序：' + nd['rw'].split('焊接顺序：')[-1][:120])
     notes += PROC.get('asm_notes') or []
     if any('管板' in (k.get('n') or '') for k in kids.values()): notes.append('两端管板对应管孔同轴，孔位置度 Ø0.6；穿管前用芯棒检查，冷却管胀管连接不焊')
-    notes += ['焊缝符号按 ISO 2553：实线侧三角 = 箭头侧角焊缝，上下都有三角 = 双面角焊缝，a 为焊缝计算厚度，尾部 n处 = 相同焊缝的数量',
+    notes += ['焊缝符号按 ISO 2553：实线侧三角 = 箭头侧角焊缝，上下都有三角 = 双面角焊缝，z 为焊脚高度，尾部 n处 = 相同焊缝的数量',
               '内部焊缝 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx']
     nh = PD.notes_h(notes); notes.pop()
     # 区域：左侧大区放视图，右侧标题栏上方放明细表
@@ -312,7 +314,7 @@ def draw_asm(code, R, book, nd, parts, prod, PROC):
     sh.occ.add(25, 5, TB[0], 10 + nh)
     org = {k: (r[0], r[1]) for k, r in rects.items()}
     names = {'front': '主视图', 'top': '俯视图', 'left': '左视图'}
-    projs = {}
+    projs = {}; late_titles = []; late_dims = []
     # 工程师 12-08：箱体类焊接件主视图按原图画成 A-A 全剖视(沿长度方向从中间剖开，看得见内部孔板/条板)
     import weld_detail as WD
     ctr3 = (lo + hi) / 2; Uf, Vf, Df = [np.asarray(x, float) for x in VIEWS['front']]
@@ -345,7 +347,9 @@ def draw_asm(code, R, book, nd, parts, prod, PROC):
             for a, b in sg:
                 sh.line((ox + a[0] * pix / S, oy + a[1] * pix / S), (ox + b[0] * pix / S, oy + b[1] * pix / S))
         sh.occ.add(ox, oy, ox + P['w'] / S, oy + P['h'] / S)
-        sh.text('%s  %s' % (names[v], PD.sc_txt(S)), ox + P['w'] / S / 2, oy + P['h'] / S + (15 if v == 'front' else 5), h=3.5)
+        late_titles.append(('%s  %s' % (names[v], PD.sc_txt(S)), ox + P['w'] / S / 2, oy + P['h'] / S + (15 if v == 'front' else 5)))   # 最后再画，躲开剖切符号(工程师 12-08：字不压线)
+        tt_ = late_titles[-1]; rb_ = (tt_[1] - PD.tw(tt_[0], 3.5) / 2, tt_[2] - 1.8, tt_[1] + PD.tw(tt_[0], 3.5) / 2, tt_[2] + 1.8)
+        sh.occ.add(*rb_); sh.tocc.append(rb_); late_titles[-1] = tt_ + (rb_,)
     def to_sheet(v, i, j):
         P = projs[v]; ox, oy = org[v]; return (ox + i * P['pix'] / S, oy + j * P['pix'] / S)
     try: center_lines(sh, code, nd, parts, projs, to_sheet, S, Rm_used, lo, hi)
@@ -353,7 +357,10 @@ def draw_asm(code, R, book, nd, parts, prod, PROC):
     # 总体尺寸
     for v, (wv, hv) in [x for x in (('front', (W1, H1)), ('top', (W1, W3)), ('left', (W3, H1))) if x[0] in rects]:
         ox, oy = org[v]; w = projs[v]['w'] / S; h = projs[v]['h'] / S
-        sh.dim((ox, oy), (ox + w, oy), (ox, oy - 9), 0, fmt(round(wv))); sh.dim((ox, oy), (ox, oy + h), (ox - 9, oy), 90, fmt(round(hv)))
+        rw_ = (ox + w / 2 - PD.tw(fmt(round(wv))) / 2, oy - 9 + 0.3, ox + w / 2 + PD.tw(fmt(round(wv))) / 2, oy - 9 + 0.7 + PD.TH + 0.3)
+        rh_ = (ox - 9 - 0.7 - PD.TH - 0.3, oy + h / 2 - PD.tw(fmt(round(hv))) / 2, ox - 9 - 0.3, oy + h / 2 + PD.tw(fmt(round(hv))) / 2)
+        sh.tocc += [rw_, rh_]                                           # 先占住默认位置，件号/字母/引线都避开
+        late_dims.append((ox, oy, w, h, fmt(round(wv)), fmt(round(hv)), rw_, rh_))
         sh.occ.add(ox - 12, oy - 12, ox + w, oy); sh.occ.add(ox - 12, oy, ox, oy + h)
     # 主要零件定位尺寸(主视图上方链式)：大件(管板、端板)的位置
     big = []
@@ -382,7 +389,7 @@ def draw_asm(code, R, book, nd, parts, prod, PROC):
         mu, mv = np.median(ii), np.median(jj); k = np.argmin((ii - mu) ** 2 + (jj - mv) ** 2)
         at = to_sheet(v, ii[k], jj[k]); c = [(at[0] - org[v][0]) - P['w'] / S / 2, (at[1] - org[v][1]) - P['h'] / S / 2]
         ang = math.degrees(math.atan2(c[1], c[0]))
-        if not sh.balloon(at, key.split('.')[-1], pref=(ang, ang + 25, ang - 25)):
+        if not sh.balloon(at, key.split('.')[-1], pref=(ang, ang + 25, ang - 25)) and False:
             p = slot(sh, rects[v], at, 8, 8)
             if p:
                 cx, cy = p[0] + 4, p[1] + 4; k_ = 4 / max(math.hypot(cx - at[0], cy - at[1]), 1e-6)
@@ -392,7 +399,7 @@ def draw_asm(code, R, book, nd, parts, prod, PROC):
     welds = contacts3d(parts, lambda pth: (item(pth) or {}).get('p'), welded)
     nweld = 0; table = []
     for a, b, n, mid, c in sorted(welds, key=lambda w: -w[2]):
-        aval = max(3, min(8, math.floor(0.7 * min(thick(a + '.x') if False else thick(a), thick(b)))))
+        aval = max(3, round(1.2 * min(thick(a), thick(b))))                  # 焊脚高度 z = 1.2×最薄板(工程师 12-08)
         Lw = n * 6.0 / 2                                                 # 粗估焊缝长(体素带宽约 2)
         placed = False
         for v in [x for x in ('front', 'left', 'top') if x in projs]:
@@ -402,7 +409,7 @@ def draw_asm(code, R, book, nd, parts, prod, PROC):
                 ii, jj = int(round(i)), int(round(j))
                 if not (0 <= ii < P['nx'] and 0 <= jj < P['ny']): continue
                 if q @ D_ <= P['Z'][ii, jj] + 3 * P['pix']:
-                    if weld_sym(sh, to_sheet(v, i, j), 'a%d' % aval): placed = True; nweld += 1     # 只用短引线；远处的不硬拉长线(节点图里都有)
+                    if weld_sym(sh, to_sheet(v, i, j), 'z%d' % aval): placed = True; nweld += 1     # 只用短引线；远处的不硬拉长线(节点图里都有)
                     break
             if placed: break
         table.append((a, b, aval, Lw, placed))
@@ -457,6 +464,37 @@ def draw_asm(code, R, book, nd, parts, prod, PROC):
             cand.append((sum(1 for m in marks_at if math.dist(m, q) < 14), v, q))
         for _, v, q in sorted(cand, key=lambda c: c[0]):
             if WD.mark(sh, v, projs[v], to_sheet, d['view'][2], d['ctr'], d['R'], S, d['letter']): marks_at.append(q); break
+    # 视图标题、总尺寸最后画：数字/标题不压剖切符号和引线，压到就往外挪
+    mocc = sh.__dict__.get('mocc', [])
+    def clear(bx, own=None):
+        ov = lambda r: not (bx[2] < r[0] or bx[0] > r[2] or bx[3] < r[1] or bx[1] > r[3])
+        return not any(ov(r) for r in mocc) and not any(PD._seg_box(p, q, bx, 0.2) for p, q in sh.lsegs) and not any(ov(r) for r in sh.tocc if r is not own and r not in mocc)
+    for txt, x, y, own in late_titles:
+        w_ = PD.tw(txt, 3.5)
+        for dy in (0, 4, 8, 12, 16, 20, 24, -4):
+            for dx in (0, -15, 15, -30, 30, -45, 45, -60, 60):
+                bx = (x + dx - w_ / 2, y + dy - 1.8, x + dx + w_ / 2, y + dy + 1.8)
+                if clear(bx, own): break
+            else: continue
+            break
+        if not clear(bx, own): dx = dy = 0
+        sh.text(txt, x + dx, y + dy, h=3.5)
+    for ox, oy, w, h, tw_, th_, rw_, rh_ in late_dims:
+        for off in (9, 14, 19, 24):
+            bx = (ox + w / 2 - PD.tw(tw_) / 2, oy - off + 0.3, ox + w / 2 + PD.tw(tw_) / 2, oy - off + 0.7 + PD.TH + 0.3)
+            if clear(bx, rw_): break
+        else: off = 9
+        loc_ = None
+        if not clear(bx, rw_):                                          # 换层也躲不开(竖着的剖切符号)：数字沿尺寸线挪开
+            for sx in (-12, 12, -24, 24, -36, 36):
+                bx = (ox + w / 2 + sx - PD.tw(tw_) / 2, oy - off + 0.3, ox + w / 2 + sx + PD.tw(tw_) / 2, oy - off + 0.7 + PD.TH + 0.3)
+                if clear(bx, rw_): loc_ = (ox + w / 2 + sx, oy - off + 0.7 + PD.TH / 2); break
+        sh.dim((ox, oy), (ox + w, oy), (ox, oy - off), 0, tw_, loc_)
+        for off2 in (9, 14, 19, 24):
+            bx = (ox - off2 - 0.7 - PD.TH - 0.3, oy + h / 2 - PD.tw(th_) / 2, ox - off2 - 0.3, oy + h / 2 + PD.tw(th_) / 2)
+            if clear(bx, rh_): break
+        else: off2 = 9
+        sh.dim((ox, oy), (ox, oy + h), (ox - off2, oy), 90, th_)
     if dets:
         notes.append('每处焊缝在节点剖视图 %s-%s ~ %s-%s 中用引线标注(剖切位置见视图上的剖切符号，涂黑三角为焊缝截面)；焊接方法 135(MAG)' % (dets[0]['letter'], dets[0]['letter'], dets[-1]['letter'], dets[-1]['letter']))
     nh = PD.notes_h(notes); sheets = [sh]; cur = sh; nh_cur = nh

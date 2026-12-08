@@ -64,7 +64,7 @@ def main(code):
                         rt = [cut0, 'BEVEL', 'WELD', 'GRIND'] + [x for x in rt if x not in ('LASER', 'PUNCH', 'QC', 'BEVEL', 'WELD', 'GRIND')] + ['QC']
                         why.append('超 2m 从下往上 2m 处拆 %d 块：%s→开坡口→拼焊→磨平校平' % (i['split'], '数控转塔冲下料(外形+孔，拼缝在孔区外)' if dense else '激光下料'))
                         ops['PUNCH' if dense else 'LASER'] = ('按拆分生产图逐块用数控转塔冲冲出外形和孔(各块冲完再拼焊)；各块对接边留坡口' if dense else '按拆分生产图逐块激光切割外形和孔；各块对接边留坡口')
-                        ops['BEVEL'] = '各块对接边开 V 形坡口(钝边 1~2)，清除氧化皮'
+                        ops['BEVEL'] = '各块对接边开 K 形坡口(两面各 45°，钝边 t≤5 取 1、t>5 取 2~3)，清除氧化皮'
                         ops['WELD'] = '各块按拼接图对齐(孔区不得错位)，背面加垫板对接焊，单面焊双面成形'
                         ops['GRIND'] = '焊缝磨平(与板面齐平)，整板校平，平面度 ≤2/1000'
                     elif i.get('split'): why.append('超 2m 在折弯线处拆 %d 块，拼缝随机壳焊接' % i['split'])
