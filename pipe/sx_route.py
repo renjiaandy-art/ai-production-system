@@ -28,24 +28,43 @@ def main(code):
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import sxbom
         rl = sxbom.roles_of(R)
         endp = sorted(p_ for p_, r in rl.items() if 'NDE端板' in r)
-        lugs = sorted(p_ for p_, r in rl.items() if r == '吊耳')       # 通用吊耳：DE 顶 + NDE 底部(焊在端板上)
-        late = dict(late, parts=endp + lugs, why=(late.get('why') or '') + ('按功能推：NDE端板 %s + 吊耳 %s' % ('、'.join(endp), '、'.join(lugs))))
+        # 工程师 12-08：件 1.5(NDE端板)及其连接件、1.5 与 1.4(NDE管板)中间的部件先不焊；吊耳 1.9 可以先焊
+        mid = []
+        try:
+            from asm_draw import load
+            parts = load(code); bb = {}
+            for p_ in parts:
+                k_ = '.'.join(p_['path'].split('.')[:2]); lo_, hi_ = p_['V'][:, 0].min(), p_['V'][:, 0].max()
+                bb[k_] = (min(bb.get(k_, (1e9, -1e9))[0], lo_), max(bb.get(k_, (1e9, -1e9))[1], hi_))
+            tsn = [p_ for p_, r in rl.items() if 'NDE管板' in r]
+            if tsn and endp and tsn[0] in bb and endp[0] in bb:
+                xa = bb[tsn[0]][1] - 1                                       # NDE 管板外侧面
+                mid = sorted(k_ for k_, (lo_, hi_) in bb.items() if lo_ >= xa - 2 and k_ not in endp and k_ not in tsn and 'NDE' not in (rl.get(k_) or '') + 'x'
+                             and rl.get(k_) != '吊耳' and k_.count('.') == 1)
+                mid = sorted(set(mid + [k_ for k_, r in rl.items() if 'NDE腔' in (r or '') or 'NDE顶部吊耳' in (r or '')]))
+        except Exception as e: print('后焊件推算失败', repr(e)[:120])
+        late = dict(late, parts=endp + mid, why=(late.get('why') or '') + ('按工程师工序：NDE端板 %s 及其连接件、与 NDE 管板之间的部件 %s 后焊；吊耳先焊' % ('、'.join(endp), '、'.join(mid) or '—')))
     for p in pays:
         for r in p['parts']:
             path = r['part_no'].split('-', 2)[-1]; rt = list(r.get('route') or []); why = []; ops = {}
             if r.get('kind') == 'assembly' and late and '机壳' in (r.get('name') or ''):
-                rt = ['WELD', 'GRIND', 'EXPAND', 'PAINT', 'PREP', 'WELD2', 'GRIND2', 'PAINT2', 'QC']
+                # 工程师 12-08 五套空冷器机壳焊接工序(12 步)：1 部件调平 2 组焊(件1.5及连接件、1.5与1.4中间部件先不焊，1.9可先焊) 3 组焊后调平
+                # 4 打磨 5 打砂、调平、喷底漆 6 穿管、胀管、测气密性 7 打磨补焊件1.5位置的底漆 8 补焊件1.5及其余部件 9 调平补焊部件 10 打磨 11 喷底漆和面漆 12 打密封胶
+                rt = ['WELD', 'GRIND', 'BLAST', 'PAINT', 'EXPAND', 'LEAK', 'PREP', 'WELD2', 'GRIND2', 'PAINT2', 'SEAL', 'QC']
                 lp = '、'.join(late['parts']); alu = [x['part_no'].split('-', 2)[-1] for x in p['parts'] if '铝管' in (x.get('name') or '')]
-                ops = {'WELD': '按焊接图组对、点焊定位，复核总体尺寸和对角线后满焊。件 %s 本工序不焊(会挡住穿管)' % lp,
-                       'GRIND': '清渣、去飞溅，打磨焊缝和锐边',
-                       'EXPAND': '穿冷却铝管%s：两端管板逐根穿入，用胀管器胀管固定，管口平齐、清理' % (' ' + '、'.join(alu) if alu else ''),
-                       'PAINT': '整体除油除锈 → 底漆 → 面漆(颜色、漆膜厚度按技术要求)',
-                       'PREP': '件 %s 与机壳相连的焊边两侧各约 30mm 打磨去漆' % lp,
-                       'WELD2': '补焊件 %s，焊脚按焊接图' % lp,
-                       'GRIND2': '补焊焊缝清渣打磨',
-                       'PAINT2': '补焊处补底漆、面漆'}
-                why.append('焊接顺序：先焊除件 %s 以外的全部 → 打磨 → 穿冷却铝管、胀管固定、清理 → 整体喷漆 → 打磨件 %s 相关边去漆 → 补焊件 %s → 打磨 → 再喷漆（先焊件 %s 会挡住穿管）%s'
-                           % ('、'.join(late['parts']), late['parts'][0], '、'.join(late['parts']), late['parts'][0], ('；' + late['why']) if late.get('why') else ''))
+                ops = {'WELD': '①个别不平整部件先调平；②按焊接图组对、点焊定位，复核总体尺寸和对角线后满焊。件 %s 本工序不焊(吊耳可先焊)；③组焊后整体调平' % lp,
+                       'GRIND': '④清渣、去飞溅，打磨焊缝和锐边',
+                       'BLAST': '⑤打砂、调平',
+                       'PAINT': '⑤喷底漆',
+                       'EXPAND': '⑥穿冷却管%s：两端管板逐根穿入，用胀管器胀管固定，管口平齐、清理' % (' ' + '、'.join(alu) if alu else ''),
+                       'LEAK': '⑥测气密性(管路试压，压降按技术要求)',
+                       'PREP': '⑦件 %s 补焊位置两侧打磨去底漆' % lp,
+                       'WELD2': '⑧补焊件 %s 及其余部件，焊脚按焊接图' % lp,
+                       'GRIND2': '⑨调平补焊部件；⑩打磨',
+                       'PAINT2': '⑪喷底漆和面漆(颜色、漆膜厚度按技术要求)',
+                       'SEAL': '⑫打密封胶'}
+                why.append('焊接顺序：部件调平 → 组焊(件 %s 先不焊，吊耳可先焊) → 调平 → 打磨 → 打砂调平、喷底漆 → 穿管胀管、测气密性 → 打磨件 %s 位置底漆 → 补焊 → 调平 → 打磨 → 喷底漆面漆 → 打密封胶%s'
+                           % (lp, late['parts'][0], ('；' + late['why']) if late.get('why') else ''))
             elif path in (P.get('route') or {}):
                 rt, w = P['route'][path]; why.append(w)
             elif r.get('kind') == 'part':

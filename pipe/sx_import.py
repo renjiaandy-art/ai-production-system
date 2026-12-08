@@ -62,6 +62,8 @@ def main(src, code=None):
     import zipfile                                                       # 全部下料图打包，车间一次下载
     with zipfile.ZipFile('%s/%s_下料图DXF.zip' % (out, code), 'w', zipfile.ZIP_DEFLATED) as z:
         for f in sorted(glob.glob(R + '/out/dxf/*.DXF')): z.write(f, os.path.basename(f))
+    try: sh([PY, 'export_all.py', code], env)                          # 一键导出：整个项目资料打成一个 zip(RJ 12-08)
+    except SystemExit as e: print('跳过 一键导出', e)
     install(R, code, name)
     print('完成', code, name, '钢板', len(pl))
 def install(R, code, name):

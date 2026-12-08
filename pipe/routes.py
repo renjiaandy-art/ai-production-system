@@ -2,7 +2,7 @@
 用法：python3 routes.py <项目> <book.json> <drawtext.json> <pd目录> → 打印新旧对照；--apply 写回 payloads。"""
 import re, json, sys, os, glob, collections
 
-TRADES = {'PURCH': '外购/到货', 'OUTS': '外协/外购(按图)', 'PUNCH': '数控转塔冲', 'BEVEL': '开坡口', 'EXPAND': '穿管胀管', 'PREP': '去漆打磨', 'WELD2': '补焊(后焊件)', 'GRIND2': '补焊打磨', 'PAINT2': '补漆', 'SAW': '锯床下料', 'TUBE': '切管机', 'LASER': '激光切割', 'FLAME': '火焰切割', 'PLASMA': '等离子切割',
+TRADES = {'LEAK': '气密性试验', 'SEAL': '打密封胶', 'PURCH': '外购/到货', 'OUTS': '外协/外购(按图)', 'PUNCH': '数控转塔冲', 'BEVEL': '开坡口', 'EXPAND': '穿管胀管', 'PREP': '去漆打磨', 'WELD2': '补焊(后焊件)', 'GRIND2': '补焊打磨', 'PAINT2': '补漆', 'SAW': '锯床下料', 'TUBE': '切管机', 'LASER': '激光切割', 'FLAME': '火焰切割', 'PLASMA': '等离子切割',
           'BEND': '折弯', 'ROLL': '围弯/卷圆', 'DRILL': '钻孔/锪孔', 'TAP': '攻丝', 'TURN': '车削', 'MILL': '铣削', 'QT': '调质', 'HARD': '淬火',
           'WELD': '焊接', 'GRIND': '打磨', 'BLAST': '喷砂', 'PAINT': '喷漆', 'GALV': '镀锌', 'OXID': '发黑/氧化', 'ASSY': '装配', 'QC': '检验'}
 LASER_MAX_CS, LASER_MAX_SS = 35, 12

@@ -282,7 +282,7 @@ def draw_asm(code, R, book, nd, parts, prod, PROC):
     notes = ['焊接件未注尺寸公差按 ISO 13920-B，未注形位公差按 ISO 13920-F（客户图纸要求）',
              '未注焊缝为连续角焊缝，焊脚高度 z = 1.2×较薄件厚度；焊缝不得有裂纹、气孔、咬边、未焊透',
              '组对后先点焊定位，复核总体尺寸和对角线(差 ≤3)后再满焊；焊后清渣、去飞溅、矫正变形']
-    if PROC.get('late_weld') and nd.get('k') == 'assembly' and nd.get('rw'): notes.append('焊接顺序：' + nd['rw'].split('焊接顺序：')[-1][:120])
+    if PROC.get('late_weld') and nd.get('k') == 'assembly' and nd.get('rw'): notes.append('焊接顺序：' + nd['rw'].split('焊接顺序：')[-1].split('；按')[0][:170])
     notes += PROC.get('asm_notes') or []
     if any('管板' in (k.get('n') or '') for k in kids.values()): notes.append('两端管板对应管孔同轴，孔位置度 Ø0.6；穿管前用芯棒检查，冷却管胀管连接不焊')
     notes += ['焊缝符号按 ISO 2553：实线侧三角 = 箭头侧角焊缝，上下都有三角 = 双面角焊缝，z 为焊脚高度，尾部 n处 = 相同焊缝的数量',
