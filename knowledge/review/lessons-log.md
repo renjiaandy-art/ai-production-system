@@ -181,3 +181,8 @@ Source: the factory's engineers checked every BOM item of the 6 generated produc
   everywhere**, then regenerate only what is affected with `pipe/redraw.py <code|all> <parts|*> [--asm]` (part
   drawings → review list → optional 3D + weldment drawings → upload → export zip). A full import is only for BOM /
   routing changes.
+
+### Round 7c (12-08 night) — bend view readability
+- Engineer: "bend-forming view scale larger; dimensions clustered and hard to read; some need detail enlargement".
+- Root cause: bend view scale was chosen to fit the whole section into a fixed 125×88 box, so long flanges forced 1:20+ and short flanges vanished.
+- Fix: bigger box from free sheet space + broken long edges + scale from shortest edge; dims moved outside angle arcs. Only bend views changed; partial redraw of all parts (no re-import).

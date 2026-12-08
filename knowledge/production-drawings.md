@@ -157,3 +157,10 @@ details enlarged where they are crowded. Engineers judge the drawings against th
 - `process.json`: `"extra_holes": {"<path>": {"d": 12.5, "tol": "H11(+0.11/0)", "src": "...", "pts": [[x, y], ...]}}` in
   flat-pattern coordinates. Overlaps with existing holes are skipped and flagged for review; the hole note is added
   to the drawing's technical requirements.
+
+## Bend (formed-section) view scale (engineer 12-08 evening) `[applied]`
+- Feedback: the bend view was drawn smaller than the main view (1:20–1:25), so short flanges (e.g. 20 mm lips) were under 1 mm on paper and their length/angle dimensions piled up unreadably.
+- The bend view box now grows into the free sheet space (up to ~320×190 mm on A1/A2) before falling back to the small fixed boxes.
+- If the shortest edge would be < 25 mm on paper and the longest edge is > 3× the shortest, long edges are drawn **broken** (gap + two thin wavy break lines) and the scale is picked from the short edges (target ≥ 28 mm on paper, never larger than 1:1). The dimension text keeps the true length.
+- Length dimensions on the same side as a bend-angle arc are pushed out past the arc, so the angle text and length text never touch.
+- Not applied to the assembled "finished side view" (overall dimensions are measured from the drawn geometry there).

@@ -875,6 +875,8 @@ def plate_drawing(dxf_in, out_base, info):
             vw = dep['l'] + V.width(W) + dep['r'] + max(lab_w * 0.6, 8) + (6 + t / S + 12 if side_v else 0)
             vh = dep['b'] + H / S + dep['t'] + 12
             bsz = [(275, 125), (180, 110), (110, 78)] if len(bends) >= 4 else [(125, 88), (110, 78)]    # 多道弯先试大框(工程师 12-08：折弯后尺寸太密)
+            big = (min(AW - vw - 6, 320), min(AH * 0.42, 190))                # 折弯图用空白处放大(工程师 12-08 晚：折弯成型图比例大一点)
+            if big[0] > bsz[0][0] + 10 and big[1] > 95: bsz = [big] + bsz
             for bw_, bh_ in bsz:
                 ann = []
                 if bent and all(d is not None for _, _, d in bends): ann.append(('bend', bw_, bh_))
@@ -899,7 +901,8 @@ def plate_drawing(dxf_in, out_base, info):
     free_w = AW - vw - col_w; free_h = AH - vh - row_h
     V.ox = 29 + dep['l'] + max(0, free_w) * 0.4
     V.oy = bot_y + row_h + dep['b'] + max(0, free_h) * 0.5
-    sh.text(sc_txt(S), V.ox + pw / 2, V.oy + H / S + dep['t'] + 4, h=3.5)
+    top_lab = any(k == 'h' and (H - p) / S < 4.5 for k, p, _ in bends)       # 折弯线贴近上边：它的字在上边外，比例字再往上让(工程师 12-08 晚：字压字看不清)
+    sh.text(sc_txt(S), V.ox + pw / 2, V.oy + H / S + dep['t'] + 4 + (4.5 if top_lab else 0), h=3.5)
     # ---- 轮廓(断开处画波浪线) ----
     brk = V.br; edges = [0.0] + [v for ab in brk for v in ab] + [W]
     for a, b in zip(edges[0::2], edges[1::2]):
@@ -1085,32 +1088,71 @@ def bend_view(sh, pos, L, t, degs, R, area, marks=None, title='折弯图', overa
         if i > 0: v += OS[i - 1] - BA[i - 1] / 2
         if i < len(flat) - 1: v += OS[i] - BA[i] / 2
         outer.append(v)
-    x = y = 0.0; a = 0.0; pts = [(0.0, 0.0)]
-    for i, s in enumerate(outer):
-        x += s * math.cos(a); y += s * math.sin(a); pts.append((x, y))
-        if i < len(degs): a += math.radians(degs[i])
-    xs = [p[0] for p in pts]; ys = [p[1] for p in pts]
-    if (max(ys) - min(ys)) > (max(xs) - min(xs)) * 1.2 and (area[2] - area[0]) > (area[3] - area[1]):   # 竖长的截面横过来放，比例大一些
-        pts = [(y, -x) for x, y in pts]; xs = [p[0] for p in pts]; ys = [p[1] for p in pts]
-    w = max(xs) - min(xs) or 1; h = max(ys) - min(ys) or 1
     ax0, ay0, ax1, ay1 = area; aw, ah = ax1 - ax0 - 30, ay1 - ay0 - 28
-    S2 = next((s for s in SCALES if w / s <= aw and h / s <= ah), SCALES[-1])
+    def lay(seg):                                                       # 各边长度 → 成形截面折线(竖长的横过来放)
+        x = y = 0.0; a = 0.0; pts = [(0.0, 0.0)]
+        for i, sl in enumerate(seg):
+            x += sl * math.cos(a); y += sl * math.sin(a); pts.append((x, y))
+            if i < len(degs): a += math.radians(degs[i])
+        xs = [p[0] for p in pts]; ys = [p[1] for p in pts]
+        if (max(ys) - min(ys)) > (max(xs) - min(xs)) * 1.2 and (area[2] - area[0]) > (area[3] - area[1]):
+            pts = [(y, -x) for x, y in pts]; xs = [p[0] for p in pts]; ys = [p[1] for p in pts]
+        return pts, (max(xs) - min(xs) or 1), (max(ys) - min(ys) or 1)
+    pts, w, h = lay(outer)
+    S2 = next((s for s in SCALES if w / s <= aw and h / s <= ah), SCALES[-1]); disp = list(outer); cut = []
+    mn = min(outer)
+    if not overall and mn / S2 < 25 and max(outer) > 3 * mn:          # 短边太小(工程师 12-08 晚：标注挤在一起看不清)：长边断开画，比例按短边放大
+        for s_ in sorted([s for s in SCALES if 1 <= s < S2], reverse=True):
+            cap = max(70 * s_, 1.6 * max([o for o in outer if o <= 3 * mn] or [mn]))
+            dd = [min(o, cap) for o in outer]; p_, w_, h_ = lay(dd)
+            if w_ / s_ > aw or h_ / s_ > ah: break
+            S2, disp, cut = s_, dd, [i for i, o in enumerate(outer) if o > cap]
+            if mn / s_ >= 28: break
+        pts, w, h = lay(disp)
+    xs = [p[0] for p in pts]; ys = [p[1] for p in pts]
     cx, cy = (ax0 + ax1) / 2, (ay0 + ay1) / 2 - 4; mx, my = (max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2
     Q = [(cx + (px - mx) / S2, cy + (py - my) / S2) for px, py in pts]
     tt = t / S2
+    from shapely.geometry import Polygon as _Pg
+    gaps = []
+    for i in cut:                                                       # 断开处：缺口 + 两条细波浪线
+        p, q = Q[i], Q[i + 1]; Ls = math.dist(p, q); u = ((q[0] - p[0]) / Ls, (q[1] - p[1]) / Ls); n = (-u[1], u[0])
+        m = ((p[0] + q[0]) / 2, (p[1] + q[1]) / 2); gaps.append((m, u, n))
+    def gap_poly(m, u, n, e=1.6, wd=None):
+        wd = wd or (tt + 3)
+        return _Pg([(m[0] - u[0] * e - n[0] * wd, m[1] - u[1] * e - n[1] * wd), (m[0] + u[0] * e - n[0] * wd, m[1] + u[1] * e - n[1] * wd),
+                    (m[0] + u[0] * e + n[0] * wd, m[1] + u[1] * e + n[1] * wd), (m[0] - u[0] * e + n[0] * wd, m[1] - u[1] * e + n[1] * wd)])
     if tt >= 0.7:
         g = LineString(Q).buffer(tt, single_sided=True, join_style=2)
-        if g.geom_type == 'Polygon': sh.pl(list(g.exterior.coords), True)
-        else: sh.pl(Q, layer='OUT', const_width=0.5)
-    else: sh.pl(Q, layer='OUT', const_width=max(tt, 0.5))
-    sh.occ.add(min(q[0] for q in Q) - 1, min(q[1] for q in Q) - 1, max(q[0] for q in Q) + 1, max(q[1] for q in Q) + 1)
+        for m, u, n in gaps: g = g.difference(gap_poly(m, u, n))
+        for gg in getattr(g, 'geoms', [g]):
+            if gg.geom_type == 'Polygon': sh.pl(list(gg.exterior.coords), True)
+    else:
+        g = LineString(Q)
+        for m, u, n in gaps: g = g.difference(gap_poly(m, u, n))
+        for gg in getattr(g, 'geoms', [g]): sh.pl(list(gg.coords), layer='OUT', const_width=max(tt, 0.5))
+    for m, u, n in gaps:
+        for sg in (-1, 1):
+            e = (m[0] + u[0] * 1.6 * sg, m[1] + u[1] * 1.6 * sg); tk = max(tt, 0.5)
+            zz = [(e[0] - n[0] * 1.5, e[1] - n[1] * 1.5), (e[0] + n[0] * tk * 0.3 + u[0] * 0.7, e[1] + n[1] * tk * 0.3 + u[1] * 0.7),
+                  (e[0] + n[0] * tk * 0.7 - u[0] * 0.7, e[1] + n[1] * tk * 0.7 - u[1] * 0.7), (e[0] + n[0] * (tk + 1.5), e[1] + n[1] * (tk + 1.5))]
+            sh.pl(zz, layer='THIN')
+    sh.occ.add(min(q[0] for q in Q) - 18, min(q[1] for q in Q) - 18, max(q[0] for q in Q) + 18, max(q[1] for q in Q) + 18)   # 连同四周尺寸/角度一起占位，轴测图不压上来
     sh.text(title + '  ' + sc_txt(S2), cx, ay1 - 4, h=3.5)
     cen = (sum(q[0] for q in Q) / len(Q), sum(q[1] for q in Q) / len(Q))
+    angs = {}
+    for i in range(1, len(Q) - 1):                                      # 各折弯处角度标注的方向(角平分线)和半径
+        c = Q[i]; p, q = Q[i - 1], Q[i + 1]; r = min(min(math.dist(c, p), math.dist(c, q)) * 0.4, 9)
+        u = ((p[0] - c[0]) / math.dist(c, p), (p[1] - c[1]) / math.dist(c, p)); v = ((q[0] - c[0]) / math.dist(c, q), (q[1] - c[1]) / math.dist(c, q))
+        a1, a2 = (u, v) if ((math.degrees(math.atan2(v[1], v[0]) - math.atan2(u[1], u[0]))) % 360) <= 180 else (v, u)
+        mm = (a1[0] + a2[0], a1[1] + a2[1]); ml = math.hypot(*mm) or 1; angs[i] = ((mm[0] / ml, mm[1] / ml), r)
     for i in range(len(Q) - 1):
         p, q = Q[i], Q[i + 1]; dx, dy = q[0] - p[0], q[1] - p[1]; Ls = math.hypot(dx, dy) or 1
         nx, ny = -dy / Ls, dx / Ls; mid = ((p[0] + q[0]) / 2, (p[1] + q[1]) / 2)
         if (mid[0] - cen[0]) * nx + (mid[1] - cen[1]) * ny < 0: nx, ny = -nx, -ny
         dist = 7 + (tt if tt >= 0.7 else 0)
+        for v in (i, i + 1):                                           # 同侧有折弯角度：尺寸线挪到角度弧外面，字不打架
+            if v in angs and angs[v][0][0] * nx + angs[v][0][1] * ny > 0.05: dist = max(dist, angs[v][1] * 1.15 + 6 + (tt if tt >= 0.7 else 0))
         if q[0] < p[0] - 1e-6: p, q = q, p; dx, dy = -dx, -dy                     # 尺寸数字不倒着写
         txt = fmt(round(outer[i], 1))
         try: sh.m.add_aligned_dim(p1=p, p2=q, distance=dist if (nx * -dy / Ls + ny * dx / Ls) > 0 else -dist, text=txt, dimstyle='SX', dxfattribs={'layer': 'DIM'}).render()
