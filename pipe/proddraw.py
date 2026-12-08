@@ -520,13 +520,53 @@ class _SubV:
 
 def local_dims(sh, V, S, local, brk=(), WH=None):
     """孔组/内矩形孔的局部尺寸：贴着这一组、朝板内侧分层摆放(小的在里大的在外)，基准孔到外边由边链给出(工程师 12-08)"""
-    W_, H_ = WH or (1e9, 1e9)
+    W_, H_ = WH or (1e9, 1e9); M = V.M
     for kind, ref, pts in local:
         if any(a < p[0] < b for p in pts for a, b in brk): continue
         xs = cluster([p[0] for p in pts]); ys = cluster([p[1] for p in pts])
         x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys); w, h = x1 - x0, y1 - y0
         sx = 'b' if (y0 + y1) / 2 > H_ / 2 else 't'                         # 朝板中间那一侧
         sy = 'l' if (x0 + x1) / 2 > W_ / 2 else 'r'
+        if kind == 'rect_holes' or (kind == 'holes' and len(xs) >= 3 and len(ys) >= 2 and runs(xs) and (len(ys) < 3 or runs(ys))):
+            # 法兰孔：相邻两孔的水平、竖直孔距各标一个；rect_holes 再标一个孔到矩形孔两边(ref=矩形孔角点)
+            P_ = sorted(pts); h0 = min(pts, key=lambda p: math.dist(p, ref)) if ref else P_[0]
+            row = sorted([p for p in pts if abs(p[1] - h0[1]) < 0.7 and p != h0], key=lambda p: abs(p[0] - h0[0]))
+            col = sorted([p for p in pts if abs(p[0] - h0[0]) < 0.7 and p != h0], key=lambda p: abs(p[1] - h0[1]))
+            if not row:
+                for p in pts:
+                    r_ = sorted([q for q in pts if abs(q[1] - p[1]) < 0.7 and q != p], key=lambda q: abs(q[0] - p[0]))
+                    if r_: row = [r_[0]]; h_row = p; break
+            else: h_row = h0
+            if not col:
+                for p in pts:
+                    c_ = sorted([q for q in pts if abs(q[0] - p[0]) < 0.7 and q != p], key=lambda q: abs(q[1] - p[1]))
+                    if c_: col = [c_[0]]; h_col = p; break
+            else: h_col = h0
+            items = []
+            if row: a, b = sorted((h_row, row[0])); items.append(('x', a, b))
+            if col: a, b = sorted((h_col, col[0]), key=lambda p: p[1]); items.append(('y', a, b))
+            if kind == 'rect_holes' and ref:
+                items += [('x', ref, (h0[0], ref[1])), ('y', ref, (ref[0], h0[1]))]
+            for ax_, a, b in items:
+                if math.dist(a, b) < 0.5: continue
+                pa, pb = M(*a), M(*b); t_ = fmt(abs(b[0] - a[0]) if ax_ == 'x' else abs(b[1] - a[1]))
+                for off in (6, -6, 10, -10, 14, -14):
+                    if ax_ == 'x':
+                        by = max(pa[1], pb[1]) + off if off > 0 else min(pa[1], pb[1]) + off
+                        bx_ = (min(pa[0], pb[0]) - 1, by - 0.5, max(pa[0], pb[0]) + 1, by + TH + 1.2)
+                    else:
+                        bxp = max(pa[0], pb[0]) + off if off > 0 else min(pa[0], pb[0]) + off
+                        bx_ = (bxp - TH - 1.2, min(pa[1], pb[1]) - 1, bxp + 0.5, max(pa[1], pb[1]) + 1)
+                    if not sh.occ.hit(*bx_, pad=0.2): break
+                w_ = tw(t_) + 1.6
+                if ax_ == 'x':
+                    loc = None if abs(pb[0] - pa[0]) >= w_ + 4.6 else (max(pa[0], pb[0]) + 2.4 + w_ / 2, by + 0.7 + TH / 2)
+                    sh.dim(pa, pb, (pa[0], by), 0, t_, loc)
+                else:
+                    loc = None if abs(pb[1] - pa[1]) >= w_ + 4.6 else (bxp - 0.7 - TH / 2, max(pa[1], pb[1]) + 2.4 + w_ / 2)
+                    sh.dim(pa, pb, (bxp, pa[1]), 90, t_, loc)
+                sh.occ.add(*bx_); sh.tocc.append(bx_)
+            continue
         D2 = DimSet(); SV = _SubV(V, x0, y0)
         if kind == 'rect':
             if w > 0.3: D2.add(sx, 0, w, 0 if sx == 'b' else h, 0 if sx == 'b' else h)
@@ -590,10 +630,21 @@ def plate_drawing(dxf_in, out_base, info):
         hit = [c for c in cl_ if any(math.dist(p, q) <= Tg for q in c)]
         merged = [p] + [q for c in hit for q in c]
         cl_ = [c for c in cl_ if c not in hit] + [merged]
+    rect_corner = {}
+    for kind_, _, cs4_ in local:
+        if kind_ == 'rect':
+            for p in (cs4_[0], cs4_[3]): rect_corner[p] = cs4_
     for c in cl_:
-        if len(c) == 1: feat_pts += c; continue
-        ref = min(c, key=lambda p: min(p[0], W - p[0]) + min(p[1], H - p[1]))
-        feat_pts.append(ref); local.append(('holes', ref, c))
+        if len(c) == 1 and c[0] not in rect_corner: feat_pts += c; continue
+        rc_ = [p for p in c if p in rect_corner]; hs_ = [p for p in c if p not in rect_corner]
+        if rc_:
+            # 工程师 12-08：矩形方孔 + 外圈法兰孔：矩形孔标长宽 + 一角到外边；法兰孔标相邻孔距(横竖各一)；再找一个孔标到矩形孔两边
+            cs4_ = rect_corner[rc_[0]]; corners = cs4_
+            ref = min(corners, key=lambda p: min(p[0], W - p[0]) + min(p[1], H - p[1])); feat_pts.append(ref)
+            if hs_: local.append(('rect_holes', ref, hs_))
+        else:
+            ref = min(c, key=lambda p: min(p[0], W - p[0]) + min(p[1], H - p[1]))
+            feat_pts.append(ref); local.append(('holes', ref, c))
     keep = feature_xs(poly, circles, bends, ring, arc_pts, chamf)
     side_v = t > 0 and not bent
     R_in = STD['bend_r'].get(fmt(t)) or (t + 1)

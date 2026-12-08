@@ -125,4 +125,12 @@ details enlarged where they are crowded. Engineers judge the drawings against th
   `LEAD` (0.18, blue in the PDF) so they stand apart from dimensions and outlines.
 - ✅ View titles and overall dimensions of weldment views are reserved first and drawn last, moved off section-cut
   marks (title shifted, dimension value moved along its line or one row out).
+- ✅ Rectangular opening with a flange hole pattern around it (engineer 12-08): (1) opening length × width; (2) one edge of the
+  opening to the outer edges (horizontal and vertical); (3) hole count and size (`14-Ø10.5`); (4) the pitch between two
+  adjacent holes, once horizontally and once vertically (`n×p` when equal); (5) one hole to the opening's two edges (or to
+  the outer edges). Nothing else — dimensions between unrelated features (e.g. 315 / 815 / 15 on 0652 part 1.28) are noise.
+- ✅ Cooler shell routing follows the engineer's 12-step sequence (level, weld except NDE end plate group, level, grind, blast +
+  primer, tube expansion + leak test, strip primer, weld NDE group, level, grind, primer + top coat, sealant).
+- ✅ One-click export: `pipe/export_all.py <code>` → `<code>_全部资料.zip` (originals, production drawings, cutting DXF, BOM,
+  routing sheet, review list); button 一键导出 on the BOM page; rebuilt on every import.
 
