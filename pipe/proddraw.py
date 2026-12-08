@@ -518,11 +518,191 @@ class _SubV:
     def width(self, W): return W / self.S
 
 
-def local_dims(sh, V, S, local, brk=(), WH=None):
+def chain_walk(pts, xs, ys, M=None):
+    """矩形孔四周不等距法兰孔(工程师 12-08)：从右上角孔起顺时针，相邻两孔标水平+竖直孔距(为 0 的不标)，
+    所有不同的 x、y 位置都标到就停(对称的其余孔不再重复)"""
+    M = M or (lambda x, y: (x, y)); Q = {p: M(*p) for p in pts}              # 方向按图面(右上、顺时针)
+    cx = (min(q[0] for q in Q.values()) + max(q[0] for q in Q.values())) / 2; cy = (min(q[1] for q in Q.values()) + max(q[1] for q in Q.values())) / 2
+    hw = max(1e-3, max(q[0] for q in Q.values()) - cx); hh = max(1e-3, max(q[1] for q in Q.values()) - cy)
+    st = max(pts, key=lambda p: (Q[p][0] - cx) / hw + (Q[p][1] - cy) / hh); a0 = math.atan2(Q[st][1] - cy, Q[st][0] - cx)
+    order = sorted(pts, key=lambda p: (a0 - math.atan2(Q[p][1] - cy, Q[p][0] - cx)) % (2 * math.pi))
+    near = lambda v, L: min(L, key=lambda u: abs(u - v))
+    cxs, cys = {near(st[0], xs)}, {near(st[1], ys)}; items = []
+    for a, b in zip(order, order[1:]):
+        if abs(b[0] - a[0]) > 0.5: items.append(('x',) + tuple(sorted((a, b))))
+        if abs(b[1] - a[1]) > 0.5: items.append(('y',) + tuple(sorted((a, b), key=lambda p: p[1])))
+        cxs.add(near(b[0], xs)); cys.add(near(b[1], ys))
+        if len(cxs) == len(xs) and len(cys) == len(ys): break
+    return items
+
+
+def ring_dims(sh, M, items, pts, pool=(), WH=None, outer=()):
+    """法兰孔尺寸(工程师 12-08)：按所在一侧摆到孔组外面；同侧的排成一条链，重叠的往外挪一层；
+    这一侧挤(要挪远)时，用对面同坐标的孔/方孔角引尺寸界线，摆到对面(对称孔组常见)"""
+    P = [M(*p) for p in pts]; px0, px1 = min(p[0] for p in P), max(p[0] for p in P); py0, py1 = min(p[1] for p in P), max(p[1] for p in P)
+    PP = P + [M(*q) for q in pool]
+    edges = []
+    if WH and WH[0] < 1e8:                                           # 板外形(矩形近似)：尺寸线不压板边
+        c4 = [M(0, 0), M(WH[0], 0), M(WH[0], WH[1]), M(0, WH[1])]; edges = list(zip(c4, c4[1:] + c4[:1]))
+    dsegs = []; xsegs = []                                           # 已画的尺寸线 / 尺寸界线(字不能压尺寸界线)
+    for e in sh.m.query('DIMENSION'):
+        try:
+            d0, d2, d3 = e.dxf.defpoint, e.dxf.defpoint2, e.dxf.defpoint3
+            if abs(d2[1] - d3[1]) < 1e-6 or abs(d0[1] - d2[1]) < abs(d0[0] - d2[0]) and abs(d0[1] - d3[1]) < abs(d0[0] - d3[0]):
+                dsegs += [((min(d2[0], d3[0]), d0[1]), (max(d2[0], d3[0]), d0[1]))]          # 只避尺寸线；尺寸界线可以跨
+                xsegs.extend([((d2[0], d2[1]), (d2[0], d0[1])), ((d3[0], d3[1]), (d3[0], d0[1]))])
+            else:
+                dsegs += [((d0[0], min(d2[1], d3[1])), (d0[0], max(d2[1], d3[1])))]
+                xsegs.extend([((d2[0], d2[1]), (d0[0], d2[1])), ((d3[0], d3[1]), (d0[0], d3[1]))])
+        except Exception: pass
+    clines = [((e.dxf.start[0], e.dxf.start[1]), (e.dxf.end[0], e.dxf.end[1])) for e in sh.m.query('LINE') if e.dxf.layer == 'CENTER']
+    inside = None
+    if WH and WH[0] < 1e8:
+        q0, q1 = M(0, 0), M(WH[0], WH[1]); inside = (min(q0[0], q1[0]) + 1, min(q0[1], q1[1]) + 1, max(q0[0], q1[0]) - 1, max(q0[1], q1[1]) - 1)
+    def busy(b_):                                                    # 板内不看视图占位框，只看已放的字/尺寸、引线、板边、孔；局部尺寸不出板
+        if inside and not (inside[0] < b_[0] and b_[2] < inside[2] and inside[1] < b_[1] and b_[3] < inside[3]): return True
+        if any(not (b_[2] + 0.2 < q[0] or b_[0] - 0.2 > q[2] or b_[3] + 0.2 < q[1] or b_[1] - 0.2 > q[3]) for q in sh.tocc): return True
+        if any(_seg_box(a, c, b_, 0.2) for a, c in list(sh.lsegs) + edges + dsegs): return True
+        return any(b_[0] - 1 < q[0] < b_[2] + 1 and b_[1] - 1 < q[1] < b_[3] + 1 for q in PP)
+    if len(pool) == 4:                                               # 方孔边线
+        c4p = [M(*q) for q in (pool[0], pool[1], pool[3], pool[2])]; xsegs.extend(zip(c4p, c4p[1:] + c4p[:1]))
+    def tbusy(b_): return busy(b_) or any(_seg_box(a, c, b_, 0.15) for a, c in xsegs)
+    def mate(q, ax_, side):                                          # 同一 x(或 y)上、最靠 side 那边的点
+        k, o = (0, 1) if ax_ == 'x' else (1, 0)
+        c_ = [r for r in PP if abs(r[k] - q[k]) < 0.15]
+        return max(c_, key=lambda r: side * r[o]) if c_ else q
+    gcx, gcy = (px0 + px1) / 2, (py0 + py1) / 2; rows = {}
+    for ax_, a, b in items:
+        pa, pb = M(*a), M(*b); val = abs(b[0] - a[0]) if ax_ == 'x' else abs(b[1] - a[1])
+        if val < 0.5: continue
+        if ax_ == 'x': side = 1 if (pa[1] + pb[1]) / 2 >= gcy else -1; lo, hi = sorted((pa[0], pb[0]))
+        else: side = 1 if (pa[0] + pb[0]) / 2 >= gcx else -1; lo, hi = sorted((pa[1], pb[1]))
+        if any(abs(lo - q[0]) < 0.05 and abs(hi - q[1]) < 0.05 for q in rows.get((ax_, side), [])): continue
+        rows.setdefault((ax_, side), []).append((lo, hi, pa, pb, fmt(val)))
+    def box(ax_, off, lo, hi): return (lo - 1, off - 0.5, hi + 1, off + TH + 1.2) if ax_ == 'x' else (off - TH - 1.2, lo - 1, off + 0.5, hi + 1)
+    def lanes_of(its):
+        lanes = []
+        for it in sorted(its, key=lambda t: -(t[1] - t[0])):
+            for ln in lanes:
+                if all(it[1] <= q[0] + 0.05 or it[0] >= q[1] - 0.05 for q in ln): ln.append(it); break
+            else: lanes.append([it])
+        return lanes
+    def base_of(ax_, side): return ((py1 if side > 0 else py0) if ax_ == 'x' else (px1 if side > 0 else px0)) + side * (1.5 if side > 0 else 1.5 + TH + 1.2)
+    def first_free(ax_, side, ln, k):
+        for step in range(8):
+            off = base_of(ax_, side) + side * (4.5 + 6 * (k + step))
+            if not any(busy(box(ax_, off, it[0], it[1])) for it in ln): return step
+        return 99
+    merged = {}
+    for (ax_, side), its in rows.items():
+        st0 = first_free(ax_, side, lanes_of(its)[0], 0); st1 = first_free(ax_, -side, lanes_of(its)[0], 0)
+        if st1 + 1 < st0:                                           # 对面空：换到对面，尺寸界线从对面同坐标的孔引出
+            its = [(lo, hi, mate(pa, ax_, -side), mate(pb, ax_, -side), t_) for lo, hi, pa, pb, t_ in its]; side = -side
+        for it in its:
+            if not any(abs(it[0] - q[0]) < 0.05 and abs(it[1] - q[1]) < 0.05 for q in merged.get((ax_, side), [])): merged.setdefault((ax_, side), []).append(it)
+    outs = {}                                                        # 方孔长宽：放在同侧孔距链的外面(小尺寸在里、大尺寸在外)
+    for ax_, a, b in outer:
+        val = abs(b[0] - a[0]) if ax_ == 'x' else abs(b[1] - a[1])
+        if val > 0.5: outs.setdefault(ax_, []).append((a, b, fmt(val)))
+    groups = sorted(merged.items(), key=lambda kv: -len(kv[1]))
+    for ax_ in outs:
+        if not any(g[0][0] == ax_ for g in groups):                  # 只有方孔长宽：两边都试，取近的
+            def cost(sd):
+                ln = []
+                for a, b, t_ in outs[ax_]:
+                    pa, pb = mate(M(*a), ax_, sd), mate(M(*b), ax_, sd)
+                    lo, hi = sorted((pa[0], pb[0]) if ax_ == 'x' else (pa[1], pb[1])); ln.append((lo, hi, pa, pb, t_))
+                return first_free(ax_, sd, ln, 0)
+            sd0 = 1 if ax_ == 'x' else -1
+            groups.append(((ax_, sd0 if cost(sd0) <= cost(-sd0) else -sd0), []))
+    done = set()
+    for (ax_, side), its in groups:
+        lanes = lanes_of(its)
+        if ax_ in outs and ax_ not in done:
+            done.add(ax_)
+            for a, b, t_ in outs[ax_]:
+                pa, pb = mate(M(*a), ax_, side), mate(M(*b), ax_, side)
+                lo, hi = sorted((pa[0], pb[0]) if ax_ == 'x' else (pa[1], pb[1])); lanes.append([(lo, hi, pa, pb, t_)])
+                for q in (pa, pb):                                       # 外层尺寸的尺寸界线先占上，里层的字避开它
+                    xsegs.append((q, (q[0], q[1] + side * 80)) if ax_ == 'x' else (q, (q[0] + side * 80, q[1])))
+        k = 0; pend = []; offs = []
+        for ln in lanes:
+            lo_min = min(it[0] for it in ln)
+            def tb(off, c_, w_, flip):
+                if ax_ == 'x': return (c_ - w_ / 2, off - TH - 1.9, c_ + w_ / 2, off - 0.9) if flip else (c_ - w_ / 2, off, c_ + w_ / 2, off + TH + 1)
+                return (off + 0.9, c_ - w_ / 2, off + TH + 1.9, c_ + w_ / 2) if flip else (off - TH - 1, c_ - w_ / 2, off, c_ + w_ / 2)
+            def plan(off):
+                """每个尺寸数字的位置：长的放中间(避中心线)，短的放外端或尺寸线另一侧；None = 放不下"""
+                res, tmp = [], []
+                for lo, hi, pa, pb, t_ in ln:
+                    w_ = tw(t_) + 1.6; longd = hi - lo >= w_ + 4.6
+                    if longd: cands = [((lo + hi) / 2, False)] + [(lo + f_ * (hi - lo), False) for f_ in (0.3, 0.7, 0.2, 0.8)]
+                    else:
+                        ends = [lo - 2.4 - w_ / 2, hi + 2.4 + w_ / 2]
+                        if not (lo == lo_min and len(ln) > 1): ends.reverse()
+                        cands = [(e, False) for e in ends] + ([((lo + hi) / 2, True)] if w_ - 1.0 <= hi - lo else [])   # 翻到另一侧要夹在两条尺寸界线之间
+                    pick = None
+                    for c_, fl in cands:
+                        b_ = tb(off, c_, w_, fl)
+                        if tbusy(b_) or any(_seg_box(x_, y_, b_, 0.3) for x_, y_ in clines) or any(not (b_[2] < q[0] or b_[0] > q[2] or b_[3] < q[1] or b_[1] > q[3]) for q in tmp): continue
+                        pick = (c_, fl, b_, longd and abs(c_ - (lo + hi) / 2) < 1e-6); break
+                    res.append(pick)
+                    if pick: tmp.append(pick[2])
+                return res
+            chosen = first = None
+            for step in range(8):
+                off = base_of(ax_, side) + side * (4.5 + 6 * (k + step)); bxs = [box(ax_, off, it[0], it[1]) for it in ln]
+                if any(busy(b_) for b_ in bxs): continue
+                pl = plan(off)
+                if first is None: first = (step, off, bxs, pl)
+                if all(q is not None for q in pl): chosen = (step, off, bxs, pl); break
+            if chosen is None:                                           # 没有全都放得下的层：取第一个空层，放不下的数字走引线
+                if first is None:
+                    off = base_of(ax_, side) + side * (4.5 + 6 * k); first = (0, off, [box(ax_, off, it[0], it[1]) for it in ln], plan(off))
+                chosen = first
+            step, off, bxs, pl = chosen; k += step + 1; offs.append(off)
+            for it, b_, pk in zip(ln, bxs, pl):
+                lo, hi, pa, pb, t_ = it
+                base = (pa[0], off) if ax_ == 'x' else (off, pa[1]); ang = 0 if ax_ == 'x' else 90
+                if pk is None:                                           # 实在没地方：数字用细引线拉到空白处，尺寸本身不显示数字
+                    m_ = (lo + hi) / 2; at = (m_, off) if ax_ == 'x' else (off, m_)
+                    sh.m.add_linear_dim(base=base, p1=pa, p2=pb, angle=ang, dimstyle='SX', text=t_, override={'dimtxt': 0.01, 'dimtix': 1}, dxfattribs={'layer': 'DIM'}).render()
+                    pend.append((at, t_))
+                else:
+                    c_, fl, tbx, mid = pk
+                    if mid: out = None
+                    elif ax_ == 'x': out = (c_, off - 1.2 - TH / 2) if fl else (c_, off + 0.7 + TH / 2)
+                    else: out = (off + 1.2 + TH / 2, c_) if fl else (off - 0.7 - TH / 2, c_)
+                    sh.dim(pa, pb, base, ang, t_, out); sh.tocc.append(tbx)
+                sh.occ.add(*b_); sh.tocc.append(b_)
+                xsegs.extend([(pa, (pa[0], off)), (pb, (pb[0], off))] if ax_ == 'x' else [(pa, (off, pa[1])), (pb, (off, pb[1]))])
+        for at, t_ in pend:                                              # 放不下的数字：细引线直着拉到这一侧最外层尺寸外面的空白处
+            w_ = tw(t_); edge = (max(offs) + TH + 2.5) if side > 0 else (min(offs) - TH - 2.5)
+            for sh_ in (0, 3, -3, 6, -6, 9, -9):
+                if ax_ == 'y':
+                    ty = at[1] + sh_; tx = edge + side * (w_ / 2 + 0.8); bx_ = (tx - w_ / 2 - 0.3, ty - TH / 2 - 0.3, tx + w_ / 2 + 0.3, ty + TH / 2 + 0.3)
+                    pts = [at, (edge, ty)] if sh_ == 0 else [at, (at[0] + side * 2, ty), (edge, ty)]
+                else:
+                    tx = at[0] + sh_; ty = edge + side * (TH / 2 + 0.8); bx_ = (tx - w_ / 2 - 0.3, ty - TH / 2 - 0.3, tx + w_ / 2 + 0.3, ty + TH / 2 + 0.3)
+                    pts = [at, (tx, edge)] if sh_ == 0 else [at, (tx, at[1] + side * 2), (tx, edge)]
+                if not tbusy(bx_) or sh_ == -9: break
+            for q0, q1 in zip(pts, pts[1:]): sh.line(q0, q1, 'LEAD')
+            sh.m.add_circle(at, 0.5, dxfattribs={'layer': 'LEAD'})
+            sh.text(t_, tx, ty, h=TH, align='MIDDLE_CENTER', layer='DIM'); sh.lsegs += list(zip(pts, pts[1:]))
+
+
+def local_dims(sh, V, S, local, brk=(), WH=None, holes=()):
     """孔组/内矩形孔的局部尺寸：贴着这一组、朝板内侧分层摆放(小的在里大的在外)，基准孔到外边由边链给出(工程师 12-08)"""
     W_, H_ = WH or (1e9, 1e9); M = V.M
-    for kind, ref, pts in local:
+    rh_refs = [r_ for k_, r_, _ in local if k_ == 'rect_holes' and r_]
+    for kind, ref, pts in sorted(local, key=lambda t: t[0] == 'rect_holes'):   # 法兰孔最后摆(要避开其它孔组的尺寸)
         if any(a < p[0] < b for p in pts for a, b in brk): continue
+        if kind == 'rect' and any(r_ in pts for r_ in rh_refs): continue      # 带法兰孔的方孔：长宽随法兰孔一起摆(在孔距链外侧)
+        if kind == 'rect':                                              # 单独方孔(或孔阵围着的方孔)：长宽贴着方孔外侧摆，避开孔、已有尺寸
+            (ra0, rb0), (ra1, rb1) = pts[0], pts[3]; bd = max(25.0, 0.2 * max(ra1 - ra0, rb1 - rb0))
+            near = [q for q in holes if math.hypot(max(ra0 - q[0], 0, q[0] - ra1), max(rb0 - q[1], 0, q[1] - rb1)) <= bd]
+            ring_dims(sh, M, [], list(pts) + near, pool=pts, WH=WH, outer=[('x', pts[0], pts[1]), ('y', pts[0], pts[2])])
+            continue
         xs = cluster([p[0] for p in pts]); ys = cluster([p[1] for p in pts])
         x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys); w, h = x1 - x0, y1 - y0
         sx = 'b' if (y0 + y1) / 2 > H_ / 2 else 't'                         # 朝板中间那一侧
@@ -545,27 +725,12 @@ def local_dims(sh, V, S, local, brk=(), WH=None):
             items = []
             if row: a, b = sorted((h_row, row[0])); items.append(('x', a, b))
             if col: a, b = sorted((h_col, col[0]), key=lambda p: p[1]); items.append(('y', a, b))
+            uni = (len(xs) < 3 or runs(xs)) and (len(ys) < 3 or runs(ys))
+            if kind == 'rect_holes' and not uni: items = chain_walk(pts, xs, ys, M)  # 不等距：绕矩形孔顺时针逐对标(工程师 12-08)
             if kind == 'rect_holes' and ref:
                 items += [('x', ref, (h0[0], ref[1])), ('y', ref, (ref[0], h0[1]))]
-            for ax_, a, b in items:
-                if math.dist(a, b) < 0.5: continue
-                pa, pb = M(*a), M(*b); t_ = fmt(abs(b[0] - a[0]) if ax_ == 'x' else abs(b[1] - a[1]))
-                for off in (6, -6, 10, -10, 14, -14):
-                    if ax_ == 'x':
-                        by = max(pa[1], pb[1]) + off if off > 0 else min(pa[1], pb[1]) + off
-                        bx_ = (min(pa[0], pb[0]) - 1, by - 0.5, max(pa[0], pb[0]) + 1, by + TH + 1.2)
-                    else:
-                        bxp = max(pa[0], pb[0]) + off if off > 0 else min(pa[0], pb[0]) + off
-                        bx_ = (bxp - TH - 1.2, min(pa[1], pb[1]) - 1, bxp + 0.5, max(pa[1], pb[1]) + 1)
-                    if not sh.occ.hit(*bx_, pad=0.2): break
-                w_ = tw(t_) + 1.6
-                if ax_ == 'x':
-                    loc = None if abs(pb[0] - pa[0]) >= w_ + 4.6 else (max(pa[0], pb[0]) + 2.4 + w_ / 2, by + 0.7 + TH / 2)
-                    sh.dim(pa, pb, (pa[0], by), 0, t_, loc)
-                else:
-                    loc = None if abs(pb[1] - pa[1]) >= w_ + 4.6 else (bxp - 0.7 - TH / 2, max(pa[1], pb[1]) + 2.4 + w_ / 2)
-                    sh.dim(pa, pb, (bxp, pa[1]), 90, t_, loc)
-                sh.occ.add(*bx_); sh.tocc.append(bx_)
+            c4 = next((c4 for k4, _, c4 in local if k4 == 'rect' and ref in c4), ()) if kind == 'rect_holes' else ()
+            ring_dims(sh, M, items, pts, pool=c4, WH=WH, outer=[('x', c4[0], c4[1]), ('y', c4[0], c4[2])] if c4 else ())
             continue
         D2 = DimSet(); SV = _SubV(V, x0, y0)
         if kind == 'rect':
@@ -641,7 +806,17 @@ def plate_drawing(dxf_in, out_base, info):
             # 工程师 12-08：矩形方孔 + 外圈法兰孔：矩形孔标长宽 + 一角到外边；法兰孔标相邻孔距(横竖各一)；再找一个孔标到矩形孔两边
             cs4_ = rect_corner[rc_[0]]; corners = cs4_
             ref = min(corners, key=lambda p: min(p[0], W - p[0]) + min(p[1], H - p[1])); feat_pts.append(ref)
-            if hs_: local.append(('rect_holes', ref, hs_))
+            (ra0, rb0), (ra1, rb1) = cs4_[0], cs4_[3]; band = max(25.0, 0.2 * max(ra1 - ra0, rb1 - rb0))
+            dr = lambda p: math.hypot(max(ra0 - p[0], 0, p[0] - ra1), max(rb0 - p[1], 0, p[1] - rb1))
+            fl = [p for p in hs_ if dr(p) <= band]; rest = [p for p in hs_ if dr(p) > band]   # 只有贴着方孔一圈的才算法兰孔
+            if fl: local.append(('rect_holes', ref, fl))
+            sub = []
+            for p in sorted(rest):
+                hit = [c2 for c2 in sub if any(math.dist(p, q) <= Tg for q in c2)]
+                sub = [c2 for c2 in sub if c2 not in hit] + [[p] + [q for c2 in hit for q in c2]]
+            for c2 in sub:
+                r2 = min(c2, key=lambda p: min(p[0], W - p[0]) + min(p[1], H - p[1])); feat_pts.append(r2)
+                if len(c2) > 1: local.append(('holes', r2, c2))
         else:
             ref = min(c, key=lambda p: min(p[0], W - p[0]) + min(p[1], H - p[1]))
             feat_pts.append(ref); local.append(('holes', ref, c))
@@ -767,7 +942,7 @@ def plate_drawing(dxf_in, out_base, info):
             sh.line(M(W / 2, -3 * S), M(W / 2, H + 3 * S), 'CENTER')
     if symy and not bends: sh.line((M(0, H / 2)[0] - 3, M(0, H / 2)[1]), (M(W, H / 2)[0] + 3, M(0, H / 2)[1]), 'CENTER')
     D.render(sh, V, W, H)
-    local_dims(sh, V, S, local, brk, (W, H))
+    local_dims(sh, V, S, local, brk, (W, H), holes=[(x, y) for x, y, r in circles])
     # ---- 板厚标记(放在件内空处) ----
     s_t = '(t=%s)' % fmt(t); wt = tw(s_t, 3) * S; ht = 3 * S
     for fx, fy in ((0.97, 0.04), (0.5, 0.04), (0.97, 0.9), (0.04, 0.04), (0.5, 0.5)):
@@ -1028,20 +1203,22 @@ def profile_drawing(out_base, info):
     if top:
         hv = info['h']; V2 = View(S, brk, gap=6); V2.ox = V.ox; V2.oy = V.oy - 30 - hv / S
         N = V2.M
+        rf = (1.0 if hv <= 5 else 2.5); c = (hv - rf) / 2 if bevel else 0      # K 坡口：端头成锥形(工程师 12-08：之前画成凹槽是反的)
         for a, b in segs:
-            sh.line(N(a if a else 0, 0), N(b, 0)); sh.line(N(a if a else 0, hv), N(b, hv))
-            if a == 0: sh.line(N(0, 0), N(0, hv))
-            if b == L: sh.line(N(L, 0), N(L, hv))
+            a0 = (a if a else 0) + (c if not a else 0); b0 = b - (c if b == L else 0)
+            sh.line(N(a0, 0), N(b0, 0)); sh.line(N(a0, hv), N(b0, hv))
+            if a == 0: sh.line(N(0, c), N(0, hv - c))
+            if b == L: sh.line(N(L, c), N(L, hv - c))
         for a, b in brk:
             for x in (a, b): sh.wave(N(x, 0)[0], N(0, 0)[1] - 1.5, N(0, hv)[1] + 1.5)
         sh.dim(N(L, 0), N(L, hv), (V2.ox + pw + 8, V2.oy), 90, fmt(hv), (V2.ox + pw + 8 - 0.7 - TH / 2, V2.oy + hv / S + 2 + tw(fmt(hv)) / 2) if hv / S < 8 else None)
         sh.occ.add(V2.ox, V2.oy, V2.ox + pw, V2.oy + hv / S)
         if bevel:                                                       # K 形坡口：两端在厚度方向两侧各开 45°，中间留钝边 2~3
-            rf = 2.5; c = (hv - rf) / 2
             for x0, sg in ((0, 1), (L, -1)):
-                sh.line(N(x0, 0), N(x0 + sg * c, c)); sh.line(N(x0, hv), N(x0 + sg * c, hv - c))
+                sh.line(N(x0 + sg * c, 0), N(x0, c)); sh.line(N(x0 + sg * c, hv), N(x0, hv - c))
+                sh.line(M(x0 + sg * c, 0), M(x0 + sg * c, hh))                  # 主视图上坡口与平面的交线
             for x0_, nm_ in ((0, '左'), (L, '右')):
-                q = N(x0_, hv / 2); sh.leader((q[0], N(0, hv)[1]), '坡口 K45°', pref=[120 if x0_ == 0 else 60, 135 if x0_ == 0 else 45], h=2.5)
+                q = N(x0_ + (c / 2 if x0_ == 0 else -c / 2), hv - c / 2); sh.leader(q, '坡口 K45°', pref=[120 if x0_ == 0 else 60, 135 if x0_ == 0 else 45], h=2.5)
             q = N(L, hv / 2); kdet(sh, hv, (V.ox + pw + 30, V2.oy - 12), mark=((q[0] - 1, q[1]), max(hv / S * 1.3, 5)))
     # 截面
     cx = min(395, V.ox + pw + 45); cy = V.oy + hh / S / 2
@@ -1192,15 +1369,18 @@ def kdet(sh, hv, at, mark=None, n=2):
     sh.dim(P(0, c), P(0, c + rf), (xl, P(0, c)[1]), 90, land, (xl - 0.7 - TH / 2, P(0, c + rf)[1] + 2 + tw(land) / 2))
     sh.dim(P(0, 0), P(c, 0), (P(0, 0)[0], P(0, 0)[1] - 6), 0, fmt(c))
     sh.dim(P(Lx, 0), P(Lx, hv), (P(Lx, 0)[0] + 6, P(0, 0)[1]), 90, fmt(hv))
-    sh.adim(P(0, c), P(c, 0), P(0, -c * 0.2), P(c * 0.55, -c * 0.05), '45°')
-    sh.adim(P(0, c + rf), P(c, hv), P(0, hv + c * 0.2), P(c * 0.55, hv + c * 0.05), '45°')
+    # 坡口角：端面延长线(细实线)与坡口面之间的 45°(GB：角度尺寸界线沿径向引出，弧线圆心在角顶点)
+    ra = c * 0.8; s22, c22 = math.sin(math.radians(22.5)), math.cos(math.radians(22.5))
+    sh.line(P(0, c + rf), P(0, hv + c * 0.15), 'THIN'); sh.line(P(0, c), P(0, -c * 0.15), 'THIN')
+    sh.adim(P(0, c + rf), P(c, hv), P(0, hv), P(ra * s22, c + rf + ra * c22), '45°')
+    sh.adim(P(0, c), P(0, 0), P(c, 0), P(ra * s22, c - ra * c22), '45°')
     sh.text('I  ' + sc_txt(S), x0 + Lx / S / 2, P(0, hv)[1] + 7, 3.5)
     sh.text('K 形坡口：两面各 45°，钝边 %s，%s 端' % (land, '两' if n == 2 else '一'), x0 + Lx / S / 2, P(0, 0)[1] - 13, 2.5)
     sh.occ.add(xl - 8, P(0, 0)[1] - 16, P(Lx, 0)[0] + 10, P(0, hv)[1] + 10)
     if mark:
         (cx, cy), r = mark
         sh.circle((cx, cy), r, 'THIN')
-        sh.leader((cx + r * 0.7, cy + r * 0.7), 'I', pref=[45, 60, 30], arrow=False, h=3.5)
+        sh.leader((cx - r * 0.7, cy - r * 0.7), "I", pref=[235, 215, 135], arrow=False, h=3.5)
 
 
 # ======================= 轴测图补空(工程师 12-07 第 3 轮：三视图摆好后，用节点图/轴测图把图面铺满) =======================

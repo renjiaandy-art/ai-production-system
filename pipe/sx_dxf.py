@@ -101,6 +101,9 @@ def write_pdf(g, f, info):
     if info['flag']: fig.text(0.05, 0.94, '★ ' + (info['flag'][:70] + ('…（详见核对清单）' if len(info['flag']) > 70 else '')), color='red', fontsize=12)
     fig.savefig(f); plt.close(fig)
 # ---------- 主流程 ----------
+def fmt_n(v): return ('%.2f' % v).rstrip('0').rstrip('.')
+
+
 def main(code, hm_file, libroot):
     R = '%s/projects/%s' % (RKM, code); T = json.load(open('%s/work/%s.json' % (R, code))); root = T['root']
     hm = {(r['par'], r['find']): r for r in json.load(open(hm_file)).get(code, [])}
@@ -111,6 +114,11 @@ def main(code, hm_file, libroot):
         for r in p['parts']: pn_of[r['part_no'].split('-', 2)[-1]] = r['part_no']
     for d in ('out/dxf', 'out/prod/' + code, 'out/p3d/' + code): os.makedirs('%s/%s' % (R, d), exist_ok=True)
     prod, flat, index = {}, {}, []
+    ONLY = [x for x in os.environ.get('SX_ONLY', '').split(',') if x]   # 局部重出图(redraw.py)：只重画这些件，其余沿用上次结果
+    want = lambda path: not ONLY or path in ONLY
+    if ONLY:
+        md0 = '%s/mes/web/d/%s' % (R, code)
+        prod = json.load(open('%s/work/%s_prod.json' % (R, code))); flat = json.load(open(md0 + '/flat.json')); index = json.load(open(md0 + '/dxf_index.json'))
     PROC = json.load(open(R + '/process.json')) if os.path.exists(R + '/process.json') else {}
     def asm_parts(c):
         f = '%s/projects/%s/asm.json' % (RKM, c)
@@ -126,6 +134,8 @@ def main(code, hm_file, libroot):
     for par, k, qty, name in sxbom.plate_list(root):
         dno = par.get('dno') or par['code']; r = hm.get((dno, k['find']), {})
         path = k['path']; pn = pn_of.get(path) or '%s-%s-%s' % (code, par['code'], path)
+        if not want(path): continue
+        index = [i for i in index if i.get('pn') != pn]
         L, W, t = k['L'], k['W'], k['H']; flag = ''; src_txt = ''
         ovf = '%s/%s.json' % (ov_dir, pn)
         if os.path.exists(ovf):
@@ -158,6 +168,15 @@ def main(code, hm_file, libroot):
                 cls = c_; break
             if cls is None:
                 cls = 'D'; g = rect_geo(L, W); src_txt = 'BOM 下料尺寸'; flag = '只有外形：孔、缺口、折弯线待按原图补'
+        xh = (PROC.get('extra_holes') or {}).get(path); xnote = []
+        if xh:                                                          # 附加图加工孔(客户附加图，process.json extra_holes)：与原有孔重叠的不加，进核对清单
+            add, skip = [], []
+            for x_, y_ in xh['pts']:
+                hit = next(((c, rr) for c, rr in g['circles'] if math.hypot(c[0] - x_, c[1] - y_) < rr + xh['d'] / 2), None)
+                (skip if hit else add).append((x_, y_, hit))
+            g['circles'] = list(g['circles']) + [((x_, y_), xh['d'] / 2) for x_, y_, _ in add]
+            xnote.append('%d×Ø%s%s 孔按%s' % (len(add), fmt_n(xh['d']), (' ' + xh['tol']) if xh.get('tol') else '', xh.get('src', '附加图')))
+            if skip: flag = (flag + '；' if flag else '') + '附加图 Ø%s 孔 %d 处与原有孔重叠未加：%s' % (fmt_n(xh['d']), len(skip), '、'.join('(%g,%g)碰Ø%g' % (x_, y_, round(h[1] * 2, 1)) for x_, y_, h in skip))
         info = dict(name=k['zh'], dno=dno, find=k['find'], t=t, qty=qty, L=L, W=W, dxf=name, flag=flag, src_txt=src_txt)
         title = [name.replace('.DXF', ''), '%s  %s' % (src_txt, flag)]
         write_dxf(g, '%s/out/dxf/%s' % (R, name), title)
@@ -169,7 +188,7 @@ def main(code, hm_file, libroot):
             F = read_flat(base + '.dxf'); kg = round((F['poly'].area - sum(math.pi * r * r for _, _, r in F['circles'])) * t * 7.85e-6, 2)
             head = name.split(' - ', 1)[1].split(' ')[0]; fd = fold_of(path)
             pinfo = dict(name=k['zh'], dno=head, mat=(k.get('spec') or 'EN,S235JR').split(',')[-1].strip('_ '), t=t, qty=qty, kg=kg, fold=fd, tap=(PROC.get('tap') or {}).get(path),
-                         notes_extra=[])                 # 待核信息只进核对清单，不上生产图(工程师 12-08：零件图不能出现待核/见原图)
+                         notes_extra=xnote)              # 待核信息只进核对清单，不上生产图(工程师 12-08：零件图不能出现待核/见原图)
             proddraw.plate_drawing(base + '.dxf', base, pinfo)
             if pinfo.get('size'): files[0]['size'] = pinfo['size']
             bx0, by0, bx1, by1 = F['poly'].bounds; kd = None; cuts = None; flat_split = False
@@ -228,7 +247,7 @@ def main(code, hm_file, libroot):
         index.append(dict(pn=pn, dxf=name, cls=cls, src=src_txt, flag=flag, t=t, L=L, W=W, qty=qty, holes=len(g['circles']), bends=len(g['bends']), split=nsplit))
     def prof(n, mult):                                                  # 扁钢/铝管/圆钢：生产图(工程师 12-07：生产图要体现)
         for kd in n['kids']:
-            if kd['cls'] == 'raw' and kd.get('sec') in ('flat', 'alu', 'pipe', 'bar') and pn_of.get(kd['path']):
+            if kd['cls'] == 'raw' and kd.get('sec') in ('flat', 'alu', 'pipe', 'bar') and pn_of.get(kd['path']) and want(kd['path']):
                 pn = pn_of[kd['path']]; sz = (kd.get('size') or '').replace('OD', '').replace('Ø', ''); q2 = kd['qty'] * mult
                 head = sxbom.dxf_name(n, dict(kd, H=0), kd['qty']).split(' - ', 1)[1].split(' ')[0]
                 m = re.match(r'(\d+(?:\.\d+)?)[xX×](\d+(?:\.\d+)?)', sz)

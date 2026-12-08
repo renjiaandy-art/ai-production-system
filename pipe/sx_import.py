@@ -73,7 +73,8 @@ def install(R, code, name):
     shutil.copytree('%s/mes/web/d/%s' % (R, code), dst)
     subprocess.run([RKM + '/cadenv/bin/python3', HERE + '/dwprev.py', code], check=True)      # 原图预览图(看图不卡)
     ix = json.load(open(WEB + '/d/index.json')); old = next((p for p in ix if p['code'] == code), {}); ix = [p for p in ix if p['code'] != code]
-    ix.append(dict({'code': code, 'name': name, 'short': name.split(' ', 1)[-1]}, **({'sets': old['sets']} if old.get('sets') else {})))   # 重新导入保留套数(订单台数); json.dump(ix, open(WEB + '/d/index.json', 'w'), ensure_ascii=False)
+    ix.append(dict({'code': code, 'name': name, 'short': name.split(' ', 1)[-1]}, **({'sets': old['sets']} if old.get('sets') else {})))   # 重新导入保留套数(订单台数)
+    json.dump(ix, open(WEB + '/d/index.json', 'w'), ensure_ascii=False)
     cfg = json.load(open(RKM + '/loader.json')); B = 'http://127.0.0.1:8789'; H = {'Authorization': 'Bearer ' + cfg['node_token']}
     for p in json.load(open('%s/work/%s_payloads.json' % (R, code))):
         p['parts'] = [r for r in p['parts'] if r.get('route') and not r.get('excluded')]

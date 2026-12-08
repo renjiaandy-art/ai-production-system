@@ -134,3 +134,26 @@ details enlarged where they are crowded. Engineers judge the drawings against th
 - ✅ One-click export: `pipe/export_all.py <code>` → `<code>_全部资料.zip` (originals, production drawings, cutting DXF, BOM,
   routing sheet, review list); button 一键导出 on the BOM page; rebuilt on every import.
 
+
+
+## Flange holes around rectangular openings (engineer 12-08)
+
+- Opening: length × width, placed outside the flange-hole chain on the same side; one corner to the outer edges
+  (edge chain).
+- Uniform hole pattern: n × pitch = total each way, plus one hole to the opening edges.
+- Non-uniform: clockwise from the top-right hole, each neighbouring pair gets its horizontal + vertical pitch; stop when
+  all distinct rows/columns are covered; one hole to the opening edges. Chains sit outside the hole ring, inside the
+  plate; when a side is too tight they move to the opposite side (extension lines from the matching holes).
+- Only holes within a band of max(25 mm, 0.2 × opening size) belong to the opening's group.
+
+## Bevelled ends (flat bar, K-bevel)
+
+- Edge view: cone end — faces stop at c = (t − land)/2 from the end, slopes to the land; front view shows the edge
+  line at c. Leader "bevel K45°" points at the slope. Enlarged view I: land, c, thickness, two 45° between the end-face
+  extension line and the bevel face.
+
+## Extra holes from additional machining sheets
+
+- `process.json`: `"extra_holes": {"<path>": {"d": 12.5, "tol": "H11(+0.11/0)", "src": "...", "pts": [[x, y], ...]}}` in
+  flat-pattern coordinates. Overlaps with existing holes are skipped and flagged for review; the hole note is added
+  to the drawing's technical requirements.

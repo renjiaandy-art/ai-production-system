@@ -158,3 +158,26 @@ Source: the factory's engineers checked every BOM item of the 6 generated produc
     the gap between plates 4 and 5 is smaller at the bottom. With it the 560 strip 18 fits up to strip 17.
   - 5 mm higher holes in the middle support plate: confirmed as design.
 
+
+### Round 7b (12-08 evening) — engineer follow-ups
+
+- **Bevelled flat bar ends were drawn as a notch** (lines from the end corners inwards). A K-bevel end is a
+  *cone*: the top and bottom faces stop at depth c = (t − land)/2 from the end and slope to the land at the end face;
+  the front view also shows the bevel/face edge line at c from each end. The enlarged view measures each 45° between
+  the end-face extension line and the bevel face (small angle, not the reflex angle; ezdxf 3-point angular dims run
+  counter-clockwise from p1 to p2).
+- **Flange holes around a rectangular opening (non-uniform pitch)**: start at the top-right hole and go clockwise; for
+  each neighbouring pair give the horizontal and vertical pitch (skip zero); stop as soon as every distinct hole row and
+  column is dimensioned (symmetric rest needs no repeat). Then one hole to the opening edges (both directions).
+  Dimensions on the same side line up as one chain outside the hole ring (small inside), the opening L × W goes
+  outside the chain; if one side has no room inside the plate, put the chain on the opposite side using the matching
+  holes. Uniform patterns keep n × p = total.
+- Only holes in a narrow band around the opening belong to its flange group; other holes nearby are a separate group.
+- Centre lines must not pass through dimension numbers — move the number along the dimension line.
+- Additional machining drawings (customer "add. mach." sheets with a motor-size table) are applied as extra holes on
+  the flat pattern via `process.json` → `extra_holes`; holes that coincide with an existing larger hole are not added
+  and go to the review list for the engineer.
+- Working mode: the engineer keeps reviewing and sends findings; fix the finding **and the same kind of problem
+  everywhere**, then regenerate only what is affected with `pipe/redraw.py <code|all> <parts|*> [--asm]` (part
+  drawings → review list → optional 3D + weldment drawings → upload → export zip). A full import is only for BOM /
+  routing changes.
