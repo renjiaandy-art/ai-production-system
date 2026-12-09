@@ -203,7 +203,7 @@ def main(code, hm_file, libroot):
                 from shapely.geometry import box as _box
                 w_ = fs_['w']; P_ = F['poly']; X1, Y1 = bx1, by1
                 strips = [('A', _box(0, 0, X1, w_), 2, '上下条料(通长)'), ('B', _box(0, w_, w_, Y1 - w_), 2, '左右条料(夹在 A 之间)')]
-                os.remove('%s/out/dxf/%s' % (R, name)); files = [{'f': pn, 'label': '组焊后整体(参考)', 'qty': qty, 'scale': '', 'size': 'A3', 'cut': False}]
+                os.remove('%s/out/dxf/%s' % (R, name)); files = [{'f': pn, 'label': '组焊总图', 'qty': qty, 'scale': '', 'size': 'A3', 'cut': False}]
                 for tag, bb, nq, lab in strips:
                     pc = P_.intersection(bb); x0_, y0_ = pc.bounds[0], pc.bounds[1]
                     d_ = ezdxf.new('R2010'); ms_ = d_.modelspace(); d_.layers.add('CUT', color=7)
@@ -217,6 +217,7 @@ def main(code, hm_file, libroot):
                     proddraw.plate_drawing(fo, fo[:-4], dict(pinfo, name='%s %s' % (k['zh'], lab), dno=h2, kg=kg2, qty=qty * nq,
                                            notes_extra=pinfo['notes_extra'] + ['本件为 %s 的组焊条料 %s(每件 %d 根)：A 上下通长、B 左右夹在 A 之间；对接处开坡口焊透、磨平，焊后钻底孔攻丝' % (head, tag, nq)]))
                     files.append({'f': '%s_%s' % (pn, tag), 'label': '条料 %s ×%d' % (tag, nq), 'qty': qty * nq, 'scale': '', 'size': 'A3', 'cut': True})
+                proddraw.frame_weld_drawing(base + '.dxf', base, pinfo, w_)   # 组焊总图：焊缝符号 + 跨焊缝孔距(工程师 12-09)
                 nsplit = 2
             if cuts:
                 if True:
