@@ -133,8 +133,8 @@ class Sheet:
         kw = dict(base=base, p1=p1, p2=p2, angle=angle, dimstyle='SX', dxfattribs={'layer': 'DIM'}, text=text)
         if loc: kw['location'] = loc
         self.m.add_linear_dim(**kw).render()
-    def adim(self, center, p1, p2, base, text='<>', ov=None):
-        try: self.m.add_angular_dim_3p(base=base, center=center, p1=p1, p2=p2, dimstyle='SX', text=text, override=ov, dxfattribs={'layer': 'DIM'}).render()
+    def adim(self, center, p1, p2, base, text='<>', ov=None, loc=None):
+        try: self.m.add_angular_dim_3p(base=base, center=center, p1=p1, p2=p2, dimstyle='SX', text=text, override=ov, location=loc, dxfattribs={'layer': 'DIM'}).render()
         except Exception: pass
     def _geo_near(self, at, tol=0.8):
         """at 附近的轮廓线方向(度，0~180)：引线不能顺着这条边引出"""
@@ -157,6 +157,13 @@ class Sheet:
             for v in ves:
                 t = v.dxftype()
                 if t == 'LINE': segs.append(((v.dxf.start[0], v.dxf.start[1]), (v.dxf.end[0], v.dxf.end[1])))
+                elif t == 'ARC':                                         # 角度尺寸的弧
+                    try:
+                        c_, r_ = v.dxf.center, v.dxf.radius; a0_, a1_ = v.dxf.start_angle, v.dxf.end_angle
+                        if a1_ < a0_: a1_ += 360
+                        pp = [(c_[0] + r_ * math.cos(math.radians(a0_ + (a1_ - a0_) * k / 8)), c_[1] + r_ * math.sin(math.radians(a0_ + (a1_ - a0_) * k / 8))) for k in range(9)]
+                        segs += list(zip(pp, pp[1:]))
+                    except Exception: pass
                 elif t in ('MTEXT', 'TEXT'):
                     try:
                         ip = v.dxf.insert; tx = v.plain_text() if t == 'MTEXT' else v.dxf.text; hh = v.dxf.char_height if t == 'MTEXT' else v.dxf.height
@@ -202,6 +209,7 @@ class Sheet:
                             sh_ = ((ex, ey), (xe, ey)); sl_ = (at, (ex, ey))
                             if any(_seg_box(p, q, b_, 0.6) for p, q in (sh_, sl_) for b_ in dboxes): continue      # 不穿尺寸数字
                             if any(_seg_box(p, q, box, 0.6) for p, q in dsegs): continue                          # 字不压尺寸线/界线
+                            if any(not (box[2] + 0.5 < b_[0] or box[0] - 0.5 > b_[2] or box[3] + 0.5 < b_[1] or box[1] - 0.5 > b_[3]) for b_ in dboxes): continue   # 字不压尺寸数字
                             if any(_seg_box(c, e_, (min(ex, xe) - 0.3, ey - 0.8, max(ex, xe) + 0.3, ey + 0.8), 0) for c, e_ in dsegs): continue   # 水平段不压、不贴尺寸线/界线
                             if strict == 2 and any(_seg_seg(sl_[0], sl_[1], c, e_) for c, e_ in dsegs): continue   # 斜线段也不穿
                             L_ = math.dist(at, (ex, ey)) or 1; a1 = (at[0] + (ex - at[0]) * 1.2 / L_, at[1] + (ey - at[1]) * 1.2 / L_)
@@ -1273,6 +1281,7 @@ def bend_view(sh, pos, L, t, degs, R, area, marks=None, title='折弯图', overa
                   (e[0] + n[0] * tk * 0.7 - u[0] * 0.7, e[1] + n[1] * tk * 0.7 - u[1] * 0.7), (e[0] + n[0] * (tk + 1.5), e[1] + n[1] * (tk + 1.5))]
             sh.pl(zz, layer='THIN')
     sh.occ.add(min(q[0] for q in Q) - 18, min(q[1] for q in Q) - 18, max(q[0] for q in Q) + 18, max(q[1] for q in Q) + 18)   # 连同四周尺寸/角度一起占位，轴测图不压上来
+    sh.occ.soft.add(len(sh.occ.r) - 1)                                  # 截面内外空白处可放引出标注(不压图形、尺寸时)
     sh.text(title + '  ' + sc_txt(S2), cx, ay1 - 4, h=3.5)
     cen = (sum(q[0] for q in Q) / len(Q), sum(q[1] for q in Q) / len(Q))
     skipseg = set(sub.get('nolab', ())) if sub else set(); skipv = set(); dets = []
@@ -1295,11 +1304,11 @@ def bend_view(sh, pos, L, t, degs, R, area, marks=None, title='折弯图', overa
             else: d_ = dict(i0=i0, i1=i1, nm=nm, vals=vals, sym=False); seen_.append(d_); dets.append(d_)
     angs = {}
     for i in range(1, len(Q) - 1):                                      # 各折弯处角度标注的方向(角平分线)和半径
-        c = Q[i]; p, q = Q[i - 1], Q[i + 1]; r = min(min(math.dist(c, p), math.dist(c, q)) * 0.4, 9)
+        c = Q[i]; p, q = Q[i - 1], Q[i + 1]; r = min(min(math.dist(c, p), math.dist(c, q)) * 0.5, 15)
         u = ((p[0] - c[0]) / math.dist(c, p), (p[1] - c[1]) / math.dist(c, p)); v = ((q[0] - c[0]) / math.dist(c, q), (q[1] - c[1]) / math.dist(c, q))
         a1, a2 = (u, v) if ((math.degrees(math.atan2(v[1], v[0]) - math.atan2(u[1], u[0]))) % 360) <= 180 else (v, u)
         mm = (a1[0] + a2[0], a1[1] + a2[1]); ml = math.hypot(*mm) or 1; angs[i] = ((mm[0] / ml, mm[1] / ml), r)
-    pend_ = []
+    pend_ = []; rlab = []
     for i in range(len(Q) - 1):
         p, q = Q[i], Q[i + 1]; dx, dy = q[0] - p[0], q[1] - p[1]; Ls = math.hypot(dx, dy) or 1
         nx, ny = -dy / Ls, dx / Ls; mid = ((p[0] + q[0]) / 2, (p[1] + q[1]) / 2)
@@ -1315,18 +1324,27 @@ def bend_view(sh, pos, L, t, degs, R, area, marks=None, title='折弯图', overa
         except Exception: pass
         if short: pend_.append(((mid[0] + nx * dist, mid[1] + ny * dist), txt, (nx, ny)))
     for i in range(1, len(Q) - 1):
-        c = Q[i]; p, q = Q[i - 1], Q[i + 1]; r = min(min(math.dist(c, p), math.dist(c, q)) * 0.4, 9)
+        c = Q[i]; p, q = Q[i - 1], Q[i + 1]; r = min(min(math.dist(c, p), math.dist(c, q)) * 0.5, 15)
         u = ((p[0] - c[0]) / math.dist(c, p), (p[1] - c[1]) / math.dist(c, p)); v = ((q[0] - c[0]) / math.dist(c, q), (q[1] - c[1]) / math.dist(c, q))
         a1, a2 = (u, v) if ((math.degrees(math.atan2(v[1], v[0]) - math.atan2(u[1], u[0]))) % 360) <= 180 else (v, u)
         mm = (a1[0] + a2[0], a1[1] + a2[1]); ml = math.hypot(*mm) or 1
         if nodim or i in skipv: continue
+        bis = (mm[0] / ml, mm[1] / ml); d0 = (c[0] - p[0], c[1] - p[1]); l0 = math.hypot(*d0) or 1     # 折弯内圆角 R：指到弯的内侧角(工程师 12-09：所有折弯处 R 都要标)
+        inner = (-d0[1] / l0 * bis[0] + d0[0] / l0 * bis[1]) > 0 and tt >= 0.7
+        ha = math.acos(max(-1, min(1, a1[0] * a2[0] + a1[1] * a2[1]))) / 2
+        rpt = (c[0] + bis[0] * (tt / max(math.sin(ha), 0.2) if inner else 0.15), c[1] + bis[1] * (tt / max(math.sin(ha), 0.2) if inner else 0.15))
+        ab_ = math.degrees(math.atan2(bis[1], bis[0])); sd = 1 if math.degrees(ha) > 30 else 0          # 角度数字偏到一边，R 引线走另一边(不打架)
+        rlab.append((rpt, ab_, sd))
         tight = r < (4.5 if sub else 6.5)                                # 角度弧太小：角度数字也用引线拉出
-        sh.adim(c, (c[0] + a1[0] * r, c[1] + a1[1] * r), (c[0] + a2[0] * r, c[1] + a2[1] * r), (c[0] + mm[0] / ml * r * 1.15, c[1] + mm[1] / ml * r * 1.15), ov={'dimtxt': 0.01} if tight else None)
+        tl = None
+        if sd and not tight: ta = math.radians(ab_ + 0.45 * math.degrees(ha)); tl = (c[0] + math.cos(ta) * (r + 2.6), c[1] + math.sin(ta) * (r + 2.6))
+        sh.adim(c, (c[0] + a1[0] * r, c[1] + a1[1] * r), (c[0] + a2[0] * r, c[1] + a2[1] * r), (c[0] + mm[0] / ml * r * 1.15, c[1] + mm[1] / ml * r * 1.15), ov={'dimtxt': 0.01} if tight else None, loc=tl)
         if tight:
             ang_ = math.degrees(math.acos(max(-1, min(1, a1[0] * a2[0] + a1[1] * a2[1]))))
             pend_.append(((c[0] + mm[0] / ml * r, c[1] + mm[1] / ml * r), '%s°' % fmt(round(ang_, 1)), (mm[0] / ml, mm[1] / ml)))
     for at_, tx_, nv in pend_:
         a0 = math.degrees(math.atan2(nv[1], nv[0])); sh.leader(at_, tx_, pref=[a0, a0 + 25, a0 - 25, a0 + 50, a0 - 50], arrow=False, dot=True)
+    for at_, ab, sd in rlab: sh.leader(at_, 'R%s' % fmt(R), pref=([ab - 25, ab - 32, ab - 18, ab - 40] if sd else []) + [ab + 30, ab - 30, ab + 55, ab - 55, ab, ab + 150, ab - 150])
     out = []
     for m in (marks or []):                                             # 展开坐标 → 成形图上的点(按各边外形长度比例)
         i = max(k for k in range(len(flat)) if ps[k] <= m + 1e-6) if m > 0 else 0; i = min(i, len(flat) - 1)
@@ -1456,7 +1474,7 @@ def profile_drawing(out_base, info):
         sh.line(P(0, 0), P(d, 0)); sh.line(P(uw - d, 0), P(uw, 0))
         sh.dim(P(0, uh), P(uw, uh), (P(0, uh)[0], P(0, uh)[1] + 8), 0, fmt(uw))
         sh.dim(P(0, 0), P(0, uh), (P(0, 0)[0] - 8, P(0, 0)[1]), 90, fmt(uh))
-        sh.leader(P(d + ur * 0.3, uh - d - ur * 0.3), 'R%s' % fmt(ur), pref=[-45])
+        sh.leader(P(d + ur * 0.3, uh - d - ur * 0.3), '2-R%s' % fmt(ur), pref=[-45])          # 两个弯同一个 R
         sh.text('折弯成形图  ' + sc_txt(Su), P(uw / 2, 0)[0], P(0, uh)[1] + 16, h=3.5)
         sh.occ.add(P(0, 0)[0] - 10, P(0, 0)[1], P(uw, 0)[0] + 2, P(0, uh)[1] + 18)
     notes = list(STD['tech_profile']) + (info.get('notes_extra') or [])

@@ -194,3 +194,10 @@ details enlarged where they are crowded. Engineers judge the drawings against th
 - **Assemblies made of one part** (e.g. a cover plate fitted at 2 places):
   - Each mounting place is its own occurrence (`3#0`, `3#1`). Assembly drawings and the web card show one set only.
   - If one set has a single part, no assembly drawing is made; the node points to the part drawing.
+
+## Bend radius on every bend in formed views (engineer 12-09) `[applied]`
+- Every bend vertex in a bend view, finished side view or corner detail view gets an inner-radius label, "R<inner R>", on a leader. The arrow touches the inside corner of the bend.
+- The owner's rule: every process step must carry all of its parameters on the drawing. For a bend that means R, angle, direction and position.
+- Angle arcs use radius = min(0.5 × shorter leg, 15 mm). When the included angle is over 60°, the angle number is shifted about 0.45 × half-angle off the bisector, and the R leader exits on the other side, so the two never touch.
+- Leaders may land in the blank area inside the bend view, but must not touch dimension text, dimension lines or angle arcs.
+- Corners covered by a detail view are labelled in the detail only. The U-shape handle view labels "2-R".
