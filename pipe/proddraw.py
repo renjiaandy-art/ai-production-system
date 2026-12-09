@@ -900,7 +900,7 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
         notes = []; notes_extra = ['本张为孔位图：只标圆孔位置和孔径；外形、开口、折弯尺寸及技术要求见第1张']
     keep = feature_xs(poly, circles, bends, ring, arc_pts, chamf)
     side_v = t > 0 and not bent and sel != 'B'
-    R_in = STD['bend_r'].get(fmt(t)) or (t + 1)
+    R_in = info.get('bend_r') or STD['bend_r'].get(fmt(t)) or (t + 1)   # 折弯内 R 以原图/客户三维为准(工程师 12-09)，没有才按板厚表
     vx_ = [(round(a, 1), round(b, 1)) for a, b in ring]; cs_ = [(round(x, 1), round(y, 1)) for x, y, r in circles]
     def mirr(pts, f): return not pts or sum(any(abs(f(p)[0] - q[0]) < 1.5 and abs(f(p)[1] - q[1]) < 1.5 for q in pts) for p in pts) >= 0.9 * len(pts)
     symx = mirr(vx_, lambda p: (W - p[0], p[1])) and mirr(cs_, lambda p: (W - p[0], p[1]))
@@ -1337,14 +1337,21 @@ def bend_view(sh, pos, L, t, degs, R, area, marks=None, title='折弯图', overa
         rlab.append((rpt, ab_, sd))
         tight = r < (4.5 if sub else 6.5)                                # 角度弧太小：角度数字也用引线拉出
         tl = None
-        if sd and not tight: ta = math.radians(ab_ + 0.45 * math.degrees(ha)); tl = (c[0] + math.cos(ta) * (r + 2.6), c[1] + math.sin(ta) * (r + 2.6))
+        if sd and not tight: ta = math.radians(ab_ + 0.62 * math.degrees(ha)); rt_ = max(r + 2.6, tw("R%s" % fmt(R), 2.5) + 9); tl = (c[0] + math.cos(ta) * rt_, c[1] + math.sin(ta) * rt_)
         sh.adim(c, (c[0] + a1[0] * r, c[1] + a1[1] * r), (c[0] + a2[0] * r, c[1] + a2[1] * r), (c[0] + mm[0] / ml * r * 1.15, c[1] + mm[1] / ml * r * 1.15), ov={'dimtxt': 0.01} if tight else None, loc=tl)
         if tight:
             ang_ = math.degrees(math.acos(max(-1, min(1, a1[0] * a2[0] + a1[1] * a2[1]))))
             pend_.append(((c[0] + mm[0] / ml * r, c[1] + mm[1] / ml * r), '%s°' % fmt(round(ang_, 1)), (mm[0] / ml, mm[1] / ml)))
     for at_, tx_, nv in pend_:
         a0 = math.degrees(math.atan2(nv[1], nv[0])); sh.leader(at_, tx_, pref=[a0, a0 + 25, a0 - 25, a0 + 50, a0 - 50], arrow=False, dot=True)
-    for at_, ab, sd in rlab: sh.leader(at_, 'R%s' % fmt(R), pref=([ab - 25, ab - 32, ab - 18, ab - 40] if sd else []) + [ab + 30, ab - 30, ab + 55, ab - 55, ab, ab + 150, ab - 150])
+    for at_, ab, sd in rlab:                                              # 半径标注(同原图)：从弯的内侧沿角平分线引一条细线，箭头顶在内角，R 字沿线写在内侧
+        u_ = (math.cos(math.radians(ab)), math.sin(math.radians(ab))); txt = 'R%s' % fmt(R); hR = 2.5; wR = tw(txt, hR)
+        Lr = wR + 4.5; e_ = (at_[0] + u_[0] * Lr, at_[1] + u_[1] * Lr)
+        sh.line(at_, e_, 'DIM'); sh.arrow(at_, e_, layer='DIM')
+        rot = ab if -90 < ab <= 90 else ab - 180; nrm = (-math.sin(math.radians(rot)), math.cos(math.radians(rot)))
+        m_ = (at_[0] + u_[0] * (2.6 + wR / 2) + nrm[0] * (hR * 0.5 + 0.6), at_[1] + u_[1] * (2.6 + wR / 2) + nrm[1] * (hR * 0.5 + 0.6))
+        sh.text(txt, m_[0], m_[1], h=hR, rot=rot, layer='DIM', occ=False)
+        sh.tocc.append((m_[0] - wR / 2 - 0.5, m_[1] - wR / 2 - 0.5, m_[0] + wR / 2 + 0.5, m_[1] + wR / 2 + 0.5)); sh.lsegs.append((at_, e_))
     out = []
     for m in (marks or []):                                             # 展开坐标 → 成形图上的点(按各边外形长度比例)
         i = max(k for k in range(len(flat)) if ps[k] <= m + 1e-6) if m > 0 else 0; i = min(i, len(flat) - 1)
@@ -1579,7 +1586,7 @@ def split_overview(dxf_in, out_base, info, kind, cuts, piece_names):
             if rot and kind == 'h': dd = dd[::-1]
             rc = (V.ox + W / S + 30, max(bot + 4, V.oy - 45), sh.PW - 8, sh.PH - 14)
             if rc:
-                Lb = W if kind == 'v' else H; R_in = {3: 4, 4: 5, 5: 6, 6: 8}.get(int(round(t)), max(t, 2) * 1.3)
+                Lb = W if kind == 'v' else H; R_in = info.get('bend_r') or {3: 4, 4: 5, 5: 6, 6: 8}.get(int(round(t)), max(t, 2) * 1.3)
                 bv = bend_view(sh, [bends[i][1] for i in order], Lb, t, dd, R_in, (rc[0], rc[1] + 8, rc[2], rc[3]), marks=cs, title='成品侧视图(拼焊、折弯后)', overall=True, cdet=True)
                 da = (rc[0], bot + 6, rc[2], min(q[1] for q in bv['Q']) - 30); nd = len(bv['dets'])
                 for j, d_ in enumerate(bv['dets']):                     # 局部放大图：短边 + 两侧各带一段相邻边(截断)

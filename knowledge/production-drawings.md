@@ -215,3 +215,6 @@ details enlarged where they are crowded. Engineers judge the drawings against th
   - When the bar is drawn broken, the break sits between the first and last hole, so both end holes stay visible.
 - **Routing:** a `"tap"` entry adds DRILL then TAP (before QC). `"op_notes"` puts the per-step parameters on the process card.
 - **`redraw.py <code> <paths> --route`** reruns route refinement, gen_book, 3D, asm_draw and the BOM sheet, then pushes routes to MES, with no full re-import.
+- **Update 12-09 (engineer):**
+  - **R goes on the bend side.** A shouldered leader could be read as an outer radius, so R now uses the radius-dimension style from the customer's originals: a short thin line from inside the bend along the bisector, arrow on the inner corner, "R6" written along the line. The angle number moves along its arc (about 0.62 × half-angle off the bisector, at least 9 mm out) so it stays clear of the R line.
+  - **R value comes from the original drawing or customer STEP, not the thickness table.** Per-part `"bend_r": {"<path>": R}` in process.json. Example: the housing shell, t4, is R6 per the original and the STEP (cylindrical faces 6/10); parts 3, 6 and 7, t4, are R5. Measure the STEP cylinders (inner/outer pair differing by t) when the original has no text layer.
