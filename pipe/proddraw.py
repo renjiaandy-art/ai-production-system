@@ -1375,6 +1375,13 @@ def profile_drawing(out_base, info):
     if L / S > avail:
         e = min(L * 0.3, max(70 * S, hh * 2.2 + 40 * S, max(abs(math.tan(math.radians(a))) * hh for a in ends) + 50 * S))
         brk = [(e, L - e)]
+    ph0 = info.get('holes') if k == 'flat' else None                     # 有孔：断开处放在首尾孔之间，两端的孔都看得见
+    if ph0 and L / S > avail:
+        n0, p0 = int(ph0['n']), float(ph0['pitch']); x00 = (L - (n0 - 1) * p0) / 2; mg = min(45.0, p0 / 3)
+        if n0 > 1 and (x00 + mg) * 2 < L - 20:
+            e1, e2 = x00 + mg, L - x00 - mg
+            while (L - (e2 - e1)) / S > avail - 10 and S < 50: S = SCALES[SCALES.index(S) + 1]
+            brk = [(e1, e2)]
     V = View(S, brk, gap=6); pw = V.width(L)
     top = k == 'flat'                                                   # 扁钢加俯视图(看厚度/坡口)
     nh = notes_h(list(STD['tech_profile']) + (info.get('notes_extra') or []) + ['x'] * 2)
@@ -1423,6 +1430,25 @@ def profile_drawing(out_base, info):
             else:
                 sh.adim(c, (c[0] + v1[0] * r, c[1] + v1[1] * r), (c[0] + v2[0] * r, c[1] + v2[1] * r), (c[0] + mm[0] / ml * r * 1.15, c[1] + mm[1] / ml * r * 1.15))
     sh.dim(M(L, 0) if not ends[-1] else M(max(xr(0), xr(hh)), 0), M(L, hh) if not ends[-1] else M(max(xr(0), xr(hh)), hh), (V.ox + pw + 8, V.oy), 90, ('Ø' if k != 'flat' else '') + fmt(hh))
+    ph = info.get('holes') if k == 'flat' else None                      # 扁钢上的螺纹盲孔(工程师 12-09：件1.11/1.12 按打压螺孔布置图加 M8↧8/10)
+    hx = []
+    if ph:
+        n_, p_ = int(ph['n']), float(ph['pitch']); x0_ = (L - (n_ - 1) * p_) / 2; hx = [x0_ + i_ * p_ for i_ in range(n_)]
+        yh = hh - float(ph['edge']); dM = float(ph['tap'][1:]); dd = float(ph.get('drill_d') or TAPDRILL.get(ph['tap'], dM * 0.85))
+        vis = [x for x in hx if not any(a < x < b for a, b in brk)]
+        for x in vis:
+            c_ = M(x, yh); sh.circle(c_, dd / 2 / S); sh.m.add_arc(c_, dM / 2 / S, 0, 270, dxfattribs={'layer': 'THIN'})
+            e_ = dM / 2 / S + 1.5; sh.line((c_[0] - e_, c_[1]), (c_[0] + e_, c_[1]), 'CENTER'); sh.line((c_[0], c_[1] - e_), (c_[0], c_[1] + e_), 'CENTER')
+        by = V.oy + hh / S + 7
+        sh.dim(M(0, hh), M(hx[0], yh), (V.ox, by), 0, fmt(round(hx[0], 1)))
+        if n_ > 1: sh.dim(M(hx[0], yh), M(hx[-1], yh), (V.ox, by), 0, '%d×%s=%s' % (n_ - 1, fmt(p_), fmt((n_ - 1) * p_)))
+        sh.dim(M(hx[-1], yh), M(L, hh), (V.ox, by), 0, fmt(round(L - hx[-1], 1)))
+        sh.dim(M(hx[0], yh), M(hx[0], hh), (M(hx[0], 0)[0] - 7, V.oy), 90, fmt(ph['edge']))
+        sh.occ.add(V.ox, V.oy + hh / S, V.ox + pw, by + TH + 2)
+        lab = '%d-%s↧%s 孔↧%s' % (n_, ph['tap'], fmt(ph['thread_depth']), fmt(ph['drill_depth']))
+        sh.leader((M(vis[0], yh)[0] + dM / 2 / S * 0.7, M(vis[0], yh)[1] - dM / 2 / S * 0.7), lab, pref=[-45, -135, -60])
+        info['notes_extra'] = (info.get('notes_extra') or []) + ['%d-%s 螺纹盲孔：底孔 Ø%s 钻深 %s，螺纹深 %s；孔在 %s 宽面上，孔中心距%s %s%s' % (
+            n_, ph['tap'], fmt(dd), fmt(ph['drill_depth']), fmt(ph['thread_depth']), fmt(hh), ph.get('edge_ref') or '一侧长边', fmt(ph['edge']), ('；' + ph['note']) if ph.get('note') else '')]
     # 俯视(扁钢厚度)
     if top:
         hv = info['h']; V2 = View(S, brk, gap=6); V2.ox = V.ox; V2.oy = V.oy - 30 - hv / S
@@ -1436,6 +1462,11 @@ def profile_drawing(out_base, info):
         for a, b in brk:
             for x in (a, b): sh.wave(N(x, 0)[0], N(0, 0)[1] - 1.5, N(0, hv)[1] + 1.5)
         sh.dim(N(L, 0), N(L, hv), (V2.ox + pw + 8, V2.oy), 90, fmt(hv), (V2.ox + pw + 8 - 0.7 - TH / 2, V2.oy + hv / S + 2 + tw(fmt(hv)) / 2) if hv / S < 8 else None)
+        for x in [x for x in hx if not any(a < x < b for a, b in brk)]:   # 盲孔：虚线画底孔深、螺纹深(从正面钻进)
+            dr = float(ph['drill_depth']); tr = float(ph['thread_depth'])
+            for sx_ in (-1, 1):
+                sh.line(N(x + sx_ * dd / 2, 0), N(x + sx_ * dd / 2, dr), 'HIDDEN'); sh.line(N(x + sx_ * dM / 2, 0), N(x + sx_ * dM / 2, tr), 'HIDDEN')
+                sh.line(N(x + sx_ * dd / 2, dr), N(x, dr + dd / 2 * 0.6), 'HIDDEN')
         sh.occ.add(V2.ox, V2.oy, V2.ox + pw, V2.oy + hv / S)
         if bevel:                                                       # K 形坡口：两端在厚度方向两侧各开 45°，中间留钝边 2~3
             for x0, sg in ((0, 1), (L, -1)):

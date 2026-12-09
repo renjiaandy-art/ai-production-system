@@ -201,3 +201,17 @@ details enlarged where they are crowded. Engineers judge the drawings against th
 - Angle arcs use radius = min(0.5 × shorter leg, 15 mm). When the included angle is over 60°, the angle number is shifted about 0.45 × half-angle off the bisector, and the R leader exits on the other side, so the two never touch.
 - Leaders may land in the blank area inside the bend view, but must not touch dimension text, dimension lines or angle arcs.
 - Corners covered by a detail view are labelled in the detail only. The U-shape handle view labels "2-R".
+
+## Tapped blind holes on flat bars (engineer 12-09) `[applied]`
+- The project's `process.json` declares them:
+  - `"profile_holes": {"<path>": {"tap":"M8","thread_depth":8,"drill_depth":10,"drill_d":6.8,"n":9,"pitch":330,"edge":33.5,"edge_ref":"<which edge>","note":"..."}}`
+  - Holes are spaced symmetrically about the bar's mid-length.
+- **Drawing:**
+  - Front view: thick minor-diameter circle plus a thin 3/4 major-diameter arc (GB thread end view).
+  - Dimensions: end – n×pitch – end, plus the edge offset.
+  - Leader: "n-M8↧8 孔↧10".
+  - Thickness view: hidden lines for drill depth (with 118° tip) and thread depth.
+  - Technical requirement line: tap drill diameter, drill depth, thread depth, which face, which edge.
+  - When the bar is drawn broken, the break sits between the first and last hole, so both end holes stay visible.
+- **Routing:** a `"tap"` entry adds DRILL then TAP (before QC). `"op_notes"` puts the per-step parameters on the process card.
+- **`redraw.py <code> <paths> --route`** reruns route refinement, gen_book, 3D, asm_draw and the BOM sheet, then pushes routes to MES, with no full re-import.

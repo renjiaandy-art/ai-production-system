@@ -95,11 +95,16 @@ def main(code):
                     why.append('坡口焊接：打坡口，下料长度 +%d（焊接收缩）%s' % (SHRINK, ('；' + P['bevel'][path]) if P['bevel'][path] else ''))
                     if r.get('dim_l'): r['note'] = (r.get('note') or '') + ' · 坡口焊接下料长 %d(+%d)' % (r['dim_l'] + SHRINK, SHRINK)
                 if path in (P.get('tap') or {}) and 'TAP' not in rt:
-                    rt.insert(len(rt) - (1 if rt and rt[-1] == 'QC' else 0), 'TAP'); why.append('螺纹孔 %s：攻丝' % P['tap'][path])
+                    k = len(rt) - (1 if rt and rt[-1] == 'QC' else 0)
+                    if 'DRILL' not in rt: rt.insert(k, 'DRILL'); k += 1                     # 盲孔螺纹：先钻底孔再攻丝(工程师 12-09)
+                    rt.insert(k, 'TAP'); why.append('螺纹孔 %s：钻底孔、攻丝' % P['tap'][path])
             if ops: r['op_notes'] = ops
             if path in (P.get('op_notes') or {}): r['op_notes'] = dict(r.get('op_notes') or {}, **P['op_notes'][path])
             if rt != (r.get('route') or []) or why:
-                r['route'] = rt; r['route_why'] = '；'.join([x for x in [r.get('route_why')] + why if x]); n += 1
+                ws = []
+                for x in ((r.get('route_why') or '').split('；') + [y for w_ in why for y in w_.split('；')]):   # 重跑不重复累加
+                    if x and x not in ws: ws.append(x)
+                r['route'] = rt; r['route_why'] = '；'.join(ws); n += 1
     json.dump(pays, open(pf, 'w'), ensure_ascii=False, indent=0)
     print(code, '工艺路线细化', n, '件')
 

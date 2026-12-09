@@ -253,7 +253,7 @@ def main(code, hm_file, libroot):
                 m = re.match(r'(\d+(?:\.\d+)?)[xX×](\d+(?:\.\d+)?)', sz)
                 inf = dict(L=kd['L'], name=kd['zh'], dno=head, mat=(kd.get('spec') or '').split(',')[-1].strip('_ '), qty=q2, kg=kd.get('uw') or 0,
                            bevel=('K' if kd['path'] in (PROC.get('bevel') or {}) else None), ends=(PROC.get('profile_ends') or {}).get(kd['path']), notes_extra=[x for x in [(PROC.get('profile_notes') or {}).get(kd['path'])] if x])
-                if kd['sec'] == 'flat' and m: inf.update(kind='flat', b=float(m.group(1)), h=float(m.group(2)))
+                if kd['sec'] == 'flat' and m: inf.update(kind='flat', b=float(m.group(1)), h=float(m.group(2)), holes=(PROC.get('profile_holes') or {}).get(kd['path']))
                 elif kd['sec'] in ('alu', 'pipe') and m: inf.update(kind='tube', od=float(m.group(1)), wall=float(m.group(2)))
                 elif kd['sec'] == 'bar' and re.match(r'^[\d.]+$', sz): inf.update(kind='bar', d=float(sz), ushape=((PROC.get('profile_shape') or {}).get(kd['path']) or {}).get('u'))
                 else: continue
