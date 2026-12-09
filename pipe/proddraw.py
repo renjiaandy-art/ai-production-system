@@ -653,7 +653,7 @@ def chain_walk(pts, xs, ys, M=None):
     return items
 
 
-def ring_dims(sh, M, items, pts, pool=(), WH=None, outer=()):
+def ring_dims(sh, M, items, pts, pool=(), WH=None, outer=(), noflip=False):
     """法兰孔尺寸(工程师 12-08)：按所在一侧摆到孔组外面；同侧的排成一条链，重叠的往外挪一层；
     这一侧挤(要挪远)时，用对面同坐标的孔/方孔角引尺寸界线，摆到对面(对称孔组常见)"""
     P = [M(*p) for p in pts]; px0, px1 = min(p[0] for p in P), max(p[0] for p in P); py0, py1 = min(p[1] for p in P), max(p[1] for p in P)
@@ -713,7 +713,7 @@ def ring_dims(sh, M, items, pts, pool=(), WH=None, outer=()):
     merged = {}
     for (ax_, side), its in rows.items():
         st0 = first_free(ax_, side, lanes_of(its)[0], 0); st1 = first_free(ax_, -side, lanes_of(its)[0], 0)
-        if st1 + 1 < st0:                                           # 对面空：换到对面，尺寸界线从对面同坐标的孔引出
+        if st1 + 1 < st0 and not noflip:                            # 对面空：换到对面，尺寸界线从对面同坐标的孔引出
             its = [(lo, hi, mate(pa, ax_, -side), mate(pb, ax_, -side), t_) for lo, hi, pa, pb, t_ in its]; side = -side
         for it in its:
             if not any(abs(it[0] - q[0]) < 0.05 and abs(it[1] - q[1]) < 0.05 for q in merged.get((ax_, side), [])): merged.setdefault((ax_, side), []).append(it)
@@ -799,6 +799,58 @@ def ring_dims(sh, M, items, pts, pool=(), WH=None, outer=()):
             sh.leader(at, t_, pref=pf, arrow=False, dot=False, layer='DIM'); sh.tocc.append(b_)   # 尺寸数字引出：细实线(黑)，数字下有横线，不用蓝色引线(工程师 12-09)
 
 
+def flange_dims(sh, M, S, pts, c4, WH, holes=()):
+    """方孔 + 一圈法兰孔(RJ 12-09 手绘示意)：
+    - 方孔画横竖中心线(伸出孔圈)；
+    - 上排孔：方孔左边 → 各孔 → 方孔右边，一条链；右列孔：方孔上边 → 各孔 → 方孔下边，一条链；
+    - 上排孔到方孔上边、右列孔到方孔右边，各贴着孔标一个小尺寸；
+    - 方孔宽标在下面、高标在左边；孔径 n-Ød 引出；数字写不下的用引线拉出(ring_dims 里处理)"""
+    ra0, rb0 = min(q[0] for q in c4), min(q[1] for q in c4); ra1, rb1 = max(q[0] for q in c4), max(q[1] for q in c4)
+    cx, cy = (ra0 + ra1) / 2, (rb0 + rb1) / 2
+    top = [p for p in pts if p[1] > rb1 + 0.3]; bot = [p for p in pts if p[1] < rb0 - 0.3]
+    rgt = [p for p in pts if p[0] > ra1 + 0.3]; lft = [p for p in pts if p[0] < ra0 - 0.3]
+    row, ey, oy = (top, rb1, rb0) if top else (bot, rb0, rb1)          # 孔链那一边 / 方孔宽标在对面
+    col, ex, ox = (rgt, ra1, ra0) if rgt else (lft, ra0, ra1)
+    allx = [p[0] for p in pts] + [ra0, ra1]; ally = [p[1] for p in pts] + [rb0, rb1]; e = 3 * S
+    a_, b_ = M(min(allx) - e, cy), M(max(allx) + e, cy); sh.line(a_, b_, 'CENTER')            # 中心线先画：数字要避开它
+    a_, b_ = M(cx, min(ally) - e), M(cx, max(ally) + e); sh.line(a_, b_, 'CENTER')
+    def chain(ax_, ps, e0, e1, fix):
+        key = 0 if ax_ == 'x' else 1; vs = sorted(set(round(p[key], 2) for p in ps))
+        q = [((e0, fix) if ax_ == 'x' else (fix, e0))]
+        for v in vs: q.append(min(ps, key=lambda p: abs(p[key] - v)))
+        q.append(((e1, fix) if ax_ == 'x' else (fix, e1))); q = sorted(q, key=lambda p: p[key])
+        return [(ax_, a, b) for a, b in zip(q, q[1:]) if abs(b[key] - a[key]) > 0.3]
+    items = []
+    if row: items += chain('x', row, ra0, ra1, ey)
+    if col: items += chain('y', col, rb0, rb1, ex)
+    other_r = bot if row is top else top; other_c = lft if col is rgt else rgt                # 对边孔位和这边不一样(不对称)：对边也标一条链
+    if other_r and sorted(round(p[0]) for p in other_r) != sorted(round(p[0]) for p in row): items += chain('x', other_r, ra0, ra1, oy)
+    if other_c and sorted(round(p[1]) for p in other_c) != sorted(round(p[1]) for p in col): items += chain('y', other_c, rb0, rb1, ox)
+    outer = [('x', (ra0, oy), (ra1, oy)), ('y', (ox, rb0), (ox, rb1))]   # 方孔宽、高：标在孔链对面
+    n0 = len(sh.tocc); ring_dims(sh, M, items + outer, list(pts) + [(ra0, rb0), (ra1, rb1)], pool=c4, WH=None, noflip=True)   # 法兰尺寸可以标到板外(尺寸本来就该在零件外面)；按示意图：链在上/右，宽高在下/左，不翻边
+    def offset(p, ax_, edge):                                         # 孔到方孔边的小尺寸，贴着孔标
+        h_ = next((r for x, y, r in holes if abs(x - p[0]) < 0.3 and abs(y - p[1]) < 0.3), 0) if holes and len(holes[0]) > 2 else 0
+        g = h_ / S + 2.5; t_ = fmt(abs((p[1] if ax_ == 'y' else p[0]) - edge))
+        if ax_ == 'y': pa, pb = M(*p), M(p[0], edge); base = (pa[0] + g, pa[1]); ang = 90; L_ = abs(pa[1] - pb[1]); at = (base[0], (pa[1] + pb[1]) / 2)
+        else: pa, pb = M(*p), M(edge, p[1]); base = (pa[0], pa[1] + g); ang = 0; L_ = abs(pa[0] - pb[0]); at = ((pa[0] + pb[0]) / 2, base[1])
+        bx_ = (min(pa[0], pb[0], base[0]) - 0.5, min(pa[1], pb[1], base[1]) - 0.5, max(pa[0], pb[0], base[0]) + 0.5, max(pa[1], pb[1], base[1]) + 0.5)
+        if L_ > tw(t_) + 3: sh.dim(pa, pb, base, ang, t_); sh.tocc.append(bx_); return
+        sh.m.add_linear_dim(base=base, p1=pa, p2=pb, angle=ang, dimstyle='SX', text=t_, override={'dimtxt': 0.01, 'dimtix': 1}, dxfattribs={'layer': 'DIM'}).render()
+        sh.leader(at, t_, pref=([60, 120, 45, 135] if ax_ == 'y' else [30, 150, 45, -30]), arrow=False, dot=True, layer='DIM'); sh.tocc.append(bx_)   # 写不下：数字用细引线拉出(RJ 12-09)
+    if row: offset(min(row, key=lambda p: abs(p[0] - cx)), 'y', ey)    # 上排中间那个孔 → 方孔上边
+    if col: offset(max(col, key=lambda p: p[1]), 'x', ex)              # 右列最上面那个孔 → 方孔右边
+    if holes and len(holes[0]) > 2:                                   # 孔径：n-Ød(这一圈的孔数)，引线拉到空白处
+        rs = [r for x, y, r in holes if any(abs(x - p[0]) < 0.3 and abs(y - p[1]) < 0.3 for p in pts)]
+        if rs:
+            ds = [round(2 * r, 1) for r in rs]; d = max(set(ds), key=ds.count); n = sum(1 for x in ds if abs(x - d) < 0.15); tol = STD['hole_tol']['default']   # 孔径按 0.1 归并(6.79/6.81 是同一种孔)
+            lab = ('%d-Ø%s' % (n, fmt(d))) + (' ' + tol if tol else '')
+            hp = max(pts, key=lambda p: p[0] - p[1]); c_ = M(*hp); r_ = d / 2 / S              # 右下角的孔：45° 往右下拉到所有尺寸外面，再水平折线写孔径
+            yb = min([b[1] for b in sh.tocc[n0:]] + [c_[1]]) - 3; k = c_[1] - yb
+            a0 = (c_[0] + r_ * 0.71, c_[1] - r_ * 0.71); kn = (c_[0] + k, yb); w_ = tw(lab) + 1.5
+            sh.m.add_leader([kn, a0], dimstyle='SX', dxfattribs={'layer': 'LEAD'}); sh.line(kn, (kn[0] + w_, kn[1]), 'LEAD')
+            sh.text(lab, kn[0] + 0.6, kn[1] + 0.6, h=TH, align='BOTTOM_LEFT'); sh.tocc.append((kn[0], kn[1], kn[0] + w_, kn[1] + TH + 1))
+
+
 def local_dims(sh, V, S, local, brk=(), WH=None, holes=()):
     """孔组/内矩形孔的局部尺寸：贴着这一组、朝板内侧分层摆放(小的在里大的在外)，基准孔到外边由边链给出(工程师 12-08)"""
     W_, H_ = WH or (1e9, 1e9); M = V.M
@@ -808,13 +860,17 @@ def local_dims(sh, V, S, local, brk=(), WH=None, holes=()):
         if kind == 'rect' and any(r_ in pts for r_ in rh_refs): continue      # 带法兰孔的方孔：长宽随法兰孔一起摆(在孔距链外侧)
         if kind == 'rect':                                              # 单独方孔(或孔阵围着的方孔)：长宽贴着方孔外侧摆，避开孔、已有尺寸
             (ra0, rb0), (ra1, rb1) = pts[0], pts[3]; bd = max(25.0, 0.2 * max(ra1 - ra0, rb1 - rb0))
-            near = [q for q in holes if math.hypot(max(ra0 - q[0], 0, q[0] - ra1), max(rb0 - q[1], 0, q[1] - rb1)) <= bd]
+            near = [(q[0], q[1]) for q in holes if math.hypot(max(ra0 - q[0], 0, q[0] - ra1), max(rb0 - q[1], 0, q[1] - rb1)) <= bd]
             ring_dims(sh, M, [], list(pts) + near, pool=pts, WH=WH, outer=[('x', pts[0], pts[1]), ('y', pts[0], pts[2])])
             continue
         xs = cluster([p[0] for p in pts]); ys = cluster([p[1] for p in pts])
         x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys); w, h = x1 - x0, y1 - y0
         sx = 'b' if (y0 + y1) / 2 > H_ / 2 else 't'                         # 朝板中间那一侧
         sy = 'l' if (x0 + x1) / 2 > W_ / 2 else 'r'
+        if kind == 'rect_holes':                                        # RJ 12-09 手绘：方孔法兰孔按示意图标法
+            c4f = next((c4 for k4, _, c4 in local if k4 == 'rect' and ref in c4), None)
+            small = c4f and WH and WH[0] < 1e8 and (max(q[0] for q in c4f) - min(q[0] for q in c4f)) < 0.6 * WH[0] and (max(q[1] for q in c4f) - min(q[1] for q in c4f)) < 0.6 * WH[1]
+            if small: flange_dims(sh, M, S, pts, c4f, WH, holes); continue          # 方孔占满整块板的是「框」(如进/出风口框)：不按法兰示意图，仍用原标法
         if kind == 'rect_holes' or (kind == 'holes' and len(xs) >= 3 and len(ys) >= 2 and runs(xs) and (len(ys) < 3 or runs(ys))):
             # 法兰孔：相邻两孔的水平、竖直孔距各标一个；rect_holes 再标一个孔到矩形孔两边(ref=矩形孔角点)
             P_ = sorted(pts); h0 = min(pts, key=lambda p: math.dist(p, ref)) if ref else P_[0]
@@ -1128,7 +1184,7 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
         c_ = M(rnd[0], rnd[1]); sh.m.add_diameter_dim(center=c_, radius=rnd[2] / S, angle=135, text='Ø%s' % fmt(round(2 * rnd[2], 1)), dimstyle='SX', dxfattribs={'layer': 'DIM'}).render()
         e_ = rnd[2] / S + 3; sh.line((c_[0] - e_, c_[1]), (c_[0] + e_, c_[1]), 'CENTER'); sh.line((c_[0], c_[1] - e_), (c_[0], c_[1] + e_), 'CENTER')
     odets = odets_by.get(S, []) if ann and any(a[0] == 'odet' for a in ann) else []
-    local_dims(sh, V, S, [e for e in local if not any(e is x for g in odets for x in g) and not any(e is x for x in edge_rect)], brk, (W, H), holes=[(x, y) for x, y, r in circles])
+    local_dims(sh, V, S, [e for e in local if not any(e is x for g in odets for x in g) and not any(e is x for x in edge_rect)], brk, (W, H), holes=list(circles))
     # ---- 板厚标记(放在件内空处) ----
     s_t = '(t=%s)' % fmt(t); wt = tw(s_t, 3) * S; ht = 3 * S
     for fx, fy in (() if rnd else ((0.97, 0.04), (0.5, 0.04), (0.97, 0.9), (0.04, 0.04), (0.5, 0.5))):   # 圆形件不写(板厚见侧视图)
@@ -1252,7 +1308,7 @@ def opening_detail(sh, poly, circles, ents, nm, bx_, V, S, WH):
     sh.circle(Vd.M(cx, cy), r / Sd, 'THIN'); hin = []
     for x, y, rr in circles:
         if math.dist((x, y), (cx, cy)) < r - rr:
-            c_ = Vd.M(x, y); sh.circle(c_, rr / Sd); hin.append((x, y))
+            c_ = Vd.M(x, y); sh.circle(c_, rr / Sd); hin.append((x, y, rr))
             if rr / Sd > 2.2: e = rr / Sd + 1.5; sh.line((c_[0] - e, c_[1]), (c_[0] + e, c_[1]), 'CENTER'); sh.line((c_[0], c_[1] - e), (c_[0], c_[1] + e), 'CENTER')
     sh.occ.add(Vd.M(cx - r, cy - r)[0], Vd.M(cx - r, cy - r)[1], Vd.M(cx + r, cy + r)[0], Vd.M(cx + r, cy + r)[1])
     for e in ents:

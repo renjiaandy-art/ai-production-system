@@ -263,3 +263,18 @@ details enlarged where they are crowded. Engineers judge the drawings against th
   - Standalone bend views are rotated so one edge is horizontal or vertical, choosing the orientation that gives the largest scale (0910 1.1_2 went from 1:25 to 1:5).
 - **Profiles:** no isometric for tubes/bars with mitred ends (the generated mesh was wrong).
 - **M8↧8/10 bottom-frame holes** are now in all 6 projects (process.json `profile_holes`, symmetric per bar, offsets from the engineer's photos).
+
+### Rectangular opening with a ring of flange holes (owner sketch, 12-09)
+Status: **in use** (`flange_dims` in `pipe/proddraw.py`; used in the main view and in the opening detail view)
+- Draw the openings horizontal and vertical **centre lines**, extending past the hole ring.
+### Rectangular opening with a ring of flange holes (owner sketch, 12-09)
+Status: **in use** (`flange_dims` in `pipe/proddraw.py`; used in the main view and in the opening detail view)
+- Draw the opening's horizontal and vertical **centre lines**, extending past the hole ring.
+- **Top row:** one chain from the opening's left edge → each hole → the right edge.
+- **Right column:** one chain from the top edge → each hole → the bottom edge.
+- If the opposite row or column is not symmetric, chain it too.
+- Add one small dimension from the top row to the opening's top edge (at the middle hole), and one from the right column to the right edge (at its top hole). Place each right next to the hole.
+- Put the opening width **below** and the height **on the left**. Never flip these to the chain side.
+- These dimensions may sit outside the plate outline.
+- Label the hole size as `n-Ød tol`, with n counting this ring only. Use a leader at 45° from the bottom-right hole, run out past all dimensions, then a horizontal shoulder.
+- Any number that does not fit between its extension lines is pulled out with a thin leader.
