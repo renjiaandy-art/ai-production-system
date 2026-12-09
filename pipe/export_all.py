@@ -106,19 +106,43 @@ def merge_pdf(code):
     for fp in sorted(glob.glob(P + '/*.pdf')):                          # BOM 里没挂上的生产图纸也放进来(放最后)
         b = os.path.basename(fp)[:-4]
         if b not in seen: seen.add(b); items.append(('', '', b, fp))
-    PER = 2 * 38; ntoc = max(1, -(-len(items) // PER))                  # 目录页数(每页两栏，每栏 38 行)
+    nprod = len(items)                                                  # 客户原图(RJ 12-09：图纸集要把原图也带进去)：主图(BOM 里的图号)在前，其余资料在后
+    nos = []
+    def wno(n):
+        if n.get('no') and n['no'] not in nos: nos.append(n['no'])
+        for k in n.get('kids', []): wno(k)
+    wno(book['tree'])
+    origs = []
+    for sd in [d for d in glob.glob('%s/projects/_src/*' % RKM) if os.path.isdir(d) and code in os.path.basename(d)]:
+        origs += [f_ for f_ in glob.glob(sd + '/**/*', recursive=True) if f_.lower().endswith(('.pdf', '.tif', '.tiff', '.png', '.jpg', '.jpeg'))]
+    def okey(f_):
+        b = os.path.basename(f_); k = next((i for i, no in enumerate(nos) if b.startswith(no[:11])), 999)
+        return (k, b)
+    for f_ in sorted(set(origs), key=okey):
+        b = os.path.basename(f_); k = okey(f_)[0]
+        items.append(('原图', (nos[k] if k < 999 else '资料'), os.path.splitext(b)[0], f_))
+    PER = 2 * 38; ntoc = max(1, -(-(len(items) + 2) // PER))                  # 目录页数(每页两栏，每栏 38 行)
     out = fitz.open(); toc = []; rows = []
     for _ in range(ntoc): out.new_page(width=842, height=595)
-    for p, nm, f_, fp in items:
-        d = fitz.open(fp); start = out.page_count + 1
+    for i_, (p, nm, f_, fp) in enumerate(items):
+        try:
+            d = fitz.open(fp)
+            if not d.is_pdf: d = fitz.open('pdf', d.convert_to_pdf())       # TIF/图片原图转成 PDF 页
+        except Exception as e: print('跳过', fp, repr(e)[:80]); continue
+        start = out.page_count + 1
+        if i_ == 0: toc.append([1, '一、生产图纸', start]); rows.append(('', '一、生产图纸', '', start))
+        if i_ == nprod: toc.append([1, '二、客户原图', start]); rows.append(('', '二、客户原图', '', start))
         out.insert_pdf(d); np_ = d.page_count; d.close()
-        lab = ('%s %s' % (p, nm)).strip() or f_; sub = f_.split('-')[-1]
-        toc.append([1, '%s  [%s]' % (lab, sub), start]); rows.append((p, nm, sub + ('（%d 页）' % np_ if np_ > 1 else ''), start))
+        if p == '原图':
+            toc.append([2, f_, start]); rows.append(('', f_[:28], ('%d 页' % np_) if np_ > 1 else '', start))
+        else:
+            lab = ('%s %s' % (p, nm)).strip() or f_; sub = f_.split('-')[-1]
+            toc.append([2, '%s  [%s]' % (lab, sub), start]); rows.append((p, nm, sub + ('（%d 页）' % np_ if np_ > 1 else ''), start))
     FONT = HERE + '/simhei.ttf'
     for k in range(ntoc):
         pg_ = out[k]; y = 50
-        pg_.insert_text((40, y), '%s  全部生产图纸  目录%s' % (name if code in name else code + '  ' + name, ('（%d/%d）' % (k + 1, ntoc)) if ntoc > 1 else ''), fontname='hei', fontfile=FONT, fontsize=15); y += 22
-        pg_.insert_text((40, y), '共 %d 份图纸、%d 页；导出时间 %s；点左侧书签或按页码查看' % (len(items), out.page_count - ntoc, datetime.datetime.now().strftime('%Y-%m-%d %H:%M')), fontname='hei', fontfile=FONT, fontsize=9)
+        pg_.insert_text((40, y), '%s  图纸集(生产图纸 + 客户原图)  目录%s' % (name if code in name else code + '  ' + name, ('（%d/%d）' % (k + 1, ntoc)) if ntoc > 1 else ''), fontname='hei', fontfile=FONT, fontsize=15); y += 22
+        pg_.insert_text((40, y), '生产图纸 %d 份 + 客户原图 %d 份，共 %d 页；导出时间 %s；点左侧书签或按页码查看' % (nprod, len(items) - nprod, out.page_count - ntoc, datetime.datetime.now().strftime('%Y-%m-%d %H:%M')), fontname='hei', fontfile=FONT, fontsize=9)
         pg_.insert_text((40, y + 22), '序号    名称', fontname='hei', fontfile=FONT, fontsize=8.5); pg_.insert_text((290, y + 22), '图纸', fontname='hei', fontfile=FONT, fontsize=8.5); pg_.insert_text((400, y + 22), '页', fontname='hei', fontfile=FONT, fontsize=8.5)
         for j, (p, nm, sub, pg) in enumerate(rows[k * PER:(k + 1) * PER]):
             x = 40 + (j // 38) * 400; yy = y + 38 + (j % 38) * 12.5

@@ -818,6 +818,10 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
     out_pts = [p for p in ring if p not in arc_pts and p not in chamf_pts] + virt
     for a, b in slopes: out_pts += [p for p in (a, b) if p not in arc_pts]
     out_pts = list(set(out_pts))
+    ext_ = list(poly.exterior.coords)[:-1]; rnd = None                  # 圆形件(工程师 12-09)：外形标直径，孔按圆心标位置关系，不标横纵坐标
+    if len(ext_) >= 16:
+        cx_, cy_ = poly.centroid.x, poly.centroid.y; ds_ = [math.hypot(x - cx_, y - cy_) for x, y in ext_]; Rm_ = sum(ds_) / len(ds_)
+        if max(abs(d_ - Rm_) for d_ in ds_) < max(0.6, 0.004 * Rm_): rnd = (cx_, cy_, Rm_); out_pts = []
     # ---------- 孔 ----------
     groups = hole_groups(circles); hole_lab = []; table = []; pcds = []; feat_pts = []; pat = []; taps = []; local = []; cand_local = []; grp_pts = {}; featA = []; flset = set()
     for d, pts in groups:
@@ -909,7 +913,9 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
         D = DimSet(); xs = dict(b={}, t={}); ys = dict(l={}, r={})
         for side, a, b, f, txt in pat: D.add(side, a, b, f, f, txt, prio=1)      # 孔阵 n×p 先占位，链式里同一段不再重复
         FP0 = [p for p in out_pts if p not in det_excl]
-        FP = (FP0 + [p for p in feat_pts if p in featA]) if sel == 'A' else ([p for p in feat_pts if p not in featA] if sel == 'B' else FP0 + feat_pts); hx = []; hy = []
+        if rnd: feat_ok = lambda p: math.hypot(p[0] - rnd[0], p[1] - rnd[1]) > 0.5   # 跟圆心同心的不再标到外边
+        else: feat_ok = lambda p: True
+        FP = (FP0 + [p for p in feat_pts if p in featA]) if sel == 'A' else ([p for p in feat_pts if p not in featA] if sel == 'B' else FP0 + feat_pts); FP = [p for p in FP if feat_ok(p)]; hx = []; hy = []
         if symx:                                                        # 对称件：成对的特征标“中心对中心”(跨中心线)，小的在里大的在外
             for x, y in FP:
                 if abs(x - W / 2) < 0.6: hx.append(x); continue
@@ -933,7 +939,7 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
             vals = sorted(set([0.0] + ks + ([L_] if side in 'bl' else [])))
             dd.setdefault(0.0, None)
             D.chain(side, vals, dd, L_)
-        D.add('b', 0, W, 0.0, 0.0, prio=3); D.add('l', 0, H, 0.0, 0.0, prio=3)
+        if not rnd: D.add('b', 0, W, 0.0, 0.0, prio=3); D.add('l', 0, H, 0.0, 0.0, prio=3)
         return D
     nh = notes_h(notes + notes_extra + ['折弯内圆角xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'] * bent + ['孔位表'] * bool(table) + ['旋转'] * rot)
     bot_y = max(66, 10 + nh)
@@ -992,7 +998,7 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
     V.ox = 29 + dep['l'] + max(0, free_w) * 0.4
     V.oy = bot_y + row_h + dep['b'] + max(0, free_h) * 0.5
     top_lab = any(k == 'h' and (H - p) / S < 4.5 for k, p, _ in bends)       # 折弯线贴近上边：它的字在上边外，比例字再往上让(工程师 12-08 晚：字压字看不清)
-    sh.text(('孔位图  ' if sel == 'B' else '') + sc_txt(S), V.ox + pw / 2, V.oy + H / S + dep['t'] + 4 + (4.5 if top_lab else 0), h=3.5)
+    sh.text(('孔位图  ' if sel == 'B' else '') + sc_txt(S), V.ox + pw / 2, V.oy + H / S + dep['t'] + 4 + (4.5 if top_lab else 0) + (5 if rnd else 0), h=3.5)
     if band_by.get(S):                                                  # 折弯图：展开图正上方，宽度同展开图
         y0b = V.oy + H / S + dep['t'] + 9 + (4.5 if top_lab else 0)
         bend_view(sh, [p for _, p, _ in bends], W if bends[0][0] == 'v' else H, t, [d for _, _, d in bends], R_in, (V.ox - dep['l'], y0b, V.ox + pw + dep['r'], y0b + band_by[S] - 3))
@@ -1040,11 +1046,14 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
             sh.line(M(W / 2, -3 * S), M(W / 2, H + 3 * S), 'CENTER')
     if symy and not bends: sh.line((M(0, H / 2)[0] - 3, M(0, H / 2)[1]), (M(W, H / 2)[0] + 3, M(0, H / 2)[1]), 'CENTER')
     D.render(sh, V, W, H)
+    if rnd:                                                              # 圆形外形：直径 + 十字中心线
+        c_ = M(rnd[0], rnd[1]); sh.m.add_diameter_dim(center=c_, radius=rnd[2] / S, angle=135, text='Ø%s' % fmt(round(2 * rnd[2], 1)), dimstyle='SX', dxfattribs={'layer': 'DIM'}).render()
+        e_ = rnd[2] / S + 3; sh.line((c_[0] - e_, c_[1]), (c_[0] + e_, c_[1]), 'CENTER'); sh.line((c_[0], c_[1] - e_), (c_[0], c_[1] + e_), 'CENTER')
     odets = odets_by.get(S, []) if ann and any(a[0] == 'odet' for a in ann) else []
     local_dims(sh, V, S, [e for e in local if not any(e is x for g in odets for x in g)], brk, (W, H), holes=[(x, y) for x, y, r in circles])
     # ---- 板厚标记(放在件内空处) ----
     s_t = '(t=%s)' % fmt(t); wt = tw(s_t, 3) * S; ht = 3 * S
-    for fx, fy in ((0.97, 0.04), (0.5, 0.04), (0.97, 0.9), (0.04, 0.04), (0.5, 0.5)):
+    for fx, fy in (() if rnd else ((0.97, 0.04), (0.5, 0.04), (0.97, 0.9), (0.04, 0.04), (0.5, 0.5))):   # 圆形件不写(板厚见侧视图)
         x1_ = W * fx; y1_ = H * fy; bx_ = box(x1_ - wt if fx > 0.6 else x1_, y1_, (x1_ if fx > 0.6 else x1_ + wt), y1_ + ht)
         if poly.buffer(-1 * S).contains(bx_) and not any(Point(x, y).buffer(r).intersects(bx_) for x, y, r in circles) and not any(a < bx_.bounds[2] and bx_.bounds[0] < b for a, b in brk):
             q = M(bx_.bounds[0], bx_.bounds[1]); sh.text(s_t, q[0], q[1], h=3, align='BOTTOM_LEFT'); break
