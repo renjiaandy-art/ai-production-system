@@ -251,8 +251,9 @@ def completeness(code, base, sheets, outs):
             cmpj = json.load(open(cf))
             it = next((i for i in cmpj['items'] if i['path'] == path), None)
             if it and it.get('cust'):
-                if it.get('chd') is not None and len(it['chd']) != len(F['circles']):
-                    iss.append(dict(code='C5', msg='客户三维孔 %d 个，下料图 %d 个' % (len(it['chd']), len(F['circles'])), at=[0, 0]))
+                n3h = len([d for d in (it.get('chd') or []) if d < 150]); n2h = len([1 for _, _, r in F['circles'] if 2 * r < 150])   # 大圆开口(Ø820 等)客户三维孔统计不算
+                if it.get('chd') is not None and n3h != n2h:
+                    iss.append(dict(code='C5', msg='客户三维孔 %d 个，下料图 %d 个' % (n3h, n2h), at=[0, 0]))
                 import solid3d as S3
                 s3 = S3.part_solid(code, path)
                 if s3 is not None:
