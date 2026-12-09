@@ -291,7 +291,8 @@ def draw_asm(code, R, book, nd, parts, prod, PROC):
         for p in parts: p['V'] = p['V'] @ Rm.T; p['N'] = p['N'] @ Rm.T
         allp = np.vstack([p['V'] for p in parts]); lo = allp.min(0); hi = allp.max(0); ext = hi - lo
     nlist = len([k for k in kids.values() if k.get('c') != 'skip'])
-    RH = 5.5; list_h = RH * (nlist + 1) + 2
+    RH = 5.5; sep_list = nlist > 8                                       # A3 上明细表长：单独一张(RJ 12-09 统一 A3，视图要大)
+    list_h = 0 if sep_list else RH * (nlist + 1) + 2
     notes = ['焊接件未注尺寸公差按 ISO 13920-B，未注形位公差按 ISO 13920-F（客户图纸要求）',
              '未注焊缝为连续角焊缝，焊脚高度 z = 1.2×较薄件厚度；焊缝不得有裂纹、气孔、咬边、未焊透',
              '组对后先点焊定位，复核总体尺寸和对角线(差 ≤3)后再满焊；焊后清渣、去飞溅、矫正变形']
@@ -315,11 +316,11 @@ def draw_asm(code, R, book, nd, parts, prod, PROC):
             if e[0] < 27 or e[2] > PW - 6 or e[1] < 7 or e[3] > PH - 10: return None
             if any(not (e[2] < f[0] or e[0] > f[2] or e[3] < f[1] or e[1] > f[3]) for f in forb): return None
         return rects
-    for size, (PW_, PH_) in (('A3', (420.0, 297.0)), ('A2', (594.0, 420.0)), ('A1', (841.0, 594.0))):
+    for size, (PW_, PH_) in (('A3', (420.0, 297.0)),):                 # 图纸统一 A3(RJ 12-09)
         S = next((s_ for s_ in PD.SCALES if s_ >= 1 and place(s_, PW_, PH_)), None)
         tgt = next((s_ for s_ in PD.SCALES if s_ >= max(ext) / 170), PD.SCALES[-1])        # 工程师 12-08：视图要大，客户原图 A1 1:10 左右
-        if S and (S <= tgt or size == 'A1'): break
-    if not S: size, PW_, PH_, S = 'A1', 841.0, 594.0, PD.SCALES[-1]
+        if S: break
+    if not S: size, PW_, PH_, S = 'A3', 420.0, 297.0, PD.SCALES[-1]
     rects = place(S, PW_, PH_) or place(PD.SCALES[-1], PW_, PH_)
     print('  外形', [round(x) for x in ext], '明细', nlist, '图幅', size, '比例', S)
     pix = S * 0.3
@@ -428,6 +429,8 @@ def draw_asm(code, R, book, nd, parts, prod, PROC):
         table.append((a, b, aval, Lw, placed))
     print('  焊缝', len(welds), '标出', nweld)
     # 明细表
+    lsh = Sheet(size) if sep_list else None; msh = sh
+    if lsh: sh = lsh
     x0, x1 = TB[0], TB[2]; cols = [('序号', 10), ('图号', 40), ('名称', 46), ('数量', 11), ('材料', 27), ('单重', 15), ('总重', 15), ('备注', 26)]
     y = TB[3]; sh.line((x0, y + RH), (x1, y + RH), 'THIN')
     xx = x0
@@ -447,6 +450,8 @@ def draw_asm(code, R, book, nd, parts, prod, PROC):
             sh.text(v_, xx + w / 2, yy + RH / 2, h=h, occ=False); xx += w
     sh.occ.add(x0, y, x1, y + RH * (nlist + 1))
     sh.line((x0, y + RH * (nlist + 1)), (x1, y + RH * (nlist + 1)), 'FRAME')
+    if lsh: sh.text('明细表', (x0 + x1) / 2, y + RH * (nlist + 1) + 5, h=3.5)
+    sh = msh
     # 节点剖视(工程师 12-08)：每处焊缝横截一刀，剖面 + 焊脚 + 引线符号；主视图画剖切符号；放不下的放第 2 张
     import weld_detail as WD
     # 整体剖视(工程师 12-08：三视图表达不全的组件加一个视图；被挡住的用剖视)
@@ -510,7 +515,7 @@ def draw_asm(code, R, book, nd, parts, prod, PROC):
         sh.dim((ox, oy), (ox, oy + h), (ox - off2, oy), 90, th_)
     if dets:
         notes.append('每处焊缝在节点剖视图 %s-%s ~ %s-%s 中用引线标注(剖切位置见视图上的剖切符号，涂黑三角为焊缝截面)；焊接方法 135(MAG)' % (dets[0]['letter'], dets[0]['letter'], dets[-1]['letter'], dets[-1]['letter']))
-    nh = PD.notes_h(notes); sheets = [sh]; cur = sh; nh_cur = nh
+    nh = PD.notes_h(notes); sheets = [sh] + ([lsh] if lsh else []); cur = sh; nh_cur = nh
     if fsec:
         fw, fh = (np.ptp(np.vstack([p['V'] for p in parts]) @ np.asarray(VIEWS[fsec['v']][0], float)) / S, np.ptp(np.vstack([p['V'] for p in parts]) @ np.asarray(VIEWS[fsec['v']][1], float)) / S)
         sp = WD.find_spot(sh, fw + 30, fh + 30, nh)

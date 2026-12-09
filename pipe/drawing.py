@@ -267,7 +267,7 @@ def to_pdf(dxf_path, pdf_path, png_path=None, dpi=70):
     doc = ezdxf.readfile(dxf_path)
     for st in doc.styles: st.dxf.font = 'simhei.ttf'
     fig = plt.figure(figsize=(16.54, 11.69)); ax = fig.add_axes([0, 0, 1, 1])
-    cfg = Configuration(background_policy=BackgroundPolicy.WHITE, color_policy=ColorPolicy.COLOR, lineweight_policy=LineweightPolicy.ABSOLUTE, lineweight_scaling=0.6)
+    cfg = Configuration(background_policy=BackgroundPolicy.WHITE, color_policy=ColorPolicy.COLOR, lineweight_policy=LineweightPolicy.ABSOLUTE, lineweight_scaling=72 / 25.4, min_lineweight=0.3)
     Frontend(RenderContext(doc), MatplotlibBackend(ax), config=cfg).draw_layout(doc.modelspace(), finalize=True)
     fig.savefig(pdf_path)
     if png_path: fig.savefig(png_path, dpi=dpi)

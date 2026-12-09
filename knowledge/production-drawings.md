@@ -230,3 +230,12 @@ details enlarged where they are crowded. Engineers judge the drawings against th
   1. Production drawings in BOM order.
   2. Customer originals from `projects/_src/<dir containing code>`. Drawings whose number matches a BOM drawing number come first, then the other documents. TIF and image files are converted to PDF pages.
   - A contents page lists both sections; bookmarks are two-level.
+
+## Sheet size and line weights (owner 12-09) `[applied]`
+- **All drawings are A3.** Part drawings, split overviews and assembly drawings never switch to A2/A1. When something doesn't fit: use a smaller scale, break the view, use detail views or add sheets ("共N张").
+  - Split overview: sheet 1 is the overview plus the isometric. Sheet 2 is the finished side view (left), corner detail views stacked top-right, and the weld view.
+  - Assembly drawings: when the parts list has more than 8 rows it gets its own A3 sheet, so the views can use a larger scale (the housing went from 1:50 to 1:30). Node sections fill the free space on later sheets.
+- **GB line weights must actually show in the PDF.** ezdxf's matplotlib backend passes lineweight in mm straight to matplotlib, which reads it as points. Every line then fell to the 1-pixel minimum (0.72 pt), so outlines were not thick.
+  - Fix: `lineweight_scaling = 72/25.4`, `min_lineweight = 0.3`.
+  - Outlines now render at 0.5 mm (1.42 pt), thin lines at 0.25 mm and leaders at 0.18 mm.
+  - Check with `fitz page.get_drawings()` widths.

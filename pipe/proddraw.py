@@ -299,7 +299,7 @@ class Sheet:
         fig = plt.figure(figsize=(self.PW / 25.4, self.PH / 25.4)); ax = fig.add_axes([0, 0, 1, 1]); ax.set_axis_off()
         for ly in self.doc.layers:                                     # PDF：引线蓝色区分，其余黑色(DXF 里仍是国标颜色)
             ly.color = 5 if ly.dxf.name == 'LEAD' else 7
-        cfg = Configuration(background_policy=BackgroundPolicy.WHITE, color_policy=ColorPolicy.COLOR, lineweight_policy=LineweightPolicy.ABSOLUTE, lineweight_scaling=1.0)
+        cfg = Configuration(background_policy=BackgroundPolicy.WHITE, color_policy=ColorPolicy.COLOR, lineweight_policy=LineweightPolicy.ABSOLUTE, lineweight_scaling=72 / 25.4, min_lineweight=0.3)   # 线宽 mm→pt(之前全画成 0.25，粗实线没体现，RJ 12-09)
         Frontend(RenderContext(self.doc), MatplotlibBackend(ax), config=cfg).draw_layout(self.m, finalize=False)
         ax.set_xlim(0, self.PW); ax.set_ylim(0, self.PH); ax.set_aspect('equal')
         fig.savefig(base + '.pdf'); plt.close(fig)
@@ -944,7 +944,7 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
     nh = notes_h(notes + notes_extra + ['折弯内圆角xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'] * bent + ['孔位表'] * bool(table) + ['旋转'] * rot)
     bot_y = max(66, 10 + nh)
     best = None; S_a3 = None; odets_by = {}; band_by = {}
-    for size, (PW_, PH_) in (('A3', (420.0, 297.0)), ('A2', (594.0, 420.0)), ('A1', (841.0, 594.0))):   # 太挤就换大图幅(工程师 12-08：客户原图 A1/A0)
+    for size, (PW_, PH_) in (('A3', (420.0, 297.0)),):                 # 图纸统一 A3(RJ 12-09)；放不下就缩比例/断开/分张
         top_y = PH_ - 13; AH = top_y - bot_y; AW = PW_ - 36
         best = None
         for S in SCALES:
@@ -986,9 +986,9 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
         if not best: continue
         if size == 'A3': S_a3 = best[0]
         D_ = best[2]; nlv = max([i['lv'] for i in D_.items] or [0]) + 1; nout = sum(1 for i in D_.items if i.get('loc')); crowd = nlv > 5 or nout > max(3, 0.3 * len(D_.items))
-        if not crowd or size == 'A1': break
+        break
     if not best:
-        size, PW_, PH_ = 'A1', 841.0, 594.0; top_y = PH_ - 13; AH = top_y - bot_y; AW = PW_ - 36
+        size, PW_, PH_ = 'A3', 420.0, 297.0; top_y = PH_ - 13; AH = top_y - bot_y; AW = PW_ - 36
         S = SCALES[-1]; V = View(S, find_breaks(keep, W, 0.1 * W)); D = build(set()); dep = D.layout(V, W, H); best = (S, V, D, dep, 300, 200, [], [], 'col')
     S, V, D, dep, vw, vh, dets, ann, mode = best
     sh = Sheet(size); pw = V.width(W); M = V.M; info['size'] = size
@@ -1564,8 +1564,8 @@ def split_overview(dxf_in, out_base, info, kind, cuts, piece_names):
                                      '各块先下料、折弯(见各块零件图)，再按成品侧视图组对拼焊；成品尺寸以成品侧视图为准(外形尺寸，K=%s 推算)' % K_FACTOR] + (['本图长边水平摆放'] if rot else [])
     degs = (info.get('fold') or {}).get('deg')
     side_ok = bool(degs and len(degs) == len(F['bends']) and bends and all(b[0] == kind for b in bends))
-    size = 'A2' if side_ok else 'A3'; PW_, PH_ = (594.0, 420.0) if side_ok else (420.0, 297.0)   # 有成品侧视图：A2，右边放侧视图
-    WB = PW_ - 59 - 7 - (215 if side_ok else 34)
+    size = 'A3'; PW_, PH_ = 420.0, 297.0                               # 统一 A3(RJ 12-09)：成品侧视图/焊接视图放第 2 张
+    WB = PW_ - 59 - 7 - 34
     nh = notes_h(notes); bot = max(66, 10 + nh); AH = PH_ - 13 - bot - 40
     S = next((s_ for s_ in SCALES if W / s_ <= WB and H / s_ <= AH), SCALES[-1])
     sh = Sheet(size); V = View(S); V.ox = 29 + 30 + (WB - W / S) / 2; V.oy = bot + 26 + (AH - H / S) / 2; M = V.M
@@ -1589,20 +1589,23 @@ def split_overview(dxf_in, out_base, info, kind, cuts, piece_names):
         wpc = b_ - a_; sz = '%s×%s' % (fmt(wpc), fmt(H)) if kind == 'v' else '%s×%s' % (fmt(W), fmt(wpc))
         sh.text(sz, c[0], c[1] - 6.5, h=2.5, rot=0 if (wpc / S > 22 or kind == 'h') else 90, align='TOP_CENTER' if (wpc / S > 22 or kind == 'h') else 'MIDDLE_RIGHT')
     sh.text('拆分总图  ' + sc_txt(S), V.ox + W / S / 2, V.oy + H / S + 18, h=3.5)
-    if side_ok:                                                         # 成品侧视图(工程师 12-08)：拼焊折弯后的截面、成品尺寸、拼缝焊接
+    sh1 = sh; sh2 = None
+    if side_ok:                                                         # 成品侧视图(工程师 12-08)：拼焊折弯后的截面、成品尺寸、拼缝焊接 —— A3 第 2 张
         try:
+            sh2 = sh = Sheet('A3'); notes2 = ['成品侧视图为拼焊、折弯后的外形尺寸(K=%s 推算)；拼缝 %d 处见焊接视图' % (K_FACTOR, len(cs)), '折弯内圆角 R%s(以原图为准)' % fmt(info.get('bend_r') or 0) if info.get('bend_r') else '折弯内圆角按零件图', '拼缝：K 形坡口(两面各 45°)，135(MAG) 两面焊透，焊后磨平；拼焊后复核总尺寸和对角线']
+            bot2 = max(66, 10 + notes_h(notes2))
             order = sorted(range(len(bends)), key=lambda i: bends[i][1]); dd = [degs[i] for i in order]
             if rot and kind == 'h': dd = dd[::-1]
-            rc = (V.ox + W / S + 30, max(bot + 4, V.oy - 45), sh.PW - 8, sh.PH - 14)
+            rc = (29, bot2 + 4, 240, sh.PH - 14)
             if rc:
                 Lb = W if kind == 'v' else H; R_in = info.get('bend_r') or {3: 4, 4: 5, 5: 6, 6: 8}.get(int(round(t)), max(t, 2) * 1.3)
                 bv = bend_view(sh, [bends[i][1] for i in order], Lb, t, dd, R_in, (rc[0], rc[1] + 8, rc[2], rc[3]), marks=cs, title='成品侧视图(拼焊、折弯后)', overall=True, cdet=True)
-                da = (rc[0], bot + 6, rc[2], min(q[1] for q in bv['Q']) - 30); nd = len(bv['dets'])
+                da = (245, 160, sh.PW - 8, sh.PH - 14); nd = len(bv['dets'])
                 for j, d_ in enumerate(bv['dets']):                     # 局部放大图：短边 + 两侧各带一段相邻边(截断)
                     o_, g_ = bv['outer'], bv['degs']; i0, i1 = d_['i0'], d_['i1']; k0 = max(i0 - 1, 0); k1 = min(i1 + 1, len(o_) - 1)
                     nb = max(sum(o_[i0:i1 + 1]) * 0.3, 40); segs = [(min(o_[k], nb) if (k < i0 or k > i1) else o_[k]) for k in range(k0, k1 + 1)]
                     nol = [k - k0 for k in range(k0, k1 + 1) if k < i0 or k > i1]
-                    w_ = (da[2] - da[0]) / max(nd, 1); ar = (da[0] + j * w_, da[1], da[0] + (j + 1) * w_, da[3])
+                    h_ = (da[3] - da[1]) / max(nd, 1); ar = (da[0], da[3] - (j + 1) * h_, da[2], da[3] - j * h_)   # 上下排，每个放大图用满宽
                     if ar[3] - ar[1] < 45: break
                     bend_view(sh, [], 0, t, [], R_in, ar, title=d_['nm'] + ('(上下两处对称)' if d_['sym'] else ''), overall=True,
                               sub=dict(outer=segs, degs=g_[k0:k1], a0=sum(math.radians(x) for x in g_[:k0]), rot=bv['rot'], nolab=nol))
@@ -1611,7 +1614,7 @@ def split_overview(dxf_in, out_base, info, kind, cuts, piece_names):
                     sh.pl([a_, b_], layer='OUT', const_width=0.6)
                 sh.text('粗短线 = 拼缝(共 %d 处)，焊接见焊接视图' % len(cs), (rc[0] + rc[2]) / 2, min(q[1] for q in bv['Q']) - 24, h=2.5)
                 # 焊接视图(RJ 12-09：尺寸和焊接符号分两个图标，不交错压字)：只画截面 + 拼缝 + 焊接符号
-                wa = (30, bot + 6, max(V.ox + W / S, 150), V.oy - depS.get('b', 20) - 6)
+                wa = (245, 84, sh.PW - 8, 158)
                 if wa[3] - wa[1] > 60:
                     bw = bend_view(sh, [bends[i][1] for i in order], Lb, t, dd, R_in, wa, marks=cs, title='焊接视图(拼焊、折弯后)', overall=True, nodim=True)
                     for k_, (pt, nrm) in enumerate(bw['marks']):
@@ -1621,10 +1624,17 @@ def split_overview(dxf_in, out_base, info, kind, cuts, piece_names):
                     sh.text('粗短线 = 拼缝(共 %d 处)，焊后磨平' % len(cs), (wa[0] + wa[2]) / 2, min(q[1] for q in bw['Q']) - 20, h=2.5)
                 else:
                     for k_, (pt, nrm) in enumerate(bv['marks']): butt_sym(sh, (pt[0] + nrm[0] * 0.6, pt[1] + nrm[1] * 0.6), t)
-        except Exception as e: print('成品侧视图失败', repr(e)[:160])
+        except Exception as e: print('成品侧视图失败', repr(e)[:160]); sh2 = None
+    sh = sh1
     try: fill_iso(sh, part_meshes(dxf_in, t, degs if degs and len(degs) == len(F['bends']) else None), nh)
     except Exception as e: print('轴测图失败', repr(e)[:120])
-    sh.frame(dict(info, S=S, notes=notes)); sh.save(out_base)
+    ns = 2 if sh2 else 1
+    sh.frame(dict(info, S=S, notes=notes, sheets=ns, sheet_no=1)); sh.save(out_base)
+    if sh2:
+        import fitz
+        sh2.frame(dict(info, S=S, notes=notes2, sheets=2, sheet_no=2)); sh2.save(out_base + '_成品')
+        d1 = fitz.open(out_base + '.pdf'); d2 = fitz.open(out_base + '_成品.pdf'); d1.insert_pdf(d2); d1.save(out_base + '.tmp.pdf'); d1.close(); d2.close()
+        os.replace(out_base + '.tmp.pdf', out_base + '.pdf'); os.remove(out_base + '_成品.pdf')
     return S
 
 def butt_sym(sh, at, t, n=1, proc='135'):
