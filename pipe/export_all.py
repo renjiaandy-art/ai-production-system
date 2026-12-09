@@ -1,5 +1,6 @@
 """AI生产系统 · 一键导出：把一个项目的全部资料打成一个 zip（RJ 12-08）
 用法: python3 export_all.py <项目代号> [--install]
+另出 <代号>_全部图纸.pdf：全部生产图纸按 BOM 顺序合并成一个 PDF(首页目录 + 书签，RJ 12-09)
 内容：
   00_客户原图/      projects/_src/<含代号的目录> 里的原图(PDF/TIF/STEP/XLS)，附加图等
   01_生产图纸/      out/prod/<代号>/ 的 PDF 和 DXF(零件图、焊接图、拆分图)
@@ -89,9 +90,55 @@ def build(code):
     print('导出', out, '%.1f MB' % (os.path.getsize(out) / 1e6), n)
     return out
 
+def merge_pdf(code):
+    """全部生产图纸合并成一个 PDF(RJ 12-09)：按 BOM 顺序(部件焊接图在前、零件在后，拆分件跟在母件后)，首页目录 + PDF 书签"""
+    import fitz
+    R = '%s/projects/%s' % (RKM, code); D = '%s/mes/web/d/%s' % (R, code); P = '%s/out/prod/%s' % (R, code)
+    book = json.load(open(D + '/book.json')); name = book.get('name') or code
+    items, seen = [], set()
+    def walk(n):
+        for fe in ((n.get('prod') or {}).get('files') or []):
+            fp = '%s/%s.pdf' % (P, fe['f'])
+            if fe['f'] not in seen and os.path.exists(fp):
+                seen.add(fe['f']); items.append(((n.get('p') or ''), n.get('n') or '', fe['f'], fp))
+        for k in n.get('kids', []): walk(k)
+    walk(book['tree'])
+    for fp in sorted(glob.glob(P + '/*.pdf')):                          # BOM 里没挂上的生产图纸也放进来(放最后)
+        b = os.path.basename(fp)[:-4]
+        if b not in seen: seen.add(b); items.append(('', '', b, fp))
+    PER = 2 * 38; ntoc = max(1, -(-len(items) // PER))                  # 目录页数(每页两栏，每栏 38 行)
+    out = fitz.open(); toc = []; rows = []
+    for _ in range(ntoc): out.new_page(width=842, height=595)
+    for p, nm, f_, fp in items:
+        d = fitz.open(fp); start = out.page_count + 1
+        out.insert_pdf(d); np_ = d.page_count; d.close()
+        lab = ('%s %s' % (p, nm)).strip() or f_; sub = f_.split('-')[-1]
+        toc.append([1, '%s  [%s]' % (lab, sub), start]); rows.append((p, nm, sub + ('（%d 页）' % np_ if np_ > 1 else ''), start))
+    FONT = HERE + '/simhei.ttf'
+    for k in range(ntoc):
+        pg_ = out[k]; y = 50
+        pg_.insert_text((40, y), '%s  全部生产图纸  目录%s' % (name if code in name else code + '  ' + name, ('（%d/%d）' % (k + 1, ntoc)) if ntoc > 1 else ''), fontname='hei', fontfile=FONT, fontsize=15); y += 22
+        pg_.insert_text((40, y), '共 %d 份图纸、%d 页；导出时间 %s；点左侧书签或按页码查看' % (len(items), out.page_count - ntoc, datetime.datetime.now().strftime('%Y-%m-%d %H:%M')), fontname='hei', fontfile=FONT, fontsize=9)
+        pg_.insert_text((40, y + 22), '序号    名称', fontname='hei', fontfile=FONT, fontsize=8.5); pg_.insert_text((290, y + 22), '图纸', fontname='hei', fontfile=FONT, fontsize=8.5); pg_.insert_text((400, y + 22), '页', fontname='hei', fontfile=FONT, fontsize=8.5)
+        for j, (p, nm, sub, pg) in enumerate(rows[k * PER:(k + 1) * PER]):
+            x = 40 + (j // 38) * 400; yy = y + 38 + (j % 38) * 12.5
+            pg_.insert_text((x, yy), '%-7s %s' % (p, nm[:20]), fontname='hei', fontfile=FONT, fontsize=8.5)
+            pg_.insert_text((x + 250, yy), sub[:24], fontname='hei', fontfile=FONT, fontsize=8.5); pg_.insert_text((x + 360, yy), str(pg), fontname='hei', fontfile=FONT, fontsize=8.5)
+    out.set_toc([[1, '目录', 1]] + toc)
+    try: out.subset_fonts()                                            # 目录字体只嵌用到的字
+    except Exception: pass
+    dst = '%s/%s_全部图纸.pdf' % (D, code); out.save(dst + '.part', garbage=3, deflate=True); out.close(); os.replace(dst + '.part', dst)
+    print('合并图纸', dst, '%d 份 %.1f MB' % (len(items), os.path.getsize(dst) / 1e6))
+    return dst
+
 
 if __name__ == '__main__':
     code = sys.argv[1]; out = build(code)
+    try: pdf = merge_pdf(code)
+    except Exception as e: pdf = None; print('合并图纸失败', repr(e)[:160])
     if '--install' in sys.argv:
         dst = '%s/web/d/%s' % (RKM, code)
-        if os.path.isdir(dst): shutil.copy(out, dst); print('已复制到网站', dst)
+        if os.path.isdir(dst):
+            shutil.copy(out, dst)
+            if pdf: shutil.copy(pdf, dst)
+            print('已复制到网站', dst)
