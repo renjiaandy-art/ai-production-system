@@ -1182,9 +1182,12 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
                     s3, nb3 = S3.bent_frame(s3)
                     ch = S3.profile_chain(*S3.profile(s3)[1:3]) if nb3 else None
                     if ch:
-                        s3 = S3.level(s3, ch); ch = S3.profile_chain(*S3.profile(s3)[1:3]) or ch   # 截面首尾水平：对称件正视图对称(审查 12-09：1.17 歪 3°)
+                        s3 = S3.level(s3, ch); ch = S3.profile_chain(*S3.profile(s3)[1:3]) or ch   # 主面(最长段)放平(审查 12-09：1.17 歪 3°、0652 1.6 歪 6°)
+                        vu = sum(1 if (d_ or 0) > 0 else -1 for _, _, d_ in bends)      # 展开图多数折弯写“上”：截面翻边也朝上画(两张图方向一致)
+                        if ch and vu and (S3.flanges_up(ch) > 0) != (vu > 0) and S3.flanges_up(ch) != 0:
+                            s3 = S3.flip_z(s3); ch = S3.profile_chain(*S3.profile(s3)[1:3]) or ch
                         U, holes3, hv3 = S3.main_view(s3); ph3 = S3.profile(s3)[0]
-                        U = U.simplify(0.4)                                    # 折弯切线和 R 弧相交处的投影小台阶(<0.5)不当特征
+                        U = U.simplify(1.0)                                    # 折弯切线和 R 弧相交处的投影小台阶(≤1)不当特征
                         from shapely.geometry import Polygon as _P, Point as _Pt
                         keep_int = [r_ for r_ in U.interiors if not any(_Pt(hx, hy).within(_P(r_)) and abs(_P(r_).area - math.pi * hr * hr) < 0.15 * math.pi * hr * hr for hx, hy, hr in holes3)]
                         g = _P(U.exterior.coords, [r_.coords for r_ in keep_int])
@@ -1424,15 +1427,13 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
         L_ = W if k == 'h' else H
         fr = next((f for f in (0.3, 0.7, 0.2, 0.8, 0.4, 0.6, 0.1, 0.9, 0.5) if not any((abs(x - f * W) < r + 25 * S) if k == 'h' else (abs(y - f * H) < r + 25 * S) for x, y, r in circles) and not (k == 'h' and any(a - 25 * S < f * W < b + 25 * S for a, b in brk))), 0.5)
         if k == 'v':
-            bl_ = LineString([(p, -2 * S), (p, H + 2 * S)]).difference(Polygon(poly.interiors[0]) if False else box(-1, -1, -1, -1))
-            for it_ in poly.interiors: bl_ = bl_.difference(Polygon(it_))      # 折弯线不画进开口(没有材料)
+            bl_ = LineString([(p, -2 * S), (p, H + 2 * S)]).intersection(poly.buffer(2 * S, join_style=2))   # 折弯线只画在材料上(开口、边缘缺口里没有材料)
             for g_ in getattr(bl_, 'geoms', [bl_]):
                 if g_.geom_type == 'LineString' and g_.length > 0.1: sh.line(M(*g_.coords[0]), M(*g_.coords[-1]), 'BEND')
             q = M(p, H * fr)
             if sel != 'B': sh.text(lab, q[0] - 0.8, q[1], h=2.5, rot=90, align='BOTTOM_CENTER')
         else:
-            bl_ = LineString([(-2 * S, p), (W + 2 * S, p)])
-            for it_ in poly.interiors: bl_ = bl_.difference(Polygon(it_))
+            bl_ = LineString([(-2 * S, p), (W + 2 * S, p)]).intersection(poly.buffer(2 * S, join_style=2))
             for g_ in getattr(bl_, 'geoms', [bl_]):
                 if g_.geom_type == 'LineString' and g_.length > 0.1: sh.line(M(*g_.coords[0]), M(*g_.coords[-1]), 'BEND')
             q = M(W * fr, p)
@@ -1784,8 +1785,15 @@ def bend_view(sh, pos, L, t, degs, R, area, marks=None, title='折弯图', overa
         # 角度标在角外的对顶角上(两条边的延长线之间，度数相同)：R 在弯内侧，角度在外侧，两个数字不会挤在一起(工程师 12-09：90° 和 R5 交叉遮挡)
         ro = max(r, RA_OUT); tight = False
         ro = max(r, RA_OUT + tt); ba = math.atan2(mm[1], mm[0]) + math.radians(28 if math.degrees(ha) > 30 else 0); rt_ = ro + 2.6   # 角内真实夹角(审查 12-09：角外对顶角看着像反向折)；数字偏离角平分线，不压 R 字
-        atx = ('%s°' % fmt(round(180 - abs(geo3d['degs'][i - 1]), 1))) if geo3d and i - 1 < len(geo3d['degs']) else '<>'   # 三维实测折弯角(外表面尖角连线在 Z 形折弯处不平行于边，不能量线)
-        sh.adim(c, (c[0] + a1[0] * ro, c[1] + a1[1] * ro), (c[0] + a2[0] * ro, c[1] + a2[1] * ro), (c[0] + mm[0] / ml * ro * 1.05, c[1] + mm[1] / ml * ro * 1.05), text=atx, loc=(c[0] + math.cos(ba) * rt_, c[1] + math.sin(ba) * rt_))
+        if geo3d and i - 1 < len(geo3d['degs']):                       # 三维：标折弯角(一条边的延长线到另一条边，和展开图“上/下 x°”同一个数；审查 12-09 夹角/折弯角混用)
+            dv = abs(geo3d['degs'][i - 1]); atx = '%s°' % fmt(round(dv, 1))
+            if dv < 89.5:
+                e1 = (-a1[0], -a1[1]); bb_ = (e1[0] + a2[0], e1[1] + a2[1]); bl2 = math.hypot(*bb_) or 1; ro2 = max(ro, 10)
+                sh.adim(c, (c[0] + e1[0] * ro2, c[1] + e1[1] * ro2), (c[0] + a2[0] * ro2, c[1] + a2[1] * ro2), (c[0] + bb_[0] / bl2 * ro2, c[1] + bb_[1] / bl2 * ro2), text=atx, loc=(c[0] + bb_[0] / bl2 * (ro2 + 3), c[1] + bb_[1] / bl2 * (ro2 + 3)))
+            else:
+                sh.adim(c, (c[0] + a1[0] * ro, c[1] + a1[1] * ro), (c[0] + a2[0] * ro, c[1] + a2[1] * ro), (c[0] + mm[0] / ml * ro * 1.05, c[1] + mm[1] / ml * ro * 1.05), text='%s°' % fmt(round(180 - dv, 1)), loc=(c[0] + math.cos(ba) * rt_, c[1] + math.sin(ba) * rt_))
+        else:
+            sh.adim(c, (c[0] + a1[0] * ro, c[1] + a1[1] * ro), (c[0] + a2[0] * ro, c[1] + a2[1] * ro), (c[0] + mm[0] / ml * ro * 1.05, c[1] + mm[1] / ml * ro * 1.05), loc=(c[0] + math.cos(ba) * rt_, c[1] + math.sin(ba) * rt_))
         if tight:
             ang_ = math.degrees(math.acos(max(-1, min(1, a1[0] * a2[0] + a1[1] * a2[1]))))
             pend_.append(((c[0] + mm[0] / ml * r, c[1] + mm[1] / ml * r), '%s°' % fmt(round(ang_, 1)), (mm[0] / ml, mm[1] / ml)))
@@ -2279,6 +2287,7 @@ def plate_drawing_checked(dxf_in, out_base, info):
             if k == 0: raise
             continue
         sc, det = _sheet_score(out_base)
+        if info.get('solid') and info.get('fold') and opt.get('bend_sheets') is False: sc += 6   # 有三维：优先三维投影的折弯两张式(旧版式折弯处画成直角)
         if best is None or sc < best[0] - 0.01:
             if os.path.isdir(bak): shutil.rmtree(bak)
             os.makedirs(bak); [shutil.copy(f, bak) for f in _g.glob(out_base + '.pdf') + _g.glob(out_base + '_图.dxf') + _g.glob(out_base + '_孔位_图.dxf') + _g.glob(out_base + '_展开_图.dxf')]

@@ -130,16 +130,19 @@ def relax_free(msp, log=None):
         s0 = score(t['obb'], t['box'], t, did)
         if s0 < 1.5: continue
         (cx, cy), w, h, rot = t['obb']; title = ' M ' in t['s'] or t['s'].startswith('M ')
+        import re as _re
+        bendlab = bool(_re.match(r'^[上下] ?[\d.]+° ?R', t['s']))         # 折弯标注：只能沿自己的折弯线挪，或翻到线的另一侧(不能跑到两条线中间)
+        ur = (_m.cos(_m.radians(rot)), _m.sin(_m.radians(rot))); up = (-ur[1], ur[0])
+        if bendlab: offs = [(ur[0] * dl + up[0] * fl, ur[1] * dl + up[1] * fl, abs(dl) / 6 + (0.4 if fl else 0)) for fl in (0, -(h + 1.8)) for dl in (0, 6, -6, 12, -12, 20, -20, 30, -30, 45, -45, 60, -60)]
+        else: offs = [(r * _m.cos(_m.radians(90 + k * 22.5)), r * _m.sin(_m.radians(90 + k * 22.5)), 0.04 * r) for r in (1.5, 3, 4.5, 6, 8, 10, 13) for k in range(16)]
         best = None
-        for r in (1.5, 3, 4.5, 6, 8, 10, 13):
-            for k in range(16):
-                a = _m.radians(90 + k * 22.5)
-                dx, dy = r * _m.cos(a), r * _m.sin(a)
+        for dx, dy, pen in offs:
+            if True:
+                r = pen
                 ob = ((cx + dx, cy + dy), w, h, rot); pts = C.obb_pts(ob)
                 bx = (min(q[0] for q in pts), min(q[1] for q in pts), max(q[0] for q in pts), max(q[1] for q in pts))
-                sc = score(ob, bx, t, did) + 0.04 * r + (0 if not title or dy >= 0 else 0.5)
+                sc = score(ob, bx, t, did) + pen + (0 if not title or dy >= 0 else 0.5)
                 if best is None or sc < best[0]: best = (sc, dx, dy, ob, bx)
-            if best and best[0] < 0.6: break
         if not best or best[0] >= s0 - 0.5: continue
         _, dx, dy, ob, bx = best
         try:

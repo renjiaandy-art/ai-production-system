@@ -204,7 +204,10 @@ def profile_chain(pl, cy):
 def level(s, ch):
     """绕折弯轴(Y)转，使截面首尾连线水平(对称件的正视图才对称)"""
     if not ch: return s
-    a, b = np.array(ch['chain'][0]), np.array(ch['chain'][-1]); ang = math.atan2(b[1] - a[1], b[0] - a[0])
+    k = max(range(len(ch['outer'])), key=lambda i: ch['outer'][i])          # 最长段(主面)放平；对称件的中间段放平 = 首尾连线水平
+    a, b = np.array(ch['chain'][k]), np.array(ch['chain'][k + 1]); ang = math.atan2(b[1] - a[1], b[0] - a[0])
+    if ang > math.pi / 2: ang -= math.pi
+    if ang < -math.pi / 2: ang += math.pi
     if abs(ang) < math.radians(0.2): return s
     from OCP.gp import gp_Ax1
     T = gp_Trsf(); T.SetRotation(gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(0, 1, 0)), ang)   # 视图 x = X、y = Z；绕 +Y 转 ang 使 X→Z 方向的倾角归零
@@ -213,8 +216,26 @@ def level(s, ch):
     s3 = BRepBuilderAPI_Transform(s2, T2, True).Shape()
     ch2 = profile_chain(*profile(s3)[1:3])
     if ch2:
-        a2, b2 = np.array(ch2['chain'][0]), np.array(ch2['chain'][-1])
-        if abs(math.atan2(b2[1] - a2[1], b2[0] - a2[0])) > abs(ang):    # 方向转反了：反着转
+        k2 = max(range(len(ch2['outer'])), key=lambda i: ch2['outer'][i]); a2, b2 = np.array(ch2['chain'][k2]), np.array(ch2['chain'][k2 + 1])
+        a_ = math.atan2(b2[1] - a2[1], b2[0] - a2[0]); a_ = a_ - math.pi if a_ > math.pi / 2 else (a_ + math.pi if a_ < -math.pi / 2 else a_)
+        if abs(a_) > abs(ang):                                          # 方向转反了：反着转
             T.SetRotation(gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(0, 1, 0)), -ang); s2 = BRepBuilderAPI_Transform(s, T, True).Shape()
             x0, y0, z0, x1, y1, z1 = bbox(s2); T2 = gp_Trsf(); T2.SetTranslation(gp_Pnt(x0, y0, z0), gp_Pnt(0, 0, 0)); s3 = BRepBuilderAPI_Transform(s2, T2, True).Shape()
     return s3
+
+
+def flip_z(s):
+    """绕 X 轴转 180°(Z、Y 反向)：截面/正视图换成从另一面看"""
+    from OCP.gp import gp_Ax1
+    T = gp_Trsf(); T.SetRotation(gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(1, 0, 0)), math.pi); s2 = BRepBuilderAPI_Transform(s, T, True).Shape()
+    x0, y0, z0, x1, y1, z1 = bbox(s2); T2 = gp_Trsf(); T2.SetTranslation(gp_Pnt(x0, y0, z0), gp_Pnt(0, 0, 0))
+    return BRepBuilderAPI_Transform(s2, T2, True).Shape()
+
+def flanges_up(ch):
+    """主面(最长段)两侧的段是往 +Z(上)还是 -Z：返回 上 的票数 - 下 的票数"""
+    k = max(range(len(ch['outer'])), key=lambda i: ch['outer'][i]); c = ch['chain']
+    zr = (c[k][1] + c[k + 1][1]) / 2; v = 0
+    for i in range(len(c) - 1):
+        if i == k: continue
+        zm = (c[i][1] + c[i + 1][1]) / 2; v += (1 if zm > zr + 0.5 else -1 if zm < zr - 0.5 else 0)
+    return v
