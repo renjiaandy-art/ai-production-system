@@ -202,11 +202,15 @@ def completeness(code, base, sheets, outs):
         F = read_flat(src)
     except Exception: return iss
     alltx = [t for o in outs for t in o['texts']]
+    if any('拆分总图' in t['s'] or '组焊总图' in t['s'] or '本件由条料' in t['s'] for t in alltx): return iss   # 总图：孔、圆角在各块零件图上标
     # C1 孔
     n_lab = 0
     for t in alltx:
         s = t['s'].replace('%%c', 'Ø')
-        if s.startswith('PCD') or '孔阵' in s or len(s) > 40: continue
+        if s.startswith('PCD'): continue
+        ma = re.search(r'(\d+)-Ø(\d+(?:\.\d+)?)\s*孔阵', s)
+        if ma: n_lab += int(ma.group(1)); continue
+        if len(s) > 40: continue
         m = LAB.match(s)
         if m and ('H' in s or 'M' in s[:6] or '通' in s or s.startswith('Ø')) and t['dim'] is None: n_lab += int(m.group(1) or 1)
     n_c = len(F['circles'])
@@ -238,6 +242,23 @@ def completeness(code, base, sheets, outs):
         if miss and not any('Ø' in t['s'] for t in alltx if t['dim'] is not None): iss.append(dict(code='C4', msg='缺外形总尺寸 %s' % '/'.join('%g' % v for v in miss), at=[0, 0]))
     except Exception as e:
         iss.append(dict(code='E0', msg='几何读取失败 %r' % repr(e)[:80], at=[0, 0]))
+    # C5 和客户三维对比(以客户资料为准)：孔数、折弯数
+    try:
+        path = base.split('-')[-1]
+        if '_' not in path:
+            cmpj = json.load(open('%s/projects/%s/cust3d/compare.json' % (RKM, code)))
+            it = next((i for i in cmpj['items'] if i['path'] == path), None)
+            if it and it.get('cust'):
+                if it.get('chd') is not None and len(it['chd']) != len(F['circles']):
+                    iss.append(dict(code='C5', msg='客户三维孔 %d 个，下料图 %d 个' % (len(it['chd']), len(F['circles'])), at=[0, 0]))
+                import solid3d as S3
+                s3 = S3.part_solid(code, path)
+                if s3 is not None:
+                    s3, nb3 = S3.bent_frame(s3); ch = S3.profile_chain(*S3.profile(s3)[1:3]) if nb3 else None
+                    n3 = len(ch['degs']) if ch else nb3
+                    if n3 != len(F['bends']): iss.append(dict(code='C5', msg='客户三维折弯 %d 道，下料图折弯线 %d 条' % (n3, len(F['bends'])), at=[0, 0]))
+    except Exception as e:
+        iss.append(dict(code='E0', msg='三维对比失败 %r' % repr(e)[:80], at=[0, 0]))
     # S1 展开图比例不大于折弯图
     sc = {os.path.basename(f): s for f, s in sheets}
     s1 = sc.get(base + '_图.dxf'); s2 = sc.get(base + '_展开_图.dxf')

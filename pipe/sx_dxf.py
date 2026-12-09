@@ -187,7 +187,7 @@ def main(code, hm_file, libroot):
             from asm3d import read_flat
             F = read_flat(base + '.dxf'); kg = round((F['poly'].area - sum(math.pi * r * r for _, _, r in F['circles'])) * t * 7.85e-6, 2)
             head = name.split(' - ', 1)[1].split(' ')[0]; fd = fold_of(path)
-            pinfo = dict(name=k['zh'], dno=head, mat=(k.get('spec') or 'EN,S235JR').split(',')[-1].strip('_ '), t=t, qty=qty, kg=kg, fold=fd, tap=(PROC.get('tap') or {}).get(path), bend_r=(PROC.get('bend_r') or {}).get(path),
+            pinfo = dict(solid=(code, path), name=k['zh'], dno=head, mat=(k.get('spec') or 'EN,S235JR').split(',')[-1].strip('_ '), t=t, qty=qty, kg=kg, fold=fd, tap=(PROC.get('tap') or {}).get(path), bend_r=(PROC.get('bend_r') or {}).get(path),
                          notes_extra=xnote)              # 待核信息只进核对清单，不上生产图(工程师 12-08：零件图不能出现待核/见原图)
             proddraw.plate_drawing_checked(base + '.dxf', base, pinfo)   # 出图后自检，有问题自动换方案重出
             if pinfo.get('size'): files[0]['size'] = pinfo['size']
@@ -214,7 +214,7 @@ def main(code, hm_file, libroot):
                     h2 = '%s.%s' % (head, tag); n2 = name.replace(head, h2).replace(',%g件' % qty, ',%g件' % (qty * nq)) if (',%g件' % qty) in name else name.replace(head, h2)
                     shutil.copy(fo, '%s/out/dxf/%s' % (R, n2))
                     F2 = read_flat(fo); kg2 = round((F2['poly'].area - sum(math.pi * r * r for _, _, r in F2['circles'])) * t * 7.85e-6, 2)
-                    proddraw.plate_drawing_checked(fo, fo[:-4], dict(pinfo, name='%s %s' % (k['zh'], lab), dno=h2, kg=kg2, qty=qty * nq,
+                    proddraw.plate_drawing_checked(fo, fo[:-4], dict(pinfo, solid=None, name='%s %s' % (k['zh'], lab), dno=h2, kg=kg2, qty=qty * nq,
                                            notes_extra=pinfo['notes_extra'] + ['本件为 %s 的组焊条料 %s(每件 %d 根)：A 上下通长、B 左右夹在 A 之间；对接处开坡口焊透、磨平，焊后钻底孔攻丝' % (head, tag, nq)]))
                     files.append({'f': '%s_%s' % (pn, tag), 'label': '条料 %s ×%d' % (tag, nq), 'qty': qty * nq, 'scale': '', 'size': 'A3', 'cut': True})
                 proddraw.frame_weld_drawing(base + '.dxf', base, pinfo, w_)   # 组焊总图：焊缝符号 + 跨焊缝孔距(工程师 12-09)
@@ -224,13 +224,13 @@ def main(code, hm_file, libroot):
                     outs = ['%s_%d.dxf' % (base, i + 1) for i in range(len(cuts) + 1)]
                     pcs = sx_split.split_dxf(F, cuts, kd, outs); nsplit = len(pcs)
                     os.remove('%s/out/dxf/%s' % (R, name)); files = [{'f': pn, 'label': '拆分总图(不下料)', 'qty': qty, 'scale': '', 'size': 'A2' if (fd or {}).get('deg') else 'A3', 'cut': False}]
-                    proddraw.split_overview(base + '.dxf', base, dict(pinfo, name=k['zh'] + ' 拆分总图'), kd, cuts, ['%s.%d' % (head, j + 1) for j in range(len(pcs))])
+                    proddraw.split_overview(base + '.dxf', base, dict(pinfo, solid=None, name=k['zh'] + ' 拆分总图'), kd, cuts, ['%s.%d' % (head, j + 1) for j in range(len(pcs))])
                     degs = (fd or {}).get('deg') or []
                     for i, (fo, wpc, idx) in enumerate(pcs):
                         h2 = '%s.%d' % (head, i + 1); n2 = name.replace(head, h2)
                         shutil.copy(fo, '%s/out/dxf/%s' % (R, n2))
                         F2 = read_flat(fo); kg2 = round((F2['poly'].area - sum(math.pi * r * r for _, _, r in F2['circles'])) * t * 7.85e-6, 2)
-                        proddraw.plate_drawing_checked(fo, fo[:-4], dict(pinfo, name='%s 第%d块' % (k['zh'], i + 1), dno=h2, kg=kg2,
+                        proddraw.plate_drawing_checked(fo, fo[:-4], dict(pinfo, solid=None, name='%s 第%d块' % (k['zh'], i + 1), dno=h2, kg=kg2,
                                                fold={'deg': [degs[j] for j in idx]} if degs else None,
                                                notes_extra=pinfo['notes_extra'] + [('超 2m 拆分：从下边往上 2000 处一条拼缝(本图坐标 %s=%s；碰孔时落在两排孔正中)，共 %d 块，开坡口对接焊，焊后磨平、校平' % ('y' if kd == 'h' else 'x', '/'.join('%g' % c for c in cuts), len(pcs))) if flat_split else ('超 2m 拆分：共 %d 块，在折弯线处拼接，拼接处按原折弯角度坡口焊接' % len(pcs))]))
                         files.append({'f': '%s_%d' % (pn, i + 1), 'label': '拆分 %d/%d' % (i + 1, len(pcs)), 'qty': qty, 'scale': '', 'size': 'A3', 'cut': True})

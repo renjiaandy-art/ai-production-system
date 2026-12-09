@@ -603,7 +603,7 @@ def prep_plate(dxf_in, info):
     bs = sorted(F['bends'], key=lambda b: b[1]); bends = [(k, snap(p), degs[i] if i < len(degs) else None) for i, (k, p) in enumerate(bs)]
     x0, y0, x1, y1 = poly.bounds; W, H = x1 - x0, y1 - y0
     rot = False
-    if H > W * 1.25:                                                    # 长的方向横放(和原图一样，图面利用好)
+    if H > W * 1.25 and not info.get('norot'):                          # 长的方向横放(和原图一样，图面利用好)
         rot = True
         poly = srotate(poly, -90, origin=(0, 0)); a0, b0, _, _ = poly.bounds; poly = translate(poly, -a0, -b0)
         circles = [(y - y0, W - (x - x0), r) for x, y, r in circles]      # (x,y)→(y, W-x)
@@ -1078,6 +1078,8 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
     poly, circles, bends, W, H, rot = prep_plate(dxf_in, info)
     t = info.get('t') or 0; bent = bool(bends)
     ring, arcs, arc_pts, chamf, slopes, virt = outline_feats(poly)
+    if info.get('r3d'):                                                 # 有三维：圆角 R 用三维实测值(投影外形拟合会偏)
+        arcs = [(ps, m, min(info['r3d'], key=lambda r_: abs(r_ - R))) if abs(min(info['r3d'], key=lambda r_: abs(r_ - R)) - R) <= 0.2 * R + 1 else (ps, m, R) for ps, m, R in arcs]
     notes = list(STD['tech_plate']); notes_extra = list(info.get('notes_extra') or [])
     chamf_pts = set(p for a, b, _ in chamf for p in (a, b))
     out_pts = [p for p in ring if p not in arc_pts and p not in chamf_pts] + virt
@@ -1155,7 +1157,26 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
     pj = info.get('_proj')
     if sel is None and bent and not pj and info.get('bend_sheets', True):   # 工程师 12-09：后期所有折弯件先出折弯图(正视+侧视，孔位在折弯图上)，再出展开图(只标外形和折弯线位置)
         R0 = info.get('bend_r') or STD['bend_r'].get(fmt(t)) or (t + 1)
-        pr = formed_proj(poly, circles, bends, t, R0, [d for _, _, d in bends])
+        pr = None; g3 = None; r3d = None
+        if info.get('solid'):
+            try:
+                import solid3d as S3
+                s3 = S3.part_solid(*info['solid'])
+                if s3 is not None:
+                    s3, nb3 = S3.bent_frame(s3)
+                    ch = S3.profile_chain(*S3.profile(s3)[1:3]) if nb3 else None
+                    if ch:
+                        U, holes3, hv3 = S3.main_view(s3); ph3 = S3.profile(s3)[0]
+                        from shapely.geometry import Polygon as _P, Point as _Pt
+                        keep_int = [r_ for r_ in U.interiors if not any(_Pt(hx, hy).within(_P(r_)) and abs(_P(r_).area - math.pi * hr * hr) < 0.15 * math.pi * hr * hr for hx, hy, hr in holes3)]
+                        g = _P(U.exterior.coords, [r_.coords for r_ in keep_int])
+                        segs3 = [pl_ for pl_ in hv3['smooth'] if math.dist(pl_[0], pl_[-1]) > 5]
+                        pr = (g, holes3, [], 0, dict(pos=[], L=0, degs=ch['degs'], ref=0, cs=[]))
+                        g3 = dict(outer=ch['outer'], degs=ch['degs'], R=ch['rin'], t=ch['t'], chain=ch['chain'], lines=ph3['vis'], segs=segs3)
+                        R0 = ch['rin']
+                        r3d = sorted(set(round(c['r'], 1) for c in S3._cyls(s3) if abs(c['d'][2]) > 0.999 and c['sweep'] < 2 * math.pi - 0.05))   # 外形圆角 R：三维圆柱面实测值
+            except Exception as e: print('三维投影失败，退回展开推算', info.get('solid'), repr(e)[:120])
+        if pr is None: pr = formed_proj(poly, circles, bends, t, R0, [d for _, _, d in bends])
         if pr:
             import fitz
             g, hs, lines, ax_, prof = pr
@@ -1164,7 +1185,7 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
             for x, y, r in hs: ms_.add_circle((x, y), r, dxfattribs={'layer': 'CUT'})
             tmp = out_base + '_成形.dxf'; d_.saveas(tmp)
             gw, gh = g.bounds[2] - g.bounds[0], g.bounds[3] - g.bounds[1]
-            iA = dict(info, sheets=2, sheet_no=1, _proj=dict(lines=lines, ax=ax_, prof=prof, src=dxf_in, gw=gw, gh=gh, R=R0), split_dims=False)
+            iA = dict(info, r3d=(r3d if g3 else None), sheets=2, sheet_no=1, _proj=dict(lines=lines, ax=ax_, prof=prof, src=dxf_in, gw=gw, gh=gh, R=R0, g3=g3), split_dims=False, norot=bool(g3))
             try:
                 S_ = plate_drawing(tmp, out_base, iA)
                 plate_drawing(dxf_in, out_base + '_展开', dict(info, sheets=2, sheet_no=2, min_S=S_), sel='U')   # 展开图比例不大于折弯图(工程师 12-09)
@@ -1312,7 +1333,7 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
     if band_by.get(S):                                                  # 折弯图：展开图正上方，宽度同展开图
         y0b = V.oy + H / S + dep['t'] + 9 + (4.5 if top_lab else 0)
         bx_b = (V.ox - dep['l'], y0b, V.ox + pw + dep['r'], y0b + band_by[S] - 3)
-        if pj: bend_view(sh, pj['prof']['pos'], pj['prof']['L'], t, pj['prof']['degs'], pj['R'], bx_b, title='侧视图(截面)')
+        if pj: bend_view(sh, pj['prof']['pos'], pj['prof']['L'], t, pj['prof']['degs'], pj['R'], bx_b, title='侧视图(截面)', geo3d=pj.get('g3'))
         else: bend_view(sh, [p for _, p, _ in bends], W if bends[0][0] == 'v' else H, t, [d for _, _, d in bends], R_in, bx_b)
     # ---- 轮廓(断开处画波浪线) ----
     brk = V.br; edges = [0.0] + [v for ab in brk for v in ab] + [W]
@@ -1427,7 +1448,7 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
         if mode == 'col': box_ = (cx0, cy - ah, cx0 + aw, cy); cy -= ah
         else: box_ = (cx0, cy - ah, cx0 + aw, cy); cx0 += aw
         if kind == 'bend':
-            if pj: bend_view(sh, pj['prof']['pos'], pj['prof']['L'], t, pj['prof']['degs'], pj['R'], box_, title='侧视图(截面)')
+            if pj: bend_view(sh, pj['prof']['pos'], pj['prof']['L'], t, pj['prof']['degs'], pj['R'], box_, title='侧视图(截面)', geo3d=pj.get('g3'))
             else:
                 Lb = W if bends[0][0] == 'v' else H
                 bend_view(sh, [p for _, p, _ in bends], Lb, t, [d for _, _, d in bends], R_in, box_)
@@ -1452,11 +1473,14 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
         nm = next(names); opening_detail(sh, poly, circles, g, nm, bx_, V, S, (W, H))
     if len(poly.interiors) or table: pass
     if pj:
+        for pl_ in (pj.get('g3') or {}).get('segs', []):                # 三维投影的折弯过渡线(切线)：细实线
+            sh.pl([M(*p_) for p_ in pl_], layer='THIN')
         for X in pj['lines']:                                           # 折弯处(两面交线)：正视图上画细实线
             if pj['ax'] == 0: a_, b_ = ((X, 0), (X, pj['gh'])) if not rot else ((0, pj['gw'] - X), (W, pj['gw'] - X))
             else: a_, b_ = ((0, X), (pj['gw'], X)) if not rot else ((X, 0), (X, H))
             sh.line(M(*a_), M(*b_), 'THIN')
-        notes_extra.append('本张为折弯图：正视图为折弯成形后的视图，孔位按成形后标注；侧视图为截面，标折弯角和成形外形尺寸；折弯内圆角 R%s(K=%s 推算，参考)；展开下料尺寸见第2张' % (fmt(pj['R']), K_FACTOR))
+        notes_extra.append(('本张为折弯图(由客户三维模型投影生成)：正视图为成形后视图，孔位按成形后标注；侧视图为截面，外形尺寸、折弯角、折弯内圆角 R%s 均取自三维；展开下料尺寸见第2张' % fmt(pj['R'])) if pj.get('g3') else
+                           ('本张为折弯图：正视图为折弯成形后的视图，孔位按成形后标注；侧视图为截面，标折弯角和成形外形尺寸；折弯内圆角 R%s(K=%s 推算，参考)；展开下料尺寸见第2张' % (fmt(pj['R']), K_FACTOR)))
     if bent: notes_extra.append('折弯内圆角 R%s；“上/下”为从本视图看的折弯方向；折弯图尺寸为成形后外形尺寸(K=%s 推算，参考)' % (fmt(R_in), K_FACTOR))
     if table: notes_extra.append('孔位坐标见孔位表(原点=左下角)，以下料图 DXF 为准')
     if rot: notes_extra.append('本图长边水平摆放')
@@ -1548,7 +1572,7 @@ def detail(sh, poly, circles, c, nm, bx_, V, S):
             loc = (bx - 0.7 - TH / 2, p2[1] + 1.5 + tw(it['text']) / 2) if it['loc'] else None
             sh.dim(p1, p2, (bx, p1[1]), 90, it['text'], loc)
 
-def bend_view(sh, pos, L, t, degs, R, area, marks=None, title='折弯图', overall=False, nodim=False, sub=None, cdet=False):
+def bend_view(sh, pos, L, t, degs, R, area, marks=None, title='折弯图', overall=False, nodim=False, sub=None, cdet=False, geo3d=None):
     """sub：局部放大图用，直接给各边外形长度/角度/起始方向；cdet：成品图上很短的边(<14mm)圈出来，另出局部放大图(工程师 12-09)"""
     """折弯图：按展开各段 + 角度画成形截面(带板厚)，每边标外形尺寸，标折弯角"""
     ps = [0.0] + list(pos) + [L]; flat = [b - a for a, b in zip(ps, ps[1:])]
@@ -1561,8 +1585,12 @@ def bend_view(sh, pos, L, t, degs, R, area, marks=None, title='折弯图', overa
         if i < len(flat) - 1: v += OS[i] - BA[i] / 2
         outer.append(v)
     if sub: outer = list(sub['outer']); degs = list(sub['degs'])
+    if geo3d: outer = list(geo3d['outer']); degs = list(geo3d['degs']); R = geo3d['R']; t = geo3d.get('t', t)   # 三维实体：外形长度/角度/内 R 都是实测值(RJ 12-09：图形由三维投影生成)
     ax0, ay0, ax1, ay1 = area; aw, ah = ax1 - ax0 - 30, ay1 - ay0 - (36 if sub else 28); rotd = [False]
     def lay(seg):                                                       # 各边长度 → 成形截面折线(竖长的横过来放)
+        if geo3d:                                                       # 三维截面：按三维视向原样摆(和正视图投影关系一致)，不旋转不镜像
+            pts = [(float(x_), float(y_)) for x_, y_ in geo3d['chain']]; xs = [p[0] for p in pts]; ys = [p[1] for p in pts]
+            return pts, (max(xs) - min(xs) or 1), (max(ys) - min(ys) or 1)
         x = y = 0.0; a = sub['a0'] if sub else 0.0; pts = [(0.0, 0.0)]
         for i, sl in enumerate(seg):
             x += sl * math.cos(a); y += sl * math.sin(a); pts.append((x, y))
@@ -1585,7 +1613,7 @@ def bend_view(sh, pos, L, t, degs, R, area, marks=None, title='折弯图', overa
     pts, w, h = lay(outer)
     S2 = next((s for s in SCALES if w / s <= aw and h / s <= ah), SCALES[-1]); disp = list(outer); cut = []
     mn = min(outer)
-    if not overall and not sub and mn / S2 < 25 and max(outer) > 3 * mn:          # 短边太小(工程师 12-08 晚：标注挤在一起看不清)：长边断开画，比例按短边放大
+    if not overall and not sub and not geo3d and mn / S2 < 25 and max(outer) > 3 * mn:          # 短边太小(工程师 12-08 晚：标注挤在一起看不清)：长边断开画，比例按短边放大
         for s_ in sorted([s for s in SCALES if 1 <= s < S2], reverse=True):
             cap = max(70 * s_, 0.6 * aw * s_ - sum(o for o in outer if o <= 3 * mn), 1.6 * max([o for o in outer if o <= 3 * mn] or [mn]))   # 长边断开后撑满宽度，图面大一些(工程师 12-09)
             dd = [min(o, cap) for o in outer]; p_, w_, h_ = lay(dd)
@@ -1606,7 +1634,15 @@ def bend_view(sh, pos, L, t, degs, R, area, marks=None, title='折弯图', overa
         wd = wd or (tt + 3)
         return _Pg([(m[0] - u[0] * e - n[0] * wd, m[1] - u[1] * e - n[1] * wd), (m[0] + u[0] * e - n[0] * wd, m[1] + u[1] * e - n[1] * wd),
                     (m[0] + u[0] * e + n[0] * wd, m[1] + u[1] * e + n[1] * wd), (m[0] - u[0] * e + n[0] * wd, m[1] - u[1] * e + n[1] * wd)])
-    if tt >= 0.7:
+    if geo3d:                                                           # 截面线条直接用三维消隐投影(真实 R 弧、板厚)，按虚拟尖角对齐到尺寸框架
+        A = np.array(geo3d['chain'], float); B = np.array(Q, float)
+        ma, mb = A.mean(0), B.mean(0); A0, B0 = A - ma, B - mb
+        Um, Sg, Vt = np.linalg.svd(B0.T @ A0); Rm = Um @ Vt                # Umeyama(允许镜像)
+        sc_ = Sg.sum() / max((A0 ** 2).sum(), 1e-9)
+        def T3(p_): v = sc_ * (Rm @ (np.array(p_) - ma)) + mb; return (float(v[0]), float(v[1]))
+        for pl_ in geo3d['lines']:
+            sh.pl([T3(p_) for p_ in pl_], layer='OUT')
+    elif tt >= 0.7:
         g = LineString(Q).buffer(tt, single_sided=True, join_style=2)
         for m, u, n in gaps: g = g.difference(gap_poly(m, u, n))
         for gg in getattr(g, 'geoms', [g]):

@@ -40,9 +40,12 @@ if __name__ == '__main__':
         if a.startswith('--out='): outd = a.split('=')[1]
     os.makedirs(outd, exist_ok=True)
     rep = json.load(open('%s/projects/%s/check/drawcheck.json' % (RKM, code)))
+    if '--all' in sys.argv:                                              # 全部图张(给视觉审查)：没问题的也出图
+        for f in sorted(glob.glob('%s/projects/%s/out/prod/%s/*_图.dxf' % (RKM, code, code))):
+            rep.setdefault(os.path.basename(f), [])
     for sh, iss in rep.items():
         if names and not any(n in sh for n in names): continue
         if codes: iss = [i for i in iss if i['code'] in codes]
-        if not iss: continue
+        if not iss and '--all' not in sys.argv: continue
         o = shot(code, sh, iss, '%s/%s.png' % (outd, sh[:-len('_图.dxf')]))
         if o: print(o)

@@ -1,0 +1,195 @@
+"""AI生产系统 · 零件三维实体 → 精确视图几何(出图的几何一律来自三维，不再由二维推算)
+- part_solid(code, path)：客户 STEP 里这个件号对应的实体(cust3d/compare.json 的映射)，缓存成 BREP
+- bent_frame(s)：钣金折弯件坐标系 X ⟂ 折弯轴、Y ∥ 折弯轴、Z = 主面法向；返回变换后的实体
+- main_view(s)：沿 Z 投影 → 外形多边形(含开口)、圆孔(圆柱面，精确圆心/直径)、折弯切线(过渡线)
+- profile(s)：沿 Y(折弯轴)消隐投影 → 截面线条(真实 R 弧) + 各段外形尺寸(外表面虚拟尖角之间)、折弯角、内 R"""
+import os, sys, json, math
+HERE = os.path.dirname(os.path.abspath(__file__)); RKM = os.path.dirname(HERE); sys.path.insert(0, HERE)
+import numpy as np
+from OCP.gp import gp_Trsf, gp_Ax3, gp_Pnt, gp_Dir, gp_Ax2
+from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
+from OCP.BRepAdaptor import BRepAdaptor_Surface
+from OCP.GeomAbs import GeomAbs_Plane, GeomAbs_Cylinder
+from OCP.BRepTools import BRepTools
+from OCP.BRep import BRep_Builder
+from OCP.TopoDS import TopoDS_Shape
+from OCP.Bnd import Bnd_Box
+from OCP.BRepBndLib import BRepBndLib
+import proj3d as PJ
+
+_CACHE = {}
+def part_solid(code, path):
+    """客户 STEP 里件号 path 的实体(第一个安装位置)；没有返回 None"""
+    R = '%s/projects/%s' % (RKM, code); key = (code, path)
+    if key in _CACHE: return _CACHE[key]
+    try: cmp_ = json.load(open(R + '/cust3d/compare.json'))
+    except Exception: return None
+    it = next((i for i in cmp_['items'] if i['path'] == path), None)
+    if not it or not it.get('cust'): return None
+    name = it['cust']; cdir = R + '/cust3d/parts'; os.makedirs(cdir, exist_ok=True)
+    fn = '%s/%s.brep' % (cdir, path)
+    if os.path.exists(fn):
+        s = TopoDS_Shape(); BRepTools.Read_s(s, fn, BRep_Builder()); _CACHE[key] = s; return s
+    import cust3d
+    stp = [f for f in os.listdir(R + '/cust3d') if f.lower().endswith(('.stp', '.step'))]
+    if not stp: return None
+    if (code, '*') not in _CACHE: _CACHE[(code, '*')] = cust3d.split(cust3d.solids(R + '/cust3d/' + stp[0]))
+    s = next((sh for n, sh in _CACHE[(code, '*')] if n == name), None)
+    if s is None: return None
+    BRepTools.Write_s(s, fn); _CACHE[key] = s; return s
+
+def _cyls(s):
+    out = []
+    for f in PJ.faces(s):
+        sa = BRepAdaptor_Surface(f)
+        if sa.GetType() == GeomAbs_Cylinder:
+            c = sa.Cylinder(); a = c.Axis(); d = a.Direction(); l = a.Location()
+            out.append(dict(r=c.Radius(), d=np.array([d.X(), d.Y(), d.Z()]), p=np.array([l.X(), l.Y(), l.Z()]), sweep=sa.LastUParameter() - sa.FirstUParameter(), f=f))
+    return out
+
+def _xf(s, X, Y, Z, o=(0, 0, 0)):
+    T = gp_Trsf(); T.SetTransformation(gp_Ax3(gp_Pnt(*o), gp_Dir(*Z), gp_Dir(*X)))   # 世界 → 零件坐标(单参数：点在新坐标系里的坐标)
+    return BRepBuilderAPI_Transform(s, T, True).Shape()
+
+def bbox(s):
+    b = Bnd_Box(); BRepBndLib.Add_s(s, b, False); return b.Get()
+
+def bent_frame(s):
+    """→ (变换后实体, 折弯数)；Z = 最大平面法向；Y = 折弯圆柱轴(无折弯时为主面内最长方向)；X = Y×Z；原点移到包围盒最小角"""
+    X0, Y0, Z, _ = PJ.part_frame(s)
+    bends = [c for c in _cyls(s) if c['sweep'] < math.pi - 0.01 and abs(c['d'] @ Z) < 0.1]
+    if bends:                                                           # Y 严格取折弯轴，Z 取主面法向去掉 Y 分量(主面可能是斜段，不能让轴歪)
+        cl = []                                                         # 折弯轴方向聚类，取折弯最多的那个方向(端头小翻边可能歪几度)
+        for b in bends:
+            d = b['d'] / np.linalg.norm(b['d'])
+            for c in cl:
+                if abs(c[0] @ d) > 0.9995: c[1] += 1; break
+            else: cl.append([d, 1])
+        Y = max(cl, key=lambda c: c[1])[0]; Z = Z - (Z @ Y) * Y; Z /= np.linalg.norm(Z)
+    else: Y = X0
+    X = np.cross(Y, Z); X /= np.linalg.norm(X)
+    s2 = _xf(s, X, Y, Z); x0, y0, z0, x1, y1, z1 = bbox(s2)
+    T = gp_Trsf(); T.SetTranslation(gp_Pnt(x0, y0, z0), gp_Pnt(0, 0, 0)); s3 = BRepBuilderAPI_Transform(s2, T, True).Shape()
+    return s3, len(bends) // 2
+
+def main_view(s):
+    """沿 -Z 看(俯视主面)：外形 = 全部三角面投影的并集(折弯边按真实板厚出现)；圆孔 = 轴向 ∥ Z 的整圆柱面"""
+    import cust3d
+    from shapely.geometry import Polygon
+    from shapely.ops import unary_union
+    P, I = cust3d.tris(s); P = np.array(P).reshape(-1, 3); I = np.array(I).reshape(-1, 3)
+    polys = []
+    for a, b, c in I:
+        q = [tuple(P[a][:2]), tuple(P[b][:2]), tuple(P[c][:2])]
+        ar = abs((q[1][0] - q[0][0]) * (q[2][1] - q[0][1]) - (q[1][1] - q[0][1]) * (q[2][0] - q[0][0]))
+        if ar > 1e-6: polys.append(Polygon(q))
+    U = unary_union(polys).buffer(0.01).buffer(-0.01)
+    if U.geom_type == 'MultiPolygon': U = max(U.geoms, key=lambda g: g.area)
+    holes = []; seen = set()
+    for c in _cyls(s):
+        if abs(c['d'][2]) > 0.999 and c['sweep'] > 2 * math.pi - 0.05:
+            k = (round(c['p'][0], 1), round(c['p'][1], 1), round(c['r'], 2))
+            if k not in seen: seen.add(k); holes.append((c['p'][0], c['p'][1], c['r']))
+    hv = PJ.hlr(s, (0, 0, 1), (0, 1, 0))
+    return U, holes, hv
+
+def profile(s, t=None):
+    """沿折弯轴(Y)看的截面：消隐线条 + 精确尺寸：各段外形长度(外表面虚拟尖角之间)、折弯内角、内 R"""
+    hv = PJ.hlr(s, (0, -1, 0), (0, 0, 1))                               # 视线 -Y 方向看过来：图上 x = X，y = Z
+    pl = []                                                             # 平行于折弯轴的平面 → 截面上的直线
+    for f in PJ.faces(s):
+        sa = BRepAdaptor_Surface(f)
+        if sa.GetType() != GeomAbs_Plane: continue
+        n = sa.Plane().Axis().Direction(); N = np.array([n.X(), n.Y(), n.Z()])
+        if abs(N[1]) > 0.05: continue
+        from OCP.TopExp import TopExp_Explorer
+        from OCP.TopAbs import TopAbs_VERTEX
+        from OCP.TopoDS import TopoDS
+        from OCP.BRep import BRep_Tool
+        e = TopExp_Explorer(f, TopAbs_VERTEX); V = []
+        while e.More(): p = BRep_Tool.Pnt_s(TopoDS.Vertex_s(e.Current())); V.append((p.X(), p.Z())); e.Next()
+        if not V: continue
+        d = np.array([-N[2], N[0]]); c0 = np.mean(V, 0); ts = [(np.array(v) - c0) @ d for v in V]
+        a, b = c0 + d * min(ts), c0 + d * max(ts)
+        if np.linalg.norm(b - a) < 0.5: continue
+        pl.append(dict(a=a, b=b, n=np.array([N[0], N[2]]), L=np.linalg.norm(b - a)))
+    cy = [c for c in _cyls(s) if abs(c['d'][1]) > 0.99 and c['sweep'] < math.pi - 0.01]
+    rin = sorted(set(round(c['r'], 1) for c in cy))
+    return hv, pl, cy, rin
+
+def _ldist(c, ln):
+    a, b = ln['a'], ln['b']; d = (b - a) / (np.linalg.norm(b - a) or 1); v = c - a
+    return abs(v[0] * d[1] - v[1] * d[0])
+def _isect(l1, l2):
+    a, b = l1['a'], l1['b']; c, d = l2['a'], l2['b']; r = b - a; s_ = d - c; den = r[0] * s_[1] - r[1] * s_[0]
+    if abs(den) < 1e-9: return None
+    tt = ((c[0] - a[0]) * s_[1] - (c[1] - a[1]) * s_[0]) / den; return a + r * tt
+
+def profile_chain(pl, cy):
+    """截面 → 各段(腹板/翻边)链：corners = [起点, 外表面虚拟尖角…, 终点]，outer = 各段外形长，degs = 各折弯偏转角(逆时针为正)，rin = 内 R"""
+    if not cy: return None
+    cen = {}
+    for c in cy:
+        k = (round(c['p'][0], 1), round(c['p'][2], 1)); cen.setdefault(k, []).append(c['r'])
+    bends = [dict(c=np.array(k), rin=min(v), rout=max(v)) for k, v in cen.items() if len(v) >= 2]
+    if not bends: return None
+    t = float(np.median([b['rout'] - b['rin'] for b in bends]))
+    faces_ = []                                                         # 端头面(长 = t)配不成对，自然排除；开口把一个面分成几块时投影相同，去重
+    for f in pl:
+        if f['L'] <= 0.5: continue
+        if any(min(np.linalg.norm(f['a'] - g['a']) + np.linalg.norm(f['b'] - g['b']), np.linalg.norm(f['a'] - g['b']) + np.linalg.norm(f['b'] - g['a'])) < 0.3 for g in faces_): continue
+        faces_.append(f)
+    legs = []; used = set()                                             # 一段 = 一对相距 t、法向相反的平面
+    for i, f in enumerate(faces_):
+        if i in used: continue
+        best = None
+        for j, g in enumerate(faces_):
+            if j == i or j in used or abs(f['n'] @ g['n']) < 0.98: continue   # 平行(OCC 面法向不一定朝外)
+            dd = abs((g['a'] - f['a']) @ f['n'])
+            if abs(dd - t) < 0.3 * t + 0.2:
+                d = (f['b'] - f['a']) / f['L']; lo1, hi1 = sorted(((f['a'] - f['a']) @ d, (f['b'] - f['a']) @ d)); lo2, hi2 = sorted(((g['a'] - f['a']) @ d, (g['b'] - f['a']) @ d))
+                ovl = min(hi1, hi2) - max(lo1, lo2)
+                if ovl > 0 and (best is None or ovl > best[0]): best = (ovl, j)
+        if best: used |= {i, best[1]}; legs.append([f, faces_[best[1]]])
+    if len(legs) < 2: return None
+    def touch(leg, b):                                                  # 这一段的两面分别切 rin/rout 圆(切点要落在面段上，不能是远处共线的另一段)
+        out = []
+        for k, fc in enumerate(leg):
+            d = (fc['b'] - fc['a']) / fc['L']; tt_ = (b['c'] - fc['a']) @ d
+            out.append((_ldist(b['c'], fc) if -0.5 <= tt_ <= fc['L'] + 0.5 else 1e9, k))
+        return sorted(out)
+    adj = {i: [] for i in range(len(legs))}; bl = []
+    for b in bends:
+        tl = []
+        for i, leg in enumerate(legs):
+            ds = touch(leg, b)
+            if abs(ds[0][0] - b['rin']) < 0.5 and abs(ds[1][0] - b['rout']) < 0.5:
+                # 切点要在面段范围附近
+                tl.append(i)
+        if len(tl) == 2: adj[tl[0]].append((tl[1], b)); adj[tl[1]].append((tl[0], b)); bl.append((tl[0], tl[1], b))
+    ends = [i for i in adj if len(adj[i]) == 1]
+    if len(ends) != 2 or any(len(v) > 2 for v in adj.values()): return None
+    order = [ends[0]]; bseq = []; prev = None
+    while True:
+        cur = order[-1]; nx = [(j, b) for j, b in adj[cur] if j != prev]
+        if not nx: break
+        j, b = nx[0]; bseq.append(b); prev = cur; order.append(j)
+    if len(order) != len(legs): return None
+    def outer_face(leg, b): return max(leg, key=lambda fc: _ldist(b['c'], fc))
+    def dir_of(leg): f = leg[0]; return (f['b'] - f['a']) / f['L']
+    corners = []
+    for k, b in enumerate(bseq):
+        p = _isect(outer_face(legs[order[k]], b), outer_face(legs[order[k + 1]], b))
+        if p is None: return None
+        corners.append(p)
+    def far_end(leg, frm):                                              # 端头段：离折弯尖角最远的面端点(沿段方向)
+        d = dir_of(leg); pts = [q for fc in leg for q in (fc['a'], fc['b'])]
+        v = max(pts, key=lambda q: abs((q - frm) @ d)); return frm + d * ((v - frm) @ d)
+    p0 = far_end(legs[order[0]], corners[0]); pN = far_end(legs[order[-1]], corners[-1])
+    chain = [p0] + corners + [pN]
+    outer = [float(np.linalg.norm(chain[i + 1] - chain[i])) for i in range(len(chain) - 1)]
+    degs = []
+    for i in range(1, len(chain) - 1):
+        u = chain[i] - chain[i - 1]; v = chain[i + 1] - chain[i]
+        a = math.degrees(math.atan2(u[0] * v[1] - u[1] * v[0], u @ v)); degs.append(round(a, 1))
+    return dict(chain=[tuple(map(float, q)) for q in chain], outer=[round(o, 1) for o in outer], degs=degs, rin=round(min(b['rin'] for b in bseq), 1), t=round(t, 2))

@@ -1,0 +1,47 @@
+# Production drawing review checklist
+
+Every item below came from a real engineer review comment (rounds 1–10).
+- **[S]** items are enforced by `pipe/drawcheck.py`, the script gate.
+- **[V]** items need judgement. The visual review agent checks them on the rendered sheet.
+- A drawing goes to the engineer only after all [S] items pass and the [V] review has no open finding.
+
+## A. Legibility
+- A1 [S] No text overlaps other text (T1).
+- A2 [S] No line runs through a number or label: dimension, extension, outline, hole, leader or centre line (T2).
+- A3 [S] Nothing outside the frame or over the title block (T3).
+- A4 [S] Leaders are slanted. Only the shoulder under the text is horizontal (L1).
+- A5 [S] A dimension number sits on its own dimension line. If it was moved outside the extension lines, the line is extended under it (D1). Numbers are never pulled out on a leader.
+- A6 [S] The same dimension is not given twice (D2).
+- A7 [V] Each number can be read without guessing which dimension it belongs to. Short dims sit next to their arrows, not far away.
+- A8 [V] Dimension rows are not crammed. Small numbers do not sit between two other rows' extension lines.
+- A9 [V] Text height is uniform. Nothing is too small to read on A3 print.
+
+## B. Completeness (a worker must be able to make the part from this sheet alone)
+- B1 [S] Every hole is covered by a size label (n-Ød tol, n-Mx), and the counts add up (C1).
+- B2 [S] Every R corner is labelled (n-Rx), and the count matches the geometry (C2). Corners are dimensioned to the virtual sharp corner.
+- B3 [S] Every bend line has direction, angle and inner R (C3).
+- B4 [S] Overall length and width are present (C4).
+- B5 [V] Every hole has a position. Hole groups use one reference hole to the edges plus the pitch inside the group (no coordinate tables for arrays).
+- B6 [V] Every opening has its size and a position to the nearest edges.
+- B7 [V] Chamfers and corner R that appear in the customer original are present. Check the customer original page.
+- B8 [V] The technical notes have material, thickness, tolerance standard, hole tolerance, deburr, plus bend R/K, split seams, weld process and thread depth when relevant.
+- B9 [V] On weldments: weld symbols with size and process at every seam, and assembly dimensions across seams.
+
+## C. Correctness against the customer data (customer data wins)
+- C1 [V] Hole count, sizes and positions match the customer original and the customer 3D tab. Differences must be confirmed.
+- C2 [V] Bend directions and angles match the customer section views.
+- C3 [V] Part count and material in the title block match the BOM.
+
+## D. Views and layout
+- D1 [S] Bent parts: sheet 1 is the bend drawing (formed front view with holes plus section side view); sheet 2 is the flat pattern (outline and bend lines only). The flat-pattern scale is ≤ the bend-drawing scale (S1).
+- D2 [V] The main view is the largest. Side, section and detail views do not crowd it, and dimensions do not cross into another view.
+- D3 [V] The isometric is small and sits in a corner. It is never directly right of the main view, and the shape is correct (bent when the part is bent).
+- D4 [V] Detail views: no boundary circle, clearly separated, with the name and scale above.
+- D5 [V] No artefacts: stray long lines, diagonal lines across the sheet, slivers or misread notches.
+
+## E. Leaders and callouts
+- E1 [S] Callout leaders (hole size, R, C, weld, part number) are blue, thin and slanted, with a horizontal shoulder under the text.
+- E2 [V] A leader points at the right feature, and its text is close to that feature.
+
+## How to report (visual agent)
+For each sheet: PASS, or a list of findings. Each finding has: item id, what is wrong (one sentence), where (view, nearby numbers or grid zone like "C4"), and a suggested generic rule if one is obvious. Do not report items that the [S] gate already lists.

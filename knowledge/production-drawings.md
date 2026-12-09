@@ -306,3 +306,18 @@ Status: **in use** (`flange_dims` in `pipe/proddraw.py`; used in the main view a
     - The section is drawn above as the side view.
   - **Sheet 2 (flat pattern):** outline, openings and bend-line positions only. Holes are drawn but not dimensioned. Its scale is never larger than sheet 1's.
   - **When the single-sheet layout is kept:** if holes sit on steep segments (|cos| < 0.5), or the part folds back (U-shape or hem, where the projection would overlap). This covers the shells, which have holes on several faces and need multi-view bend drawings later.
+
+## Drawing geometry comes from the 3D model (owner 12-09) `[applied for bent parts]`
+- **Root cause of repeated errors:** views were reconstructed from the 2D flat pattern plus rules. Bends were drawn as sharp corners, lines went missing, and orientations were guessed. Every rule fixed one case and broke another.
+- **Method:** the part's solid is taken from the customer STEP first (customer data wins); `pipe/solid3d.py` maps it via `cust3d/compare.json` and caches it as BREP. Views are produced by OpenCascade HLR projection (`proj3d.hlr`):
+  - visible lines → OUT;
+  - tangent (bend-transition) lines → THIN;
+  - hidden lines are available for when they are needed.
+- **Bent parts:**
+  - Frame: Y = the dominant bend-axis direction (clustered; end lips may be tilted). Z = main-face normal, orthogonalised. Use the one-argument `gp_Trsf.SetTransformation(ax3)` for world → local.
+  - **Main view:** the union of the projected triangles gives the exact outline, including flange thickness and openings. Holes = full cylinders ∥ Z (exact centre and Ø). Corner R = partial cylinders ∥ Z. Bend tangent lines come from HLR smooth edges.
+  - **Section:** HLR along the bend axis (real R arcs), drawn as-is, not mirrored or rotated, so it keeps the projection relation.
+    - Dimensions come from `profile_chain`. Plane pairs at distance t (parallel; OCC normals are not always outward, and duplicate projections from openings are removed) are the legs. Cylinder pairs (r_in, r_out) with bounded tangency are the bends. The outer-face virtual sharp corners give the outer lengths, deflection angles and inner R.
+    - The existing dimension framework draws these values. The HLR lines are aligned to it by fitting the corner chain.
+- **Self-check C5:** the customer 3D hole count and bend count are compared against the cutting DXF. A mismatch is a finding to confirm with the customer or engineer. It is never silently accepted.
+- **Not yet:** shell pieces split at bend lines (whole-shell solid would have to be cut), holes on steep flanges (need an auxiliary view), flat parts and profiles (their cutting DXF is already exact), and assembly views (next).
