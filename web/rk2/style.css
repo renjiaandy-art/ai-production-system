@@ -160,3 +160,14 @@ body.print .sheet{width:100%;height:auto;aspect-ratio:297/210}body.print .pcard{
 }
 
 .pdfbar{flex-wrap:wrap}.pdfbar .pgnav{display:flex;gap:3px;align-items:center;margin-left:6px;white-space:nowrap}.pdfbar .pgnav button{min-width:26px;padding:2px 6px}.pdfbar .pgnav button.on{background:#1f6feb;color:#fff;border-color:#1f6feb}.pdfbar .pgnav i{font-style:normal;color:var(--mu);margin-right:2px}
+
+/* 客户三维模型标签页 */
+.c3d{display:flex;flex-direction:column;height:100%;min-height:0}
+.c3bar{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;padding:6px 10px;font-size:12px;border-bottom:1px solid var(--line,#e3e6ea)}
+.c3bar .warn{color:#b4441c;font-weight:600}.c3bar .ok{color:#2f7d3a;font-weight:600}
+.c3v{flex:0 0 46%;min-height:220px;position:relative;overflow:hidden}
+.c3t{flex:1;overflow:auto;font-size:12px}.c3n{color:#6b7480;margin:4px 0 8px}
+.c3tab{border-collapse:collapse;width:100%;margin-bottom:12px}.c3tab th,.c3tab td{border:1px solid var(--line,#e3e6ea);padding:3px 5px;text-align:left;vertical-align:top}
+.c3tab th{background:rgba(127,127,127,.08);position:sticky;top:0}.c3tab tr[data-p],.c3tab tr[data-c]{cursor:pointer}
+.c3tab tr.bad td{background:rgba(224,102,47,.10)}.c3tab tr.on td{outline:2px solid #e0662f;outline-offset:-2px}
+.c3t h4{margin:10px 0 4px}

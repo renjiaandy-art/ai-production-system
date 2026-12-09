@@ -197,3 +197,16 @@ Source: the factory's engineers checked every BOM item of the 6 generated produc
   - The cover-plate assembly card showing two plates 2180 apart "not changed at all".
 - Owner's method: split dimension types into two drawings.
 - Fixed generically (leader rules, 2-sheet split, detail views, bend band, occurrence per mounting place). Redrew only project 1 with `--asm`.
+
+### Round 9 (12-09) — customer 3D models arrived for 5 projects
+- The owner asked to import them as a separate "customer 3D" tab and compare them with our self-built models.
+  Customer data is the reference; serious customer-side inconsistencies go to the owner, who takes them to the customer.
+- Method and rules: see `knowledge/customer-3d-compare.md`.
+- **Checks done:** plates, bent unfolds, bars and standard-part quantities.
+- **Fixed now:** parts-list text rows that name a real part (M12 weld nuts × 12) were being skipped. That project's
+  BOM was updated through the `--route` path (no full re-import).
+- **Found, pending the engineer:**
+  - A plate that is bent in the customer model is flat in ours: route has no BEND.
+  - A Ø4.8 hole on 2 of 4 feet.
+  - Additional-machining holes: confirm cut-before-weld vs drill-after.
+  - Frames t30 have 20 holes each in the customer model and none on our flat pattern.

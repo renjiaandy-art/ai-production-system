@@ -129,6 +129,7 @@
         <div class="doc"><div class="tabs"></div><div class="dbody"></div></div></div></section></div>`;
     const ws = (S.ws = { code, el: { tree: $('.tree'), main: $('.main') }, open: new Set(['', ...b.tree.kids.map((k) => k.p)]), tab: '原图' });
     { const tb = $('.tb3'), v3 = $('.v3'); if (tb && v3) new ResizeObserver(() => v3.style.setProperty('--tbh', tb.offsetHeight + 'px')).observe(tb); }   // 工具栏折行时提示文字跟着下移，不压按钮
+    if (window.RKC3D) RKC3D.has(code).then((h) => { ws.c3d = h; if (h && S.ws === ws && ws.node) docs(); });   // 有客户三维 → 多一个标签页
     ws.V = RK3D($('.cv')); const m = await model(code); ws.V.setGeo(m.geo, m.mesh); ws.m = m; await RKOV.list(code);
     ws.prov = {}; ws.fixes = []; try { const [pv, fx] = await Promise.all([RKAG.api('/prov?code=' + code), RKAG.api('/fixes?code=' + code)]); ws.prov = pv.prov || {}; ws.fixes = fx.fixes || []; } catch (e) { console.warn('AG 服务', e); }
     $('.tb', ws.el.tree).onclick = (e) => { const r = e.target.closest('.tr'); if (!r) return; if (e.target.classList.contains('cx')) { const p = r.dataset.p; ws.open.has(p) ? ws.open.delete(p) : ws.open.add(p); drawTree(); return; } $('.ws').classList.remove('topen'); location.hash = `#/n/${code}/${r.dataset.p}`; };
@@ -308,10 +309,11 @@
   }
   // ---------- 文档区 ----------
   function docs() {
-    const ws = S.ws, o = ws.node; const tabs = ['原图', '生产图纸', '工艺卡']; if (o.kids) tabs.push('明细'); tabs.push('建模说明');
+    const ws = S.ws, o = ws.node; const tabs = ['原图', '生产图纸', '工艺卡']; if (o.kids) tabs.push('明细'); tabs.push('建模说明'); if (ws.c3d) tabs.push('客户三维模型');
     if (!tabs.includes(ws.tab)) ws.tab = '原图';
     $('.tabs', ws.el.main).innerHTML = tabs.map((t) => `<a class="${t === ws.tab ? 'on' : ''}">${t}</a>`).join('') + `<span class="grow"></span><button class="btn sm ghost" id="dfull">全屏</button>`;
     $('.tabs', ws.el.main).onclick = (e) => { const a = e.target.closest('a'); if (a) { ws.tab = a.textContent; docs(); } };
+    if (ws.tab === '客户三维模型') { $('#dfull').style.display = 'none'; return RKC3D.render($('.dbody', ws.el.main), o, ctx()); }
     $('#dfull').onclick = () => RKDOC.overlay(ws.tab, o, ctx());
     RKDOC.render($('.dbody', ws.el.main), ws.tab, o, ctx());
   }

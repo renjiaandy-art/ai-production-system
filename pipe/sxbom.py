@@ -65,6 +65,9 @@ def read(xls, code, pdfdir=None, roles=None, fixes=None):
         item = str(g(r, 'Item Id')).strip(); rev = str(g(r, 'Revision State')).strip(); fn = str(g(r, 'Find No.')).strip()
         fn = fn[:-2] if fn.endswith('.0') else fn
         uom = str(g(r, 'Unit Of Measure')).strip(); qty = num(g(r, 'Quantity')) or 1
+        ptx = str(g(r, 'Position Text EN') or g(r, 'Position Text DE')).strip()
+        if re.match(r'^Text Position', name) and ptx and classify(ptx, uom)[0] in ('std', 'buy', 'raw'):   # 文字行写的是实物(如 Weld nut DIN929-M12)：按实物进 BOM，不能跳过(客户三维里有)
+            name = ptx
         mat = str(g(r, 'Material Data [Part]')).strip(); L, W = num(g(r, 'Raw Measure 1')), num(g(r, 'Raw Measure 2'))
         mass = num(g(r, 'Mass (net)') or g(r, 'Mass[CP]'))
         if lv == 0:
