@@ -9,13 +9,17 @@
 - 焊缝：视图上两个零件贴合的地方(相邻像素属于不同零件且深度接近) = 焊缝，按 ISO 2553 画角焊缝符号 a 值=0.7×较薄件厚度
   (胀管连接的冷却管、标准件、外购件不算焊缝)
 """
-import os, sys, json, math, collections
+import os, sys, json, math, collections, glob
 import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); RKM = os.path.dirname(HERE); sys.path.insert(0, HERE)
 import proddraw as PD
 from proddraw import Sheet, fmt, tw, TH
 
 from hlr import rotm, extrude_mesh, mesh_edges, VIEWS, project, make_view
+
+def occ_of(o, p):
+    """实例路径 '3#0|3.1#0' 里部件 p 那一段(哪一套)"""
+    return next((e for e in (o or '').split('|') if e.split('#')[0] == p), None)
 
 def load(code):
     D = '%s/projects/%s/mes/web/d/%s' % (RKM, code, code)
@@ -40,7 +44,7 @@ def load(code):
             V, F, Ef, Es, f1, f2, N, mat = c
             R1 = rotm(s.get('rot') or [0, 0, 0]); T1 = np.array(s.get('pos') or [0, 0, 0], float); R2 = rotm(r); T2 = np.array(t, float)
             W = (V @ R1.T + T1) @ R2.T + T2; NW = N @ (R2 @ R1).T
-            parts.append(dict(path=p, V=W, F=F, Ef=Ef, Es=Es, f1=f1, f2=f2, N=NW, mat=mat))
+            parts.append(dict(path=p, V=W, F=F, Ef=Ef, Es=Es, f1=f1, f2=f2, N=NW, mat=mat, occ=occ))
     return parts
 
 def contacts(P, parts, ok):
@@ -182,8 +186,16 @@ def main(code, only=None):
     for nd in targets:
         pre = nd['p'] + '.'
         parts = [p for p in allparts if p['path'].startswith(pre)]
+        oc = [occ_of(q.get('occ'), nd['p']) for q in parts]; first = next((x for x in oc if x), None)   # 一台装几套：图上只画一套(工程师 12-09)
+        if first: parts = [q for q, x in zip(parts, oc) if x in (first, None)]
         if nd['p'] in SUB: parts = spec_parts(R, code, SUB[nd['p']]); PROC = dict(PROC, asm_notes=SUB[nd['p']].get('notes') or [])
-        if len(parts) < 2: continue
+        if len(parts) < 2:                                              # 一套里只有一个零件(如吹扫口盖板组件)：不出装配图，直接用零件图(工程师 12-09)
+            pfx = (nd.get('pn') or '')[:len(nd.get('pn') or '') - len(nd['p'])]; kk = lambda k: k.get('pn') or (pfx + k['p'])
+            kid = next((k for k in nd.get('kids', []) if kk(k) in prod), None)
+            if kid and nd.get('pn') and prod.get(nd['pn'], {}).get('kind', 'assembly') == 'assembly':
+                e = dict(prod[kk(kid)]); e['notes'] = list(e.get('notes') or []) + ['本组件只有一个零件(%s)，按零件图生产' % kid['p']]; prod[nd['pn']] = e
+                for f_ in glob.glob('%s/out/prod/%s/%s_装配*' % (R, code, nd['pn'])): os.remove(f_)
+            continue
         draw_asm(code, R, book, nd, parts, prod, PROC)
     json.dump(prod, open(prodf, 'w'), ensure_ascii=False)
     def put(n):                                                         # 生产图纸页签直接显示焊接图(book.json 里登记)
@@ -196,9 +208,10 @@ def center_lines(sh, code, nd, parts, projs, to_sheet, S, Rm, lo, hi):
     D_ = '%s/projects/%s/mes/web/d/%s' % (RKM, code, code)
     geo = json.load(open(D_ + '/geo.json')); inst = json.load(open(D_ + '/inst.json'))['inst']
     pref = nd['p'] + '.'
-    circ = []; axes = []
+    circ = []; axes = []; first = next((occ_of(o, nd['p']) for k, p, o, t, r in inst if (p == nd['p'] or p.startswith(pref)) and occ_of(o, nd['p'])), None)
     for k, p, occ, t, r in inst:
         if not (p == nd['p'] or p.startswith(pref)): continue
+        if first and occ_of(occ, nd['p']) not in (first, None): continue
         for s in geo.get(k, []):
             if s.get('type') != 'extrude': continue
             R1 = rotm(s.get('rot') or [0, 0, 0]); T1 = np.array(s.get('pos') or [0, 0, 0], float); R2 = rotm(r); T2 = np.array(t, float)

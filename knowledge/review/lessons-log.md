@@ -186,3 +186,14 @@ Source: the factory's engineers checked every BOM item of the 6 generated produc
 - Engineer: "bend-forming view scale larger; dimensions clustered and hard to read; some need detail enlargement".
 - Root cause: bend view scale was chosen to fit the whole section into a fixed 125×88 box, so long flanges forced 1:20+ and short flanges vanished.
 - Fix: bigger box from free sheet space + broken long edges + scale from shortest edge; dims moved outside angle arcs. Only bend views changed; partial redraw of all parts (no re-import).
+
+### Round 8 (12-09) — dimension readability on project 1
+- Engineer flagged:
+  - Dense corner dimensions on the finished side view.
+  - Weld leaders hugging dimension text.
+  - Leader shoulders along dimension lines.
+  - Leaders drawn vertical or horizontal, or parallel to the target edge.
+  - Bend views too small.
+  - The cover-plate assembly card showing two plates 2180 apart "not changed at all".
+- Owner's method: split dimension types into two drawings.
+- Fixed generically (leader rules, 2-sheet split, detail views, bend band, occurrence per mounting place). Redrew only project 1 with `--asm`.

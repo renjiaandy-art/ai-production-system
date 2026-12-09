@@ -164,3 +164,33 @@ details enlarged where they are crowded. Engineers judge the drawings against th
 - If the shortest edge would be < 25 mm on paper and the longest edge is > 3× the shortest, long edges are drawn **broken** (gap + two thin wavy break lines) and the scale is picked from the short edges (target ≥ 28 mm on paper, never larger than 1:1). The dimension text keeps the true length.
 - Length dimensions on the same side as a bend-angle arc are pushed out past the arc, so the angle text and length text never touch.
 - Not applied to the assembled "finished side view" (overall dimensions are measured from the drawn geometry there).
+
+## Engineer review round 8 (12-09): readability rules `[applied]`
+- **Leaders** (all `Sheet.leader` calls):
+  - The oblique segment is never within 15° of horizontal or vertical.
+  - It is never within 25° of the edge it points at, so it doesnt run along a chamfer.
+## Engineer review round 8 (12-09): readability rules `[applied]`
+- **Leaders** (all `Sheet.leader` calls):
+  - The oblique segment is never within 15° of horizontal or vertical.
+  - It is never within 25° of the edge it points at, so it doesn't "run along" a chamfer.
+  - The search goes in three passes:
+    1. Avoid crossing dimension lines, extension lines, dimension text and outlines; the shoulder must not lie on or along a dimension line.
+    2. Allow the oblique segment to cross extension lines.
+    3. Anything.
+  - A label may sit in blank space inside the plate, as long as it touches no line, hole or text and is not inside an opening.
+- **Two drawings for two kinds of dimensions** (owner's rule: "画2个图，第一个图标一种类型的尺寸，第二个图再标另一种"):
+  - **Plate parts:** split when there are ≥2 round-hole groups plus an opening or bend, and ≥8 holes in total (or ≥4 hole groups and ≥16 holes).
+    - Sheet 1: outline, openings, flange holes, bends, radii and chamfers.
+    - Sheet 2 ("孔位图"): only round-hole positions and labels.
+    - The PDF is merged into one 2-page file ("共2张"). `info['split_dims']` forces the split on or off.
+  - **Split-overview finished side view:**
+    - Dimension view: lengths and angles, with seams shown as thick short lines.
+    - Separate "焊接视图": section, seams and ISO 2553 K-groove symbols only.
+- **Detail views:**
+  - **Rectangular opening with flange holes** smaller than 45 mm on paper: circle plus Roman numeral on the main view. A detail view at the next larger scale carries all flange-hole and opening dimensions. The main view keeps only the opening position.
+  - **Finished side view:** runs of edges under 18 mm on paper are circled. A detail view shows those edges plus truncated neighbours, with their lengths and angles. Mirror-identical corners share one detail, marked "(上下两处对称)".
+  - **Numbers that still don't fit** (short edge or tight angle arc): the dimension is drawn without text, and the value goes on an oblique leader into blank space.
+- **Bend view placement:** a full-width band directly above the flat pattern when it fits vertically ("放在展开图上方或下方"); otherwise the side box. When long edges are broken, they fill about 60% of the box width.
+- **Assemblies made of one part** (e.g. a cover plate fitted at 2 places):
+  - Each mounting place is its own occurrence (`3#0`, `3#1`). Assembly drawings and the web card show one set only.
+  - If one set has a single part, no assembly drawing is made; the node points to the part drawing.
