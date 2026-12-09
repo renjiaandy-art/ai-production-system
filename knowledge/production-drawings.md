@@ -273,8 +273,36 @@ Status: **in use** (`flange_dims` in `pipe/proddraw.py`; used in the main view a
 - **Top row:** one chain from the opening's left edge → each hole → the right edge.
 - **Right column:** one chain from the top edge → each hole → the bottom edge.
 - If the opposite row or column is not symmetric, chain it too.
-- Add one small dimension from the top row to the opening's top edge (at the middle hole), and one from the right column to the right edge (at its top hole). Place each right next to the hole.
+- Add one small dimension from the top row to the opening's top edge and one from the left column to the left edge, both taken at the **top-left corner pair** of holes (engineer, 12-09: "holes 3 and 4"). Place each right next to the hole, on the side facing into the corner.
 - Put the opening width **below** and the height **on the left**. Never flip these to the chain side.
 - These dimensions may sit outside the plate outline.
 - Label the hole size as `n-Ød tol`, with n counting this ring only. Use a leader at 45° from the bottom-right hole, run out past all dimensions, then a horizontal shoulder.
-- Any number that does not fit between its extension lines is pulled out with a thin leader.
+- Any number that does not fit between its extension lines goes on the **extended dimension line** (the line runs on under the number). Dimension values are never pulled out with a leader.
+
+## Engineer review 12-09, second sheet `[applied]`
+- **Numbers always sit on their dimension line.** If a number does not fit, the dimension line is extended past the arrow and the number is written on that extension, further out if needed. This applies to plate dims, flange dims and short edges in bend views. Leaders are only for callouts (hole size, R, C, welds, part numbers).
+- **Corner text avoidance across sides:** top/bottom numbers do not move out into a corner that holds left/right dimensions. No number may be crossed by another side's dimension or extension line, and no extension segment under a moved number may cross another number.
+- **R corners are never missed:**
+  - A run of short edges (each < 8 mm, total < 16 mm, same turning direction) between two long straight edges is a simplified fillet. R = chord / (2 sin(θ/2)), snapped to the part's radius or a standard one. A single short edge counts only if < 4 mm or the turn is ≤ 50° (otherwise it is a chamfer).
+  - Arcs found twice where the contour wraps around are de-duplicated.
+  - Within one part, a 3-point arc takes the radius of a similar (±30 %) arc fitted from ≥ 4 points (cover plate: 4×R4, not R5).
+  - If the part has fillets, shallow kinks (2°–15°) between long straight edges carry the same R. The customer marks R8 at the 3° kinks of tube sheets and end plates, even though the geometry cannot show it.
+  - R4 is in the standard radius list.
+- **Bend views:** the angle is dimensioned in the vertically opposite angle outside the corner (same value), so it never meets the R label inside the bend. Length dims move out past these arcs. The view title is placed above everything drawn.
+- **Detail views:** no boundary circle in the enlarged view (the engineer allowed either enlarging it past all dims or dropping it). Detail slots have 8 mm clear space between them.
+- **Unfolding artefacts:** thin V-slivers where a bend line meets a straight edge (≤ 12 mm deep, ≤ 30 mm wide) are removed from the drawing outline. They are ordinary straight edges and bend points. The factory's own cutting DXF is left untouched.
+- **Round-plate detection** also requires area ≈ πR² (a rectangle with four equal R corners has equidistant vertices too).
+- **Strip-welded frames** (thick frame plates made of 4 strips) get their own welded-assembly drawing:
+  - outline, opening and the 4 seams with strip letters;
+  - one K-groove butt weld symbol (`4处`);
+  - hole dims only across each seam (nearest holes either side) plus first-to-last hole;
+  - overall and opening sizes.
+  Single-hole positions stay on the strip drawings.
+- **Leaders** for part balloons are never horizontal or vertical (within 15°).
+- **Bent parts, two sheets** (engineer: "bend drawing first, front and side views, with hole positions; then the flat pattern with outline and bend-line positions only"):
+  - **Sheet 1 (bend drawing):**
+    - The formed front view is the flat pattern projected onto the largest segment's plane, with each segment scaled by cos of its angle. Each segment is measured from the virtual sharp corners, the same as the bend view's outer lengths.
+    - Bend lines appear as thin lines; holes and openings are dimensioned here.
+    - The section is drawn above as the side view.
+  - **Sheet 2 (flat pattern):** outline, openings and bend-line positions only. Holes are drawn but not dimensioned. Its scale is never larger than sheet 1's.
+  - **When the single-sheet layout is kept:** if holes sit on steep segments (|cos| < 0.5), or the part folds back (U-shape or hem, where the projection would overlap). This covers the shells, which have holes on several faces and need multi-view bend drawings later.

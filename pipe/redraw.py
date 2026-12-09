@@ -47,6 +47,10 @@ def run(code, paths):
     print(code, '重画', len(changed), '个文件', changed[:8])
     print(code, '上传 MES', upload(R, code, t0))
     subprocess.run([PY, 'export_all.py', code, '--install'], cwd=HERE, env=env, check=True)
+    r = subprocess.run([PY, '-W', 'ignore', 'drawcheck.py', code, '--quiet'], cwd=HERE, env=env, capture_output=True, text=True)   # 出图自检(不过关的图列在 check/drawcheck.json，红圈图在 check/shots)
+    print(code, (r.stdout.strip().splitlines() or [''])[-1])
+    sd = '%s/check/shots' % R; shutil.rmtree(sd, ignore_errors=True)
+    subprocess.run([PY, '-W', 'ignore', 'checkshot.py', code, '--out=' + sd], cwd=HERE, env=dict(env, MPLBACKEND='Agg'), capture_output=True)
 
 
 ASM = '--asm' in sys.argv; ROUTE = '--route' in sys.argv

@@ -210,3 +210,9 @@ Source: the factory's engineers checked every BOM item of the 6 generated produc
   - A Ø4.8 hole on 2 of 4 feet.
   - Additional-machining holes: confirm cut-before-weld vs drill-after.
   - Frames t30 have 20 holes each in the customer model and none on our flat pattern.
+
+## Round 10 (12-09, second review sheet)
+- A review file can carry an older sheet next to the new one. Diff it against what was already applied (git log of the same day) before re-fixing.
+- "R missed" was mostly geometry: library flat patterns are polygonised, so small fillets become 1–3 short edges, and shallow R corners are invisible. Customer originals mark them, so they have to be inferred.
+- Dimension values must never leave their dimension line. A leader for a number reads as a callout.
+- One generic projection (segment-wise cos of the bend angle) turns the flat pattern into a formed front view, so existing plate dimensioning can be reused for bend drawings.

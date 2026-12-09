@@ -305,6 +305,9 @@ class Sheet:
             T('技术要求', 30, y + 5, 3.5, align='MIDDLE_LEFT')
             for i, s in enumerate(lines): T(s, 30, y - i * 4.2, 2.5, align='MIDDLE_LEFT')
     def save(self, base):
+        try:                                                            # 出图最后一步：被压/被线穿的尺寸数字沿尺寸线自动挪到空位(自检驱动，所有图通用)
+            from relax import relax; relax(self.m)
+        except Exception as e: print('数字避让失败', repr(e)[:100])
         self.doc.saveas(base + '_图.dxf')
         import matplotlib; matplotlib.use('Agg'); import matplotlib.pyplot as plt
         from ezdxf.addons.drawing import RenderContext, Frontend
@@ -1032,6 +1035,44 @@ def local_dims(sh, V, S, local, brk=(), WH=None, holes=()):
         D2.layout(SV, w, h); D2.render(sh, SV, w, h)
 
 
+
+def formed_proj(poly, circles, bends, t, R_in, degs):
+    """折弯件成形后的正视图(工程师 12-09：先出折弯图正视+侧视，孔位在折弯图上标)：
+    展开外形沿折弯法向按各段倾角投影到最大那段(腹板)所在平面 → (投影外形, 投影孔, 折弯处可见线位置, 轴)。
+    各段从虚拟尖角量起(与折弯图外形尺寸一致)；陡段(|cos|<0.5)上有孔时返回 None(一个视图表达不了)"""
+    if not bends or any(d is None for _, _, d in bends): return None
+    ax = 0 if bends[0][0] == 'v' else 1
+    if any(k != bends[0][0] for k, _, _ in bends): return None
+    L = poly.bounds[2] if ax == 0 else poly.bounds[3]
+    ps = [0.0] + [p for _, p, _ in bends] + [L]; n = len(ps) - 1
+    th = [math.radians(abs(d)) for d in degs]; BA = [a * (R_in + K_FACTOR * t) for a in th]; OS = [(R_in + t) * math.tan(a / 2) for a in th]
+    turn = [0.0]                                                        # 各段相对第一段的转角(带方向)
+    for d in degs: turn.append(turn[-1] + math.radians(d))             # d = 折弯角(偏转角)，正负 = 上/下
+    lens = [ps[i + 1] - ps[i] for i in range(n)]; ref = max(range(n), key=lambda i: lens[i])
+    cs = [math.cos(turn[i] - turn[ref]) for i in range(n)]
+    if any(c < -0.05 for c in cs): return None                          # 折回来(U 形/卷边)：投影会重叠，不用这种视图
+    outer = []
+    for i in range(n):
+        v = lens[i] + ((OS[i - 1] - BA[i - 1] / 2) if i > 0 else 0) + ((OS[i] - BA[i] / 2) if i < n - 1 else 0); outer.append(v)
+    st = [0.0]
+    for i in range(n): st.append(st[-1] + outer[i] * max(cs[i], 0))
+    def seg(u): return max(0, min(n - 1, next((i for i in range(n) if u <= ps[i + 1] + 1e-6), n - 1)))
+    def mp(u):
+        i = seg(u); d0 = (u - ps[i]) + ((OS[i - 1] - BA[i - 1] / 2) if i > 0 else 0)
+        return st[i] + max(0.0, min(outer[i], d0)) * max(cs[i], 0)
+    for x, y, r in circles:
+        if cs[seg(x if ax == 0 else y)] < 0.5: return None
+    def mpt(p): return (mp(p[0]), p[1]) if ax == 0 else (p[0], mp(p[1]))
+    from shapely.ops import unary_union
+    def mring(rg): return [mpt(p) for p in list(rg.coords)[:-1]]
+    try:
+        g = Polygon(mring(poly.exterior), [mring(r) for r in poly.interiors]).buffer(0)
+        if g.geom_type == 'MultiPolygon': g = max(g.geoms, key=lambda q: q.area)
+    except Exception: return None
+    hs = [(*mpt((x, y)), r) for x, y, r in circles]
+    lines = [st[i] for i in range(1, n) if abs(degs[i - 1]) < 179.5]   # 折弯处(两段交界的虚拟尖角)在正视图上的位置
+    return g, hs, lines, ax, dict(pos=[p for _, p, _ in bends], L=L, degs=list(degs), ref=ref, cs=cs)
+
 def plate_drawing(dxf_in, out_base, info, sel=None):
     """sel：None=一张图标全部；'A'=外形/开口/折弯尺寸；'B'=圆孔孔位(RJ 12-09：尺寸交错压字 → 分两张图，一张标一类)"""
     poly, circles, bends, W, H, rot = prep_plate(dxf_in, info)
@@ -1111,6 +1152,28 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
         else:
             ref = min(c, key=lambda p: min(p[0], W - p[0]) + min(p[1], H - p[1]))
             feat_pts.append(ref); local.append(('holes', ref, c))
+    pj = info.get('_proj')
+    if sel is None and bent and not pj and info.get('bend_sheets', True):   # 工程师 12-09：后期所有折弯件先出折弯图(正视+侧视，孔位在折弯图上)，再出展开图(只标外形和折弯线位置)
+        R0 = info.get('bend_r') or STD['bend_r'].get(fmt(t)) or (t + 1)
+        pr = formed_proj(poly, circles, bends, t, R0, [d for _, _, d in bends])
+        if pr:
+            import fitz
+            g, hs, lines, ax_, prof = pr
+            d_ = ezdxf.new('R2010'); ms_ = d_.modelspace(); d_.layers.add('CUT')
+            for rg in [g.exterior] + list(g.interiors): ms_.add_lwpolyline([(x, y) for x, y in list(rg.coords)[:-1]], close=True, dxfattribs={'layer': 'CUT'})
+            for x, y, r in hs: ms_.add_circle((x, y), r, dxfattribs={'layer': 'CUT'})
+            tmp = out_base + '_成形.dxf'; d_.saveas(tmp)
+            gw, gh = g.bounds[2] - g.bounds[0], g.bounds[3] - g.bounds[1]
+            iA = dict(info, sheets=2, sheet_no=1, _proj=dict(lines=lines, ax=ax_, prof=prof, src=dxf_in, gw=gw, gh=gh, R=R0), split_dims=False)
+            try:
+                S_ = plate_drawing(tmp, out_base, iA)
+                plate_drawing(dxf_in, out_base + '_展开', dict(info, sheets=2, sheet_no=2, min_S=S_), sel='U')   # 展开图比例不大于折弯图(工程师 12-09)
+            finally:
+                if os.path.exists(tmp): os.remove(tmp)
+            d1 = fitz.open(out_base + '.pdf'); d2 = fitz.open(out_base + '_展开.pdf'); d1.insert_pdf(d2); d1.save(out_base + '.tmp.pdf'); d1.close(); d2.close()
+            os.replace(out_base + '.tmp.pdf', out_base + '.pdf'); os.remove(out_base + '_展开.pdf')
+            info['size'] = iA.get('size'); info['split'] = True
+            return S_
     if sel is None:                                                     # 尺寸多、两类交错：分两张(第1张外形/开口/折弯，第2张孔位)
         nB = sum(1 for k_ in local if k_[0] == 'holes') + len(pat) + len(pcds) + bool(table) + len(arrays)
         nA = len(poly.interiors) + len(bends) + (len(out_pts) > 10)
@@ -1124,6 +1187,9 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
             os.replace(out_base + '.tmp.pdf', out_base + '.pdf'); os.remove(out_base + '_孔位.pdf')
             info['size'] = iA.get('size'); info['split'] = True
             return S_
+    elif sel == 'U':                                                    # 展开图：只标外形、开口和折弯线位置；孔照画(下料要切)，孔位见第1张折弯图
+        local = [l for l in local if l[0] != 'holes']; pat = []; table = []; arrays = []; hole_lab = []; pcds_u = pcds; pcds = []; taps = []
+        notes = []; notes_extra = ['本张为展开图(下料用)：只标外形和折弯线位置；孔位、孔径和技术要求见第1张折弯图']
     elif sel == 'A':
         local = [l for l in local if l[0] != 'holes']; pat = []; table = []; arrays = []
         hole_lab = [(max([p for p in grp_pts.get(l, [at]) if p in flset] or [at], key=lambda p: p[0] + p[1]), d, l) for at, d, l in hole_lab if any(p in flset for p in grp_pts.get(l, []))]
@@ -1133,7 +1199,7 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
         hole_lab = [(max([p for p in grp_pts.get(l, [at]) if p not in flset] or [at], key=lambda p: p[0] + p[1]), d, l) for at, d, l in hole_lab]
         notes = []; notes_extra = ['本张为孔位图：只标圆孔位置和孔径；外形、开口、折弯尺寸及技术要求见第1张']
     keep = feature_xs(poly, circles, bends, ring, arc_pts, chamf)
-    side_v = t > 0 and not bent and sel != 'B'
+    side_v = t > 0 and not bent and sel != 'B' and not pj
     R_in = info.get('bend_r') or STD['bend_r'].get(fmt(t)) or (t + 1)   # 折弯内 R 以原图/客户三维为准(工程师 12-09)，没有才按板厚表
     vx_ = [(round(a, 1), round(b, 1)) for a, b in ring]; cs_ = [(round(x, 1), round(y, 1)) for x, y, r in circles]
     def mirr(pts, f): return not pts or sum(any(abs(f(p)[0] - q[0]) < 1.5 and abs(f(p)[1] - q[1]) < 1.5 for q in pts) for p in pts) >= 0.9 * len(pts)
@@ -1151,7 +1217,7 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
         FP0 = [p for p in out_pts if p not in det_excl]
         if rnd: feat_ok = lambda p: math.hypot(p[0] - rnd[0], p[1] - rnd[1]) > 0.5   # 跟圆心同心的不再标到外边
         else: feat_ok = lambda p: True
-        FP = (FP0 + [p for p in feat_pts if p in featA]) if sel == 'A' else ([p for p in feat_pts if p not in featA] if sel == 'B' else FP0 + feat_pts); FP = [p for p in FP if feat_ok(p)]; hx = []; hy = []
+        FP = FP0 if sel == 'U' else (FP0 + [p for p in feat_pts if p in featA]) if sel == 'A' else ([p for p in feat_pts if p not in featA] if sel == 'B' else FP0 + feat_pts); FP = [p for p in FP if feat_ok(p)]; hx = []; hy = []
         if symx:                                                        # 对称件：成对的特征标“中心对中心”(跨中心线)，小的在里大的在外
             for x, y in FP:
                 if abs(x - W / 2) < 0.6: hx.append(x); continue
@@ -1182,8 +1248,9 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
     best = None; S_a3 = None; odets_by = {}; band_by = {}
     for size, (PW_, PH_) in (('A3', (420.0, 297.0)),):                 # 图纸统一 A3(RJ 12-09)；放不下就缩比例/断开/分张
         top_y = PH_ - 13; AH = top_y - bot_y; AW = PW_ - 36
-        best = None; fb = None; want_band = bent and sel != 'B' and all(d is not None for _, _, d in bends)
+        best = None; fb = None; want_band = (bent and sel not in ('B', 'U') and all(d is not None for _, _, d in bends)) or bool(pj)
         for S in SCALES:
+            if S < info.get('min_S', 0): continue
             if fb is not None and SCALES.index(S) > SCALES.index(fb[1]) + 1: break      # 折弯图优先放整条(工程师 12-09：折弯图要比展开图清楚)：展开图最多缩一档
             if size != 'A3' and S_a3 and S < SCALES[max(SCALES.index(S_a3) - 1, 0)]: continue   # 换大图幅只放大一档，不画得过大
             if H / S > AH - 20 or W / S > 3000: continue
@@ -1211,11 +1278,11 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
             bsz = [(275, 125), (180, 110), (110, 78)] if len(bends) >= 4 else [(125, 88), (110, 78)]    # 多道弯先试大框(工程师 12-08：折弯后尺寸太密)
             big = (min(AW - vw - 6, 320), min(AH * 0.42, 190))                # 折弯图用空白处放大(工程师 12-08 晚：折弯成型图比例大一点)
             if big[0] > bsz[0][0] + 10 and big[1] > 95: bsz = [big] + bsz
-            if bent and sel != 'B' and all(d is not None for _, _, d in bends): bsz = [(0, 120), (0, 90), (0, 66)] + bsz   # 折弯图放展开图上方整条(高截面给高一点)(工程师 12-09：放在展开图上方或下方，展开图适当下移)
+            if want_band: bsz = [(0, 120), (0, 90), (0, 66)] + bsz   # 折弯图放展开图上方整条(高截面给高一点)(工程师 12-09：放在展开图上方或下方，展开图适当下移)
             if fb is not None: bsz = [(0, 120), (0, 90), (0, 66)]
             for bw_, bh_ in bsz:
                 ann = []
-                if bent and sel != 'B' and bw_ and all(d is not None for _, _, d in bends): ann.append(('bend', bw_, bh_))
+                if want_band and bw_: ann.append(('bend', bw_, bh_))
                 for c in dets: ann.append(('det', 72, 74))                      # 放大图之间留空(工程师 12-09：两个放大图挨太近容易读混)
                 for c in odets_by.get(S, []): ann.append(('odet', 105, 100))
                 if table: ann.append(('table', 46 * min(3, (len(table) + 39) // 40), min(200, 12 + 3.4 * min(40, len(table)))))
@@ -1241,10 +1308,12 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
     V.ox = 29 + dep['l'] + max(0, free_w) * 0.4
     V.oy = bot_y + row_h + dep['b'] + max(0, free_h) * 0.5
     top_lab = any(k == 'h' and (H - p) / S < 4.5 for k, p, _ in bends)       # 折弯线贴近上边：它的字在上边外，比例字再往上让(工程师 12-08 晚：字压字看不清)
-    sh.text(('孔位图  ' if sel == 'B' else '') + sc_txt(S), V.ox + pw / 2, V.oy + H / S + dep['t'] + 4 + (4.5 if top_lab else 0) + (5 if (rnd or symx) else 0), h=3.5)   # 中心线伸出上边：比例字再往上(不压中心线)
+    sh.text(('孔位图  ' if sel == 'B' else '展开图  ' if sel == 'U' else '折弯图(正视)  ' if pj else '') + sc_txt(S), V.ox + pw / 2, V.oy + H / S + dep['t'] + 4 + (4.5 if top_lab else 0) + (5 if (rnd or symx) else 0), h=3.5)   # 中心线伸出上边：比例字再往上(不压中心线)
     if band_by.get(S):                                                  # 折弯图：展开图正上方，宽度同展开图
         y0b = V.oy + H / S + dep['t'] + 9 + (4.5 if top_lab else 0)
-        bend_view(sh, [p for _, p, _ in bends], W if bends[0][0] == 'v' else H, t, [d for _, _, d in bends], R_in, (V.ox - dep['l'], y0b, V.ox + pw + dep['r'], y0b + band_by[S] - 3))
+        bx_b = (V.ox - dep['l'], y0b, V.ox + pw + dep['r'], y0b + band_by[S] - 3)
+        if pj: bend_view(sh, pj['prof']['pos'], pj['prof']['L'], t, pj['prof']['degs'], pj['R'], bx_b, title='侧视图(截面)')
+        else: bend_view(sh, [p for _, p, _ in bends], W if bends[0][0] == 'v' else H, t, [d for _, _, d in bends], R_in, bx_b)
     # ---- 轮廓(断开处画波浪线) ----
     brk = V.br; edges = [0.0] + [v for ab in brk for v in ab] + [W]
     for a, b in zip(edges[0::2], edges[1::2]):
@@ -1281,7 +1350,7 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
             c = M(x, y); sh.m.add_arc(c, D_ / 2 / S, 0, 270, dxfattribs={'layer': 'THIN'})
     for cx, cy, R, d, pts in pcds:
         c = M(cx, cy); sh.circle(c, R / S, 'CENTER')
-        if sel != 'A': sh.m.add_diameter_dim(center=c, radius=R / S, angle=30, text='PCD Ø%s' % fmt(2 * R), dimstyle='SX', dxfattribs={'layer': 'DIM'}).render()
+        if sel not in ('A', 'U'): sh.m.add_diameter_dim(center=c, radius=R / S, angle=30, text='PCD Ø%s' % fmt(2 * R), dimstyle='SX', dxfattribs={'layer': 'DIM'}).render()
         e = R / S + 3; sh.line((c[0] - e, c[1]), (c[0] + e, c[1]), 'CENTER'); sh.line((c[0], c[1] - e), (c[0], c[1] + e), 'CENTER')
     if not brk:
         vx = [(round(a, 1), round(b, 1)) for a, b in ring]
@@ -1358,8 +1427,10 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
         if mode == 'col': box_ = (cx0, cy - ah, cx0 + aw, cy); cy -= ah
         else: box_ = (cx0, cy - ah, cx0 + aw, cy); cx0 += aw
         if kind == 'bend':
-            Lb = W if bends[0][0] == 'v' else H
-            bend_view(sh, [p for _, p, _ in bends], Lb, t, [d for _, _, d in bends], R_in, box_)
+            if pj: bend_view(sh, pj['prof']['pos'], pj['prof']['L'], t, pj['prof']['degs'], pj['R'], box_, title='侧视图(截面)')
+            else:
+                Lb = W if bends[0][0] == 'v' else H
+                bend_view(sh, [p for _, p, _ in bends], Lb, t, [d for _, _, d in bends], R_in, box_)
         elif kind == 'table':
             per = 40; x0 = box_[0]; y0 = box_[3] - 6
             for c_ in range((min(len(table), 120) + per - 1) // per):
@@ -1380,13 +1451,20 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
     for (g, bx_) in zip(odets, oslots):
         nm = next(names); opening_detail(sh, poly, circles, g, nm, bx_, V, S, (W, H))
     if len(poly.interiors) or table: pass
+    if pj:
+        for X in pj['lines']:                                           # 折弯处(两面交线)：正视图上画细实线
+            if pj['ax'] == 0: a_, b_ = ((X, 0), (X, pj['gh'])) if not rot else ((0, pj['gw'] - X), (W, pj['gw'] - X))
+            else: a_, b_ = ((0, X), (pj['gw'], X)) if not rot else ((X, 0), (X, H))
+            sh.line(M(*a_), M(*b_), 'THIN')
+        notes_extra.append('本张为折弯图：正视图为折弯成形后的视图，孔位按成形后标注；侧视图为截面，标折弯角和成形外形尺寸；折弯内圆角 R%s(K=%s 推算，参考)；展开下料尺寸见第2张' % (fmt(pj['R']), K_FACTOR))
     if bent: notes_extra.append('折弯内圆角 R%s；“上/下”为从本视图看的折弯方向；折弯图尺寸为成形后外形尺寸(K=%s 推算，参考)' % (fmt(R_in), K_FACTOR))
     if table: notes_extra.append('孔位坐标见孔位表(原点=左下角)，以下料图 DXF 为准')
     if rot: notes_extra.append('本图长边水平摆放')
     head = (['板厚 t=%s' % fmt(t)] if not bent else [])
     allnotes = head + notes + notes_extra
     try:
-        if sel != 'B': fill_iso(sh, part_meshes(dxf_in, t, [d for _, _, d in bends] if bent and all(d is not None for _, _, d in bends) else None), notes_h(allnotes))
+        if pj: fill_iso(sh, part_meshes(pj['src'], t, pj['prof']['degs']), notes_h(allnotes))
+        elif sel not in ('B', 'U'): fill_iso(sh, part_meshes(dxf_in, t, [d for _, _, d in bends] if bent and all(d is not None for _, _, d in bends) else None), notes_h(allnotes))
     except Exception as e: print('轴测图失败', repr(e)[:120])
     sh.frame(dict(info, S=S, notes=allnotes)); sh.save(out_base)
     return S
@@ -1613,7 +1691,8 @@ def bend_view(sh, pos, L, t, degs, R, area, marks=None, title='折弯图', overa
         rlab.append((rpt, ab_, sd))
         # 角度标在角外的对顶角上(两条边的延长线之间，度数相同)：R 在弯内侧，角度在外侧，两个数字不会挤在一起(工程师 12-09：90° 和 R5 交叉遮挡)
         ro = max(r, RA_OUT); tight = False
-        sh.adim(c, (c[0] - a1[0] * ro, c[1] - a1[1] * ro), (c[0] - a2[0] * ro, c[1] - a2[1] * ro), (c[0] - mm[0] / ml * ro * 1.15, c[1] - mm[1] / ml * ro * 1.15))
+        ba = math.atan2(-mm[1], -mm[0]) + math.radians(22); rt_ = ro * 1.15 + 2.2   # 数字偏离角平分线 22°：相邻长度尺寸的尺寸界线从折弯点出发，不能穿过角度数字
+        sh.adim(c, (c[0] - a1[0] * ro, c[1] - a1[1] * ro), (c[0] - a2[0] * ro, c[1] - a2[1] * ro), (c[0] - mm[0] / ml * ro * 1.15, c[1] - mm[1] / ml * ro * 1.15), loc=(c[0] + math.cos(ba) * rt_, c[1] + math.sin(ba) * rt_))
         if tight:
             ang_ = math.degrees(math.acos(max(-1, min(1, a1[0] * a2[0] + a1[1] * a2[1]))))
             pend_.append(((c[0] + mm[0] / ml * r, c[1] + mm[1] / ml * r), '%s°' % fmt(round(ang_, 1)), (mm[0] / ml, mm[1] / ml)))
@@ -2077,3 +2156,52 @@ def fill_iso(sh, meshes, notes_h_, label='轴测图(示意)', forward=(-1.0, 1.0
         for a, b in sg: sh.line((ox + a[0] * P['pix'] * k, oy + a[1] * P['pix'] * k), (ox + b[0] * P['pix'] * k, oy + b[1] * P['pix'] * k), 'THIN')
     sh.text(label, ox + P['w'] * k / 2, oy + P['h'] * k + 5, h=3)
     sh.occ.add(ox, oy, ox + P['w'] * k, oy + P['h'] * k + 8); return True
+
+W_CHECK = {'T1': 3, 'T3': 3, 'D1': 2, 'D2': 2, 'T2': 2, 'L1': 1}
+def _sheet_score(out_base):
+    """出好的图(含第2张)跑一遍自检，按问题加权打分；越小越好"""
+    import drawcheck, glob as _g
+    sc = 0.0; det = []
+    for f in sorted(_g.glob(out_base + '_图.dxf') + _g.glob(out_base + '_孔位_图.dxf') + _g.glob(out_base + '_展开_图.dxf')):
+        try: iss, _, _ = drawcheck.check_sheet(f)
+        except Exception: continue
+        for i in iss:
+            w = W_CHECK.get(i['code'], 1)
+            if i['code'] == 'T2' and ('CENTER' in i['msg'] or 'BEND' in i['msg']) and 'OUT' not in i['msg'] and 'DIM' not in i['msg']: w = 0.5
+            sc += w; det.append(i)
+    return sc, det
+
+def plate_drawing_checked(dxf_in, out_base, info):
+    """出图 → 自检 → 有问题就换方案重出(比例缩一档给字留空间 / 分两张 / 不用折弯两张式)，留问题最少的一版(自检闭环，工程师不再逐张找错)"""
+    import shutil, glob as _g
+    def files(): return [f for f in _g.glob(out_base + '*') if os.path.basename(f).startswith(os.path.basename(out_base)) and not f.endswith('.dxf') or f.endswith('_图.dxf')]
+    tries = [{}]
+    best = None; bak = out_base + '.__best'
+    for k in range(6):
+        if k >= len(tries): break
+        opt = tries[k]; inf = dict(info, **opt)
+        for f in _g.glob(out_base + '_孔位_图.dxf') + _g.glob(out_base + '_展开_图.dxf'): os.remove(f)
+        try: S = plate_drawing(dxf_in, out_base, inf)
+        except Exception as e:
+            if k == 0: raise
+            continue
+        sc, det = _sheet_score(out_base)
+        if best is None or sc < best[0] - 0.01:
+            if os.path.isdir(bak): shutil.rmtree(bak)
+            os.makedirs(bak); [shutil.copy(f, bak) for f in _g.glob(out_base + '.pdf') + _g.glob(out_base + '_图.dxf') + _g.glob(out_base + '_孔位_图.dxf') + _g.glob(out_base + '_展开_图.dxf')]
+            best = (sc, dict(opt), S, det, dict(inf))
+        if sc == 0: break
+        if k == 0:                                                       # 候选方案
+            nxt = SCALES[min(SCALES.index(S) + 1, len(SCALES) - 1)] if S in SCALES else None
+            if nxt: tries.append({'min_S': nxt})
+            tries.append({'split_dims': True})
+            if inf.get('fold') and info.get('bend_sheets', True): tries.append({'bend_sheets': False}); nxt and tries.append({'bend_sheets': False, 'min_S': nxt})
+            if nxt and nxt != SCALES[-1]: tries.append({'min_S': SCALES[min(SCALES.index(nxt) + 1, len(SCALES) - 1)]})
+    if best and os.path.isdir(bak):
+        for f in _g.glob(out_base + '_孔位_图.dxf') + _g.glob(out_base + '_展开_图.dxf'): os.remove(f)
+        for f in os.listdir(bak): shutil.copy(os.path.join(bak, f), os.path.dirname(out_base))
+        shutil.rmtree(bak)
+        for k_ in ('size', 'split'):
+            if k_ in best[4]: info[k_] = best[4][k_]
+        info['check'] = dict(score=best[0], opt=best[1], issues=best[3][:30])
+    return best[2] if best else None
