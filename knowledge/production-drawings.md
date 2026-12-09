@@ -239,3 +239,27 @@ details enlarged where they are crowded. Engineers judge the drawings against th
   - Fix: `lineweight_scaling = 72/25.4`, `min_lineweight = 0.3`.
   - Outlines now render at 0.5 mm (1.42 pt), thin lines at 0.25 mm and leaders at 0.18 mm.
   - Check with `fitz page.get_drawings()` widths.
+
+## Engineer review 12-09 (三鑫校对12-9.xls) `[applied]`
+- **Moved dimension numbers:**
+  - When a number sits outside its extension lines, the dimension line extends under it (ezdxf ignores DIMTMOVE, so `Sheet.dim` draws the extension itself).
+  - Numbers that still need a leader use a thin black DIM-layer leader with the number on a short horizontal line. Blue LEAD-layer leaders are only for callouts (hole labels, R, C).
+- **Flange-hole reference to the opening:** use one corner's pair: the top-row hole nearest the top-left corner gives the x distance to the left edge, and the left-column hole nearest that corner gives the y distance to the top edge (the engineer's "孔3、孔4").
+- **No duplicate dimensions:** the same span on opposite sides is kept only once (bottom/left wins).
+- **Single opening near the plate edge:** its L×W go into the plate's edge dimension set as the innermost lane, so the outer chain moves out and the opening's numbers aren't squeezed.
+- **Layout:**
+  - The isometric is at most 85 mm and goes in the corner of the free area farthest from the main view.
+  - The thickness side view is 16 mm from the main view and blocks leaders.
+  - The scale label clears a protruding centre line.
+- **Small R corners** that were simplified to one short edge (<4 mm) count as arcs: dimensions go to the virtual sharp corner. The R value is taken from the part's measured arcs (else a standard radius), never a raw estimate.
+- **Crowded outline corners:** the detail-view cluster link is 8 mm on paper and the span limit 60 mm, so major dimensions stay on the main view and small ones go to the detail.
+- **Perforated arrays (staggered or regular):**
+  - No coordinate table.
+  - The first hole of row 1 is chained to the edges.
+  - A detail view shows the adjacent-hole pitch and the first hole of row 2 relative to row 1.
+  - A note gives the number of rows, holes per row, pitch and row spacing.
+- **Bend views:**
+  - Bands of 120/90/66 mm are tried, and the flat pattern may drop one scale step to fit the band.
+  - Standalone bend views are rotated so one edge is horizontal or vertical, choosing the orientation that gives the largest scale (0910 1.1_2 went from 1:25 to 1:5).
+- **Profiles:** no isometric for tubes/bars with mitred ends (the generated mesh was wrong).
+- **M8↧8/10 bottom-frame holes** are now in all 6 projects (process.json `profile_holes`, symmetric per bar, offsets from the engineer's photos).
