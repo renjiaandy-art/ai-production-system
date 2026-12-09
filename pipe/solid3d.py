@@ -83,7 +83,10 @@ def main_view(s):
         q = [tuple(P[a][:2]), tuple(P[b][:2]), tuple(P[c][:2])]
         ar = abs((q[1][0] - q[0][0]) * (q[2][1] - q[0][1]) - (q[1][1] - q[0][1]) * (q[2][0] - q[0][0]))
         if ar > 1e-6: polys.append(Polygon(q))
-    U = unary_union(polys).buffer(0.01).buffer(-0.01)
+    try: U = unary_union(polys).buffer(0.01).buffer(-0.01)
+    except Exception:                                                   # 精度异常：每个三角形略放大再并(GEOS non-noded)
+        from shapely import set_precision
+        U = unary_union([set_precision(q.buffer(0.002), 0.001) for q in polys]).buffer(0.01).buffer(-0.01)
     if U.geom_type == 'MultiPolygon': U = max(U.geoms, key=lambda g: g.area)
     holes = []; seen = set()
     for c in _cyls(s):
@@ -187,9 +190,31 @@ def profile_chain(pl, cy):
         v = max(pts, key=lambda q: abs((q - frm) @ d)); return frm + d * ((v - frm) @ d)
     p0 = far_end(legs[order[0]], corners[0]); pN = far_end(legs[order[-1]], corners[-1])
     chain = [p0] + corners + [pN]
-    outer = [float(np.linalg.norm(chain[i + 1] - chain[i])) for i in range(len(chain) - 1)]
+    dirs = []                                                           # 各段真实方向(面的方向，按走向定正负)；Z 形折弯时尖角连线不平行于边，角度和长度都按面方向算
+    for k in range(len(order)):
+        d = dir_of(legs[order[k]]); tr = chain[k + 1] - chain[k]
+        dirs.append(d if d @ tr >= 0 else -d)
+    outer = [float(abs((chain[i + 1] - chain[i]) @ dirs[i])) for i in range(len(chain) - 1)]
     degs = []
     for i in range(1, len(chain) - 1):
-        u = chain[i] - chain[i - 1]; v = chain[i + 1] - chain[i]
+        u = dirs[i - 1]; v = dirs[i]
         a = math.degrees(math.atan2(u[0] * v[1] - u[1] * v[0], u @ v)); degs.append(round(a, 1))
     return dict(chain=[tuple(map(float, q)) for q in chain], outer=[round(o, 1) for o in outer], degs=degs, rin=round(min(b['rin'] for b in bseq), 1), t=round(t, 2))
+
+def level(s, ch):
+    """绕折弯轴(Y)转，使截面首尾连线水平(对称件的正视图才对称)"""
+    if not ch: return s
+    a, b = np.array(ch['chain'][0]), np.array(ch['chain'][-1]); ang = math.atan2(b[1] - a[1], b[0] - a[0])
+    if abs(ang) < math.radians(0.2): return s
+    from OCP.gp import gp_Ax1
+    T = gp_Trsf(); T.SetRotation(gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(0, 1, 0)), ang)   # 视图 x = X、y = Z；绕 +Y 转 ang 使 X→Z 方向的倾角归零
+    s2 = BRepBuilderAPI_Transform(s, T, True).Shape()
+    x0, y0, z0, x1, y1, z1 = bbox(s2); T2 = gp_Trsf(); T2.SetTranslation(gp_Pnt(x0, y0, z0), gp_Pnt(0, 0, 0))
+    s3 = BRepBuilderAPI_Transform(s2, T2, True).Shape()
+    ch2 = profile_chain(*profile(s3)[1:3])
+    if ch2:
+        a2, b2 = np.array(ch2['chain'][0]), np.array(ch2['chain'][-1])
+        if abs(math.atan2(b2[1] - a2[1], b2[0] - a2[0])) > abs(ang):    # 方向转反了：反着转
+            T.SetRotation(gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(0, 1, 0)), -ang); s2 = BRepBuilderAPI_Transform(s, T, True).Shape()
+            x0, y0, z0, x1, y1, z1 = bbox(s2); T2 = gp_Trsf(); T2.SetTranslation(gp_Pnt(x0, y0, z0), gp_Pnt(0, 0, 0)); s3 = BRepBuilderAPI_Transform(s2, T2, True).Shape()
+    return s3

@@ -246,7 +246,9 @@ def completeness(code, base, sheets, outs):
     try:
         path = base.split('-')[-1]
         if '_' not in path:
-            cmpj = json.load(open('%s/projects/%s/cust3d/compare.json' % (RKM, code)))
+            cf = '%s/projects/%s/cust3d/compare.json' % (RKM, code)
+            if not os.path.exists(cf): raise StopIteration
+            cmpj = json.load(open(cf))
             it = next((i for i in cmpj['items'] if i['path'] == path), None)
             if it and it.get('cust'):
                 if it.get('chd') is not None and len(it['chd']) != len(F['circles']):
@@ -257,6 +259,7 @@ def completeness(code, base, sheets, outs):
                     s3, nb3 = S3.bent_frame(s3); ch = S3.profile_chain(*S3.profile(s3)[1:3]) if nb3 else None
                     n3 = len(ch['degs']) if ch else nb3
                     if n3 != len(F['bends']): iss.append(dict(code='C5', msg='客户三维折弯 %d 道，下料图折弯线 %d 条' % (n3, len(F['bends'])), at=[0, 0]))
+    except StopIteration: pass                                          # 没有客户三维的项目不比
     except Exception as e:
         iss.append(dict(code='E0', msg='三维对比失败 %r' % repr(e)[:80], at=[0, 0]))
     # S1 展开图比例不大于折弯图

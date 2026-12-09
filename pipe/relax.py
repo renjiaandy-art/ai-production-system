@@ -28,7 +28,7 @@ def relax(msp, frame=None, passes=2, log=None):
                 if C.ov(box, t['box']) > 0.3: s += 3
             for a, b, L, d in segs:
                 if d is not None and d == did: continue
-                if C.seg_box(a, b, bi) and (ob is None or C.seg_obb(a, b, ob)): s += 0.5 if L == 'CENTER' else 2
+                if C.seg_box(a, b, bi) and (ob is None or C.seg_obb(a, b, ob)): s += 1.5 if L == 'CENTER' else 2
             if box[0] < 26 or box[1] < 6 or box[2] > PW - 6 or box[3] > PH - 6: s += 5
             if C.ov(box, TB) > 0: s += 5
             return s
@@ -38,7 +38,7 @@ def relax(msp, frame=None, passes=2, log=None):
         for t in texts:
             if t['dim'] is None: continue
             sc = score(t['box'], t['dim'], t)
-            if sc >= 2: bad.append((sc, t))
+            if sc >= 1.5: bad.append((sc, t))
         if not bad: break
         done = set()
         for sc0, t in sorted(bad, key=lambda q: -q[0]):
@@ -114,7 +114,7 @@ def relax_free(msp, log=None):
             if C.ov(box, t['box']) > 0.3 and C.obb_ov(obb, t['obb']) > 0.3: s_ += 3
         for a, b, L, d in segs:
             if did is not None and d == did: continue
-            if C.seg_box(a, b, bi) and C.seg_obb(a, b, obb): s_ += 0.5 if L == 'CENTER' else 2
+            if C.seg_box(a, b, bi) and C.seg_obb(a, b, obb): s_ += 1.5 if L == 'CENTER' else 2
         if box[0] < 26 or box[1] < 6 or box[2] > PW - 6 or box[3] > PH - 6: s_ += 5
         if C.ov(box, TB) > 0: s_ += 5
         return s_
@@ -128,7 +128,7 @@ def relax_free(msp, log=None):
             b = t['box']
             if any(L == 'LEAD' and abs(a[1] - c[1]) < 0.05 and b[1] - 1.2 <= a[1] <= b[1] + 0.8 and min(a[0], c[0]) <= b[2] and max(a[0], c[0]) >= b[0] for a, c, L, _ in segs): continue   # 引线标注
         s0 = score(t['obb'], t['box'], t, did)
-        if s0 < 2: continue
+        if s0 < 1.5: continue
         (cx, cy), w, h, rot = t['obb']; title = ' M ' in t['s'] or t['s'].startswith('M ')
         best = None
         for r in (1.5, 3, 4.5, 6, 8, 10, 13):

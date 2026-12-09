@@ -529,6 +529,17 @@ def outline_feats(poly):
     if Polygon(ring).exterior.is_ccw is False: ring = ring[::-1]
     arcs = arcs_of(ring)
     arcs = [a for a in arcs if not any(b is not a and len(set(a[0]) & set(b[0])) >= 2 and (len(b[0]), id(b)) > (len(a[0]), id(a)) for b in arcs)]   # 首尾绕回时同一段圆弧会找出两次：留点多的
+    mg = True
+    while mg:                                                           # 首尾相接、同 R、圆心相近的两段弧 = 一个圆角(被折弯切线等切开)
+        mg = False
+        for x_ in range(len(arcs)):
+            for y_ in range(len(arcs)):
+                a_, b_ = arcs[x_], arcs[y_]
+                if x_ == y_ or a_[0][-1] != b_[0][0] or abs(a_[2] - b_[2]) > 0.15 * max(a_[2], b_[2]): continue
+                ca, cb = circ3(a_[0][0], a_[0][len(a_[0]) // 2], a_[0][-1]), circ3(b_[0][0], b_[0][len(b_[0]) // 2], b_[0][-1])
+                if ca and cb and math.dist(ca[:2], cb[:2]) < 0.2 * a_[2] + 1:
+                    ps_ = a_[0] + b_[0][1:]; arcs[x_] = (ps_, ps_[len(ps_) // 2], a_[2]); del arcs[y_]; mg = True; break
+            if mg: break
     good = [R for ps, _, R in arcs if len(ps) >= 4]                     # 3 点拟合的小圆弧半径不准：本件有点数多的相近圆弧就用它的 R(同一件圆角一般统一，工程师 12-09：4 个 R4)
     arcs = [(ps, m, (min(good, key=lambda g: abs(g - R)) if len(ps) <= 3 and good and abs(min(good, key=lambda g: abs(g - R)) - R) <= 0.3 * R else R)) for ps, m, R in arcs]
     arc_pts = set(p for ps, _, _ in arcs for p in ps)
@@ -1084,6 +1095,11 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
     chamf_pts = set(p for a, b, _ in chamf for p in (a, b))
     out_pts = [p for p in ring if p not in arc_pts and p not in chamf_pts] + virt
     for a, b in slopes: out_pts += [p for p in (a, b) if p not in arc_pts]
+    for ps_, m_, R_ in arcs:                                            # 边上的半圆/圆弧缺口：标圆心位置(工程师/审查 12-09：缺口只有 R 没有位置)
+        if len(ps_) >= 3 and R_ >= 3:
+            cc_ = circ3(ps_[0], ps_[len(ps_) // 2], ps_[-1])
+            if cc_ and poly.buffer(-0.3).contains(Point(cc_[0], cc_[1])) is False and math.dist(ps_[0], ps_[-1]) > 1.6 * R_:
+                out_pts.append((snap(cc_[0]), snap(cc_[1])))
     out_pts = list(set(out_pts))
     ext_ = list(poly.exterior.coords)[:-1]; rnd = None                  # 圆形件(工程师 12-09)：外形标直径，孔按圆心标位置关系，不标横纵坐标
     if len(ext_) >= 16:
@@ -1166,7 +1182,9 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
                     s3, nb3 = S3.bent_frame(s3)
                     ch = S3.profile_chain(*S3.profile(s3)[1:3]) if nb3 else None
                     if ch:
+                        s3 = S3.level(s3, ch); ch = S3.profile_chain(*S3.profile(s3)[1:3]) or ch   # 截面首尾水平：对称件正视图对称(审查 12-09：1.17 歪 3°)
                         U, holes3, hv3 = S3.main_view(s3); ph3 = S3.profile(s3)[0]
+                        U = U.simplify(0.4)                                    # 折弯切线和 R 弧相交处的投影小台阶(<0.5)不当特征
                         from shapely.geometry import Polygon as _P, Point as _Pt
                         keep_int = [r_ for r_ in U.interiors if not any(_Pt(hx, hy).within(_P(r_)) and abs(_P(r_).area - math.pi * hr * hr) < 0.15 * math.pi * hr * hr for hx, hy, hr in holes3)]
                         g = _P(U.exterior.coords, [r_.coords for r_ in keep_int])
@@ -1185,10 +1203,15 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
             for x, y, r in hs: ms_.add_circle((x, y), r, dxfattribs={'layer': 'CUT'})
             tmp = out_base + '_成形.dxf'; d_.saveas(tmp)
             gw, gh = g.bounds[2] - g.bounds[0], g.bounds[3] - g.bounds[1]
+            if g3 and len(g3['degs']) == len(bends):                     # 展开图折弯角用三维实测值(旧数据 53.2/36.8 vs 三维 52/38)
+                d0s = [abs(d0 or 0) for _, _, d0 in bends]; f3 = [abs(d) for d in g3['degs']]
+                o3 = f3 if sum(abs(a - b) for a, b in zip(f3, d0s)) <= sum(abs(a - b) for a, b in zip(f3[::-1], d0s)) else f3[::-1]   # 三维截面和展开图方向可能相反：按角度大小配对
+                fd_ = [a * (1 if (d0 or 1) > 0 else -1) for a, (_, _, d0) in zip(o3, bends)]
+                info = dict(info, fold=dict(info.get('fold') or {}, deg=fd_))
             iA = dict(info, r3d=(r3d if g3 else None), sheets=2, sheet_no=1, _proj=dict(lines=lines, ax=ax_, prof=prof, src=dxf_in, gw=gw, gh=gh, R=R0, g3=g3), split_dims=False, norot=bool(g3))
             try:
                 S_ = plate_drawing(tmp, out_base, iA)
-                plate_drawing(dxf_in, out_base + '_展开', dict(info, sheets=2, sheet_no=2, min_S=S_), sel='U')   # 展开图比例不大于折弯图(工程师 12-09)
+                plate_drawing(dxf_in, out_base + '_展开', dict(info, sheets=2, sheet_no=2, min_S=S_, bend_r=(R0 if g3 else info.get('bend_r'))), sel='U')   # 展开图比例不大于折弯图(工程师 12-09)
             finally:
                 if os.path.exists(tmp): os.remove(tmp)
             d1 = fitz.open(out_base + '.pdf'); d2 = fitz.open(out_base + '_展开.pdf'); d1.insert_pdf(d2); d1.save(out_base + '.tmp.pdf'); d1.close(); d2.close()
@@ -1238,7 +1261,7 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
         FP0 = [p for p in out_pts if p not in det_excl]
         if rnd: feat_ok = lambda p: math.hypot(p[0] - rnd[0], p[1] - rnd[1]) > 0.5   # 跟圆心同心的不再标到外边
         else: feat_ok = lambda p: True
-        FP = FP0 if sel == 'U' else (FP0 + [p for p in feat_pts if p in featA]) if sel == 'A' else ([p for p in feat_pts if p not in featA] if sel == 'B' else FP0 + feat_pts); FP = [p for p in FP if feat_ok(p)]; hx = []; hy = []
+        FP = (FP0 + [p for p in feat_pts if p in featA]) if sel in ('A', 'U') else ([p for p in feat_pts if p not in featA] if sel == 'B' else FP0 + feat_pts); FP = [p for p in FP if feat_ok(p)]; hx = []; hy = []
         if symx:                                                        # 对称件：成对的特征标“中心对中心”(跨中心线)，小的在里大的在外
             for x, y in FP:
                 if abs(x - W / 2) < 0.6: hx.append(x); continue
@@ -1399,12 +1422,20 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
     for k, p, d in bends:
         lab = ('%s %s° R%s' % ('上' if d > 0 else '下', fmt(abs(d)), fmt(R_in))) if d is not None else '折弯'
         L_ = W if k == 'h' else H
-        fr = next((f for f in (0.5, 0.35, 0.65, 0.2, 0.8, 0.1, 0.9) if not any((abs(x - f * W) < r + 25 * S) if k == 'h' else (abs(y - f * H) < r + 25 * S) for x, y, r in circles) and not (k == 'h' and any(a - 25 * S < f * W < b + 25 * S for a, b in brk))), 0.5)
+        fr = next((f for f in (0.3, 0.7, 0.2, 0.8, 0.4, 0.6, 0.1, 0.9, 0.5) if not any((abs(x - f * W) < r + 25 * S) if k == 'h' else (abs(y - f * H) < r + 25 * S) for x, y, r in circles) and not (k == 'h' and any(a - 25 * S < f * W < b + 25 * S for a, b in brk))), 0.5)
         if k == 'v':
-            sh.line(M(p, -2 * S), M(p, H + 2 * S), 'BEND'); q = M(p, H * fr)
+            bl_ = LineString([(p, -2 * S), (p, H + 2 * S)]).difference(Polygon(poly.interiors[0]) if False else box(-1, -1, -1, -1))
+            for it_ in poly.interiors: bl_ = bl_.difference(Polygon(it_))      # 折弯线不画进开口(没有材料)
+            for g_ in getattr(bl_, 'geoms', [bl_]):
+                if g_.geom_type == 'LineString' and g_.length > 0.1: sh.line(M(*g_.coords[0]), M(*g_.coords[-1]), 'BEND')
+            q = M(p, H * fr)
             if sel != 'B': sh.text(lab, q[0] - 0.8, q[1], h=2.5, rot=90, align='BOTTOM_CENTER')
         else:
-            sh.line((M(0, p)[0] - 2, M(0, p)[1]), (M(W, p)[0] + 2, M(W, p)[1]), 'BEND'); q = M(W * fr, p)
+            bl_ = LineString([(-2 * S, p), (W + 2 * S, p)])
+            for it_ in poly.interiors: bl_ = bl_.difference(Polygon(it_))
+            for g_ in getattr(bl_, 'geoms', [bl_]):
+                if g_.geom_type == 'LineString' and g_.length > 0.1: sh.line(M(*g_.coords[0]), M(*g_.coords[-1]), 'BEND')
+            q = M(W * fr, p)
             if sel != 'B': sh.text(lab, q[0], q[1] + 0.8, h=2.5, align='BOTTOM_CENTER')
     # ---- 圆角 / 倒角 / 斜边角度 ----
     rl = collections.defaultdict(list); rn = collections.Counter()
@@ -1588,8 +1619,13 @@ def bend_view(sh, pos, L, t, degs, R, area, marks=None, title='折弯图', overa
     if geo3d: outer = list(geo3d['outer']); degs = list(geo3d['degs']); R = geo3d['R']; t = geo3d.get('t', t)   # 三维实体：外形长度/角度/内 R 都是实测值(RJ 12-09：图形由三维投影生成)
     ax0, ay0, ax1, ay1 = area; aw, ah = ax1 - ax0 - 30, ay1 - ay0 - (36 if sub else 28); rotd = [False]
     def lay(seg):                                                       # 各边长度 → 成形截面折线(竖长的横过来放)
-        if geo3d:                                                       # 三维截面：按三维视向原样摆(和正视图投影关系一致)，不旋转不镜像
-            pts = [(float(x_), float(y_)) for x_, y_ in geo3d['chain']]; xs = [p[0] for p in pts]; ys = [p[1] for p in pts]
+        if geo3d:                                                       # 三维截面：按三维视向原样摆(和正视图投影关系一致)，不旋转不镜像；长边断开时按段缩短
+            ch_ = [np.array(q_, float) for q_ in geo3d['chain']]; pts = [tuple(ch_[0])]
+            for k_ in range(len(ch_) - 1):
+                d_ = ch_[k_ + 1] - ch_[k_]; L_ = np.linalg.norm(d_) or 1; u_ = d_ / L_
+                ln_ = L_ * (seg[k_] / geo3d['outer'][k_]) if geo3d['outer'][k_] else L_
+                pts.append(tuple(np.array(pts[-1]) + u_ * ln_))
+            pts = [(float(a_), float(b_)) for a_, b_ in pts]; xs = [p[0] for p in pts]; ys = [p[1] for p in pts]
             return pts, (max(xs) - min(xs) or 1), (max(ys) - min(ys) or 1)
         x = y = 0.0; a = sub['a0'] if sub else 0.0; pts = [(0.0, 0.0)]
         for i, sl in enumerate(seg):
@@ -1613,7 +1649,7 @@ def bend_view(sh, pos, L, t, degs, R, area, marks=None, title='折弯图', overa
     pts, w, h = lay(outer)
     S2 = next((s for s in SCALES if w / s <= aw and h / s <= ah), SCALES[-1]); disp = list(outer); cut = []
     mn = min(outer)
-    if not overall and not sub and not geo3d and mn / S2 < 25 and max(outer) > 3 * mn:          # 短边太小(工程师 12-08 晚：标注挤在一起看不清)：长边断开画，比例按短边放大
+    if not overall and not sub and mn / S2 < 25 and max(outer) > 3 * mn:          # 短边太小(工程师 12-08 晚：标注挤在一起看不清)：长边断开画，比例按短边放大
         for s_ in sorted([s for s in SCALES if 1 <= s < S2], reverse=True):
             cap = max(70 * s_, 0.6 * aw * s_ - sum(o for o in outer if o <= 3 * mn), 1.6 * max([o for o in outer if o <= 3 * mn] or [mn]))   # 长边断开后撑满宽度，图面大一些(工程师 12-09)
             dd = [min(o, cap) for o in outer]; p_, w_, h_ = lay(dd)
@@ -1635,13 +1671,33 @@ def bend_view(sh, pos, L, t, degs, R, area, marks=None, title='折弯图', overa
         return _Pg([(m[0] - u[0] * e - n[0] * wd, m[1] - u[1] * e - n[1] * wd), (m[0] + u[0] * e - n[0] * wd, m[1] + u[1] * e - n[1] * wd),
                     (m[0] + u[0] * e + n[0] * wd, m[1] + u[1] * e + n[1] * wd), (m[0] - u[0] * e + n[0] * wd, m[1] - u[1] * e + n[1] * wd)])
     if geo3d:                                                           # 截面线条直接用三维消隐投影(真实 R 弧、板厚)，按虚拟尖角对齐到尺寸框架
-        A = np.array(geo3d['chain'], float); B = np.array(Q, float)
+        ch0 = [np.array(q_, float) for q_ in geo3d['chain']]; nseg = len(ch0) - 1
+        Ls0 = [np.linalg.norm(ch0[k_ + 1] - ch0[k_]) or 1 for k_ in range(nseg)]; us0 = [(ch0[k_ + 1] - ch0[k_]) / Ls0[k_] for k_ in range(nseg)]
+        cuts_ = [Ls0[k_] * (1 - disp[k_] / geo3d['outer'][k_]) if geo3d['outer'][k_] else 0 for k_ in range(nseg)]
+        def warp(p_):                                                   # 断开的长边：中间一段去掉，后面整体平移(去掉段里的点返回 None)
+            p_ = np.array(p_, float); best_ = None
+            for k_ in range(nseg):
+                t_ = (p_ - ch0[k_]) @ us0[k_]; tc = min(max(t_, 0), Ls0[k_]); dd = np.linalg.norm(p_ - (ch0[k_] + us0[k_] * tc))
+                if best_ is None or dd < best_[0] - 1e-6: best_ = (dd, k_, t_)
+            _, k_, t_ = best_; sh_ = sum((us0[j_] * cuts_[j_] for j_ in range(k_)), np.zeros(2))
+            if cuts_[k_] > 0:
+                m_ = Ls0[k_] / 2
+                if abs(t_ - m_) < cuts_[k_] / 2: return None
+                if t_ > m_: sh_ = sh_ + us0[k_] * cuts_[k_]
+            return p_ - sh_
+        A = np.array([warp(q_) if q_ is not None else None for q_ in geo3d['chain']], float); B = np.array(Q, float)
         ma, mb = A.mean(0), B.mean(0); A0, B0 = A - ma, B - mb
         Um, Sg, Vt = np.linalg.svd(B0.T @ A0); Rm = Um @ Vt                # Umeyama(允许镜像)
         sc_ = Sg.sum() / max((A0 ** 2).sum(), 1e-9)
         def T3(p_): v = sc_ * (Rm @ (np.array(p_) - ma)) + mb; return (float(v[0]), float(v[1]))
         for pl_ in geo3d['lines']:
-            sh.pl([T3(p_) for p_ in pl_], layer='OUT')
+            run_ = []
+            for p_ in pl_ + [None]:
+                w_ = warp(p_) if p_ is not None else None
+                if w_ is None:
+                    if len(run_) > 1: sh.pl([T3(q_) for q_ in run_], layer='OUT')
+                    run_ = []
+                else: run_.append(w_)
     elif tt >= 0.7:
         g = LineString(Q).buffer(tt, single_sided=True, join_style=2)
         for m, u, n in gaps: g = g.difference(gap_poly(m, u, n))
@@ -1684,7 +1740,7 @@ def bend_view(sh, pos, L, t, degs, R, area, marks=None, title='折弯图', overa
         c = Q[i]; p, q = Q[i - 1], Q[i + 1]; r = min(min(math.dist(c, p), math.dist(c, q)) * 0.5, 15)
         u = ((p[0] - c[0]) / math.dist(c, p), (p[1] - c[1]) / math.dist(c, p)); v = ((q[0] - c[0]) / math.dist(c, q), (q[1] - c[1]) / math.dist(c, q))
         a1, a2 = (u, v) if ((math.degrees(math.atan2(v[1], v[0]) - math.atan2(u[1], u[0]))) % 360) <= 180 else (v, u)
-        mm = (a1[0] + a2[0], a1[1] + a2[1]); ml = math.hypot(*mm) or 1; angs[i] = ((-mm[0] / ml, -mm[1] / ml), max(r, RA_OUT))   # 角度标在角外(对顶角)：长度尺寸要让开
+        mm = (a1[0] + a2[0], a1[1] + a2[1]); ml = math.hypot(*mm) or 1; angs[i] = ((mm[0] / ml, mm[1] / ml), max(r, RA_OUT))   # 角度标在角内(真实夹角，看得出折向)，弧半径放大
     pend_ = []; rlab = []
     for i in range(len(Q) - 1):
         p, q = Q[i], Q[i + 1]; dx, dy = q[0] - p[0], q[1] - p[1]; Ls = math.hypot(dx, dy) or 1
@@ -1727,8 +1783,9 @@ def bend_view(sh, pos, L, t, degs, R, area, marks=None, title='折弯图', overa
         rlab.append((rpt, ab_, sd))
         # 角度标在角外的对顶角上(两条边的延长线之间，度数相同)：R 在弯内侧，角度在外侧，两个数字不会挤在一起(工程师 12-09：90° 和 R5 交叉遮挡)
         ro = max(r, RA_OUT); tight = False
-        ba = math.atan2(-mm[1], -mm[0]) + math.radians(22); rt_ = ro * 1.15 + 2.2   # 数字偏离角平分线 22°：相邻长度尺寸的尺寸界线从折弯点出发，不能穿过角度数字
-        sh.adim(c, (c[0] - a1[0] * ro, c[1] - a1[1] * ro), (c[0] - a2[0] * ro, c[1] - a2[1] * ro), (c[0] - mm[0] / ml * ro * 1.15, c[1] - mm[1] / ml * ro * 1.15), loc=(c[0] + math.cos(ba) * rt_, c[1] + math.sin(ba) * rt_))
+        ro = max(r, RA_OUT + tt); ba = math.atan2(mm[1], mm[0]) + math.radians(28 if math.degrees(ha) > 30 else 0); rt_ = ro + 2.6   # 角内真实夹角(审查 12-09：角外对顶角看着像反向折)；数字偏离角平分线，不压 R 字
+        atx = ('%s°' % fmt(round(180 - abs(geo3d['degs'][i - 1]), 1))) if geo3d and i - 1 < len(geo3d['degs']) else '<>'   # 三维实测折弯角(外表面尖角连线在 Z 形折弯处不平行于边，不能量线)
+        sh.adim(c, (c[0] + a1[0] * ro, c[1] + a1[1] * ro), (c[0] + a2[0] * ro, c[1] + a2[1] * ro), (c[0] + mm[0] / ml * ro * 1.05, c[1] + mm[1] / ml * ro * 1.05), text=atx, loc=(c[0] + math.cos(ba) * rt_, c[1] + math.sin(ba) * rt_))
         if tight:
             ang_ = math.degrees(math.acos(max(-1, min(1, a1[0] * a2[0] + a1[1] * a2[1]))))
             pend_.append(((c[0] + mm[0] / ml * r, c[1] + mm[1] / ml * r), '%s°' % fmt(round(ang_, 1)), (mm[0] / ml, mm[1] / ml)))
