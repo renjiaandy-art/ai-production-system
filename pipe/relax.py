@@ -135,7 +135,8 @@ def relax_free(msp, log=None):
     circ = [(c[0], c[1], c[2]) for c in out['circles']]
     def fixed_text(t):                                                  # 图框分区号(边框外圈)、件号圈里的数字：不挪
         b = t['box']
-        if b[0] < 25 or b[2] > PW - 5 or b[1] < 5 or b[3] > PH - 5: return True
+        import re as _re2
+        if (b[0] < 25 or b[2] > PW - 5 or b[1] < 5 or b[3] > PH - 5) and _re2.fullmatch(r'[1-9A-K]', t['s']): return True   # 只锁图框分区号(单个数字/字母)；其它出框的字要挪回框内
         cx_, cy_ = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
         return len(t['s']) <= 3 and any(abs(cx_ - x_) < 1.2 and abs(cy_ - y_) < 1.2 and 2.5 < r_ < 6 for x_, y_, r_ in circ)
     for t in list(texts):
