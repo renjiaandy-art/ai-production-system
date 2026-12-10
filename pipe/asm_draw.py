@@ -269,6 +269,186 @@ def center_lines(sh, code, nd, parts, projs, to_sheet, S, Rm, lo, hi):
             sh.line((a[0] - u[0] * 3, a[1] - u[1] * 3), (b[0] + u[0] * 3, b[1] + u[1] * 3), 'CENTER')
 
 
+# ---------- 剖切字母、视图标题最后定位(自检同一套判据：不压字、不被线穿) ----------
+import drawcheck as DC
+from ezdxf.enums import TextEntityAlignment as _TA
+
+def cut_mark(sh, v, P_, to_sheet, D, ctr, R, S, letter):
+    """WD.mark 画剖切符号；记下每端的字母和它的粗短线/箭头，出图前 settle() 再给字母找位置"""
+    n0 = len(list(sh.m))
+    import weld_detail as WD_
+    ok = WD_.mark(sh, v, P_, to_sheet, D, ctr, R, S, letter)
+    if ok:
+        new = list(sh.m)[n0:]
+        arr = [e for e in new if e.dxftype() == 'LINE' and e.dxf.layer == 'DIM']
+        bars = [e for e in new if e.dxftype() == 'LWPOLYLINE']
+        txt = [e for e in new if e.dxftype() == 'TEXT']
+        for a_, b_, t_ in zip(arr, bars, txt):
+            p = [np.array(q[:2], float) for q in b_.get_points('xy')]
+            out = p[-1] - p[0]; out /= (np.linalg.norm(out) or 1)
+            sh.__dict__.setdefault('labels', []).append(dict(kind='mark', ent=t_, h=3.0, b=np.array((a_.dxf.start[0], a_.dxf.start[1]), float), e=np.array((a_.dxf.end[0], a_.dxf.end[1]), float), t=out))
+    return ok
+
+def _pseg(p, a, b):
+    a = np.asarray(a, float); b = np.asarray(b, float); d = b - a; L2 = d @ d
+    k = 0 if L2 < 1e-12 else min(1, max(0, (np.asarray(p) - a) @ d / L2)); return float(np.linalg.norm(np.asarray(p) - (a + d * k)))
+
+def _clip(a, b, r):
+    """线段 ab 落在矩形 r 内的参数区间 (t0, t1)，不相交 → None"""
+    t0, t1 = 0.0, 1.0; dx, dy = b[0] - a[0], b[1] - a[1]
+    for p_, q_ in ((-dx, a[0] - r[0]), (dx, r[2] - a[0]), (-dy, a[1] - r[1]), (dy, r[3] - a[1])):
+        if abs(p_) < 1e-12:
+            if q_ < 0: return None
+            continue
+        t = q_ / p_
+        if p_ < 0: t0 = max(t0, t)
+        else: t1 = min(t1, t)
+        if t0 > t1: return None
+    return t0, t1
+
+def settle(sh):
+    """出图前最后一步：视图标题、剖切字母放到不压字、不进件号圈、不被线穿的地方(判据同 drawcheck T1/T2/T3)；原位没问题的不动。
+    标题：本视图上方(不进别的视图，至少一截在视图正上方)离原位最近的空位；上方被别的视图的尺寸/符号占满了才放视图下方。
+    字母：本剖切符号粗短线/箭头旁 9mm 内，离自己的箭头比离别的剖切箭头近，离首选位置(箭头外侧)最近的空位。
+    字母周围全是图线(密排管束、孔阵里)：按 GB/T 4458.4「图线穿过数字处断开」把字母框里的轮廓/细线断开，
+    挑代价最小的位置(框里的线端/拐角、整个藏进框里的小图形都加代价)；尺寸线、引线、焊缝符号、圆不断。"""
+    labs = sh.__dict__.get('labels') or []
+    if not labs: return
+    texts, segs, rings = [], [], []
+    for e in list(sh.m):
+        o = dict(texts=[], segs=[], dims=[], circles=[], solids=[]); DC.collect([e], o)
+        for t in o['texts']: t['ent'] = e; texts.append(t)
+        for s in o['segs']: segs.append((s[0], s[1], s[2], e))
+        for cx_, cy_, r_, L_ in o['circles']:
+            if L_ in ('DIM', 'LEAD') and r_ >= 2.5: rings.append((cx_, cy_, r_))     # 件号圈：字母/标题不进圈里
+    PW, PH, TB = sh.PW, sh.PH, sh.TB
+    views = [l['rect'] for l in labs if l['kind'] == 'title']
+    anchors = [(l['b'], l['e']) for l in labs if l['kind'] == 'mark']
+    SB = [None]
+    def sbox():                                                          # 线段包围盒(numpy 粗筛，密图上几万条线)
+        if SB[0] is None or SB[0][1] != len(segs) or SB[0][2] is not segs[-1][3]:
+            A = np.array([(min(q[0][0], q[1][0]), min(q[0][1], q[1][1]), max(q[0][0], q[1][0]), max(q[0][1], q[1][1])) for q in segs] or np.zeros((0, 4)))
+            SB[0] = (A, len(segs), segs[-1][3] if segs else None)
+        return SB[0][0]
+    TBX = [None]
+    def tbox():
+        if TBX[0] is None: TBX[0] = np.array([t['box'] for t in texts] or np.zeros((0, 4)), float)
+        return TBX[0]
+    def test(s, x, y, h, me, gap=2.0):                                   # gap：和别的字至少隔开(字母挨着读成一个，如 A3A7)
+        box = DC.text_box(s, x, y, h, 0, 0.5, 0.5)
+        if box[0] < 27 or box[1] < 7 or box[2] > PW - 7 or box[3] > PH - 7 or DC.ov(box, (TB[0] - 1, TB[1], TB[2], TB[3] + 1)) > 0: return None
+        pb = (box[0] - gap, box[1] - 0.4, box[2] + gap, box[3] + 0.4); bi = (box[0] + 0.15, box[1] + 0.15, box[2] - 0.15, box[3] - 0.15)
+        T = tbox(); mt = (T[:, 0] < pb[2]) & (T[:, 2] > pb[0]) & (T[:, 1] < pb[3]) & (T[:, 3] > pb[1]) if len(T) else []
+        tx = [texts[i] for i in np.nonzero(mt)[0] if texts[i]['ent'] is not me] if len(T) else []
+        tx += [r_ for r_ in rings if math.hypot(max(pb[0] - r_[0], 0, r_[0] - pb[2]), max(pb[1] - r_[1], 0, r_[1] - pb[3])) < r_[2]]
+        A = sbox(); m = (A[:, 0] <= bi[2]) & (A[:, 2] >= bi[0]) & (A[:, 1] <= bi[3]) & (A[:, 3] >= bi[1]) if len(A) else []
+        sg = [segs[i] for i in np.nonzero(m)[0] if segs[i][2] != 'FRAME' and DC.seg_box(segs[i][0], segs[i][1], bi)] if len(A) else []
+        return box, tx, sg
+    def move(l, x, y):
+        e = l['ent']; e.set_placement((x, y), align=_TA.MIDDLE_CENTER)
+        for t in texts:
+            if t['ent'] is e:
+                t['box'] = DC.text_box(t['s'], x, y, l['h'], 0, 0.5, 0.5); t['obb'] = DC.text_obb(t['s'], x, y, l['h'], 0, 0.5, 0.5)
+        TBX[0] = None
+    def cuttable(gb):
+        """字母框 gb 里的图线能不能断开(GB/T 4458.4：图线穿过数字处断开)：只断轮廓/细线(直线、无宽度无圆弧的多段线)，尺寸线/引线/焊缝符号/圆不断。
+        → (要断的线段, 代价)；代价：框里的线端/拐角(丢位置信息) 每个 3，整个藏进框里的小图形(丢图形) 每个 20"""
+        A = sbox(); pad = 3.0
+        m = (A[:, 0] <= gb[2] + pad) & (A[:, 2] >= gb[0] - pad) & (A[:, 1] <= gb[3] + pad) & (A[:, 3] >= gb[1] - pad)
+        near = [segs[i] for i in np.nonzero(m)[0] if segs[i][2] != 'FRAME']
+        hit = [g for g in near if DC.seg_box(g[0], g[1], gb)]
+        for g in hit:
+            en = g[3]; ty = en.dxftype()
+            if g[2] not in ('OUT', 'THIN', 'HIDDEN', 'CENTER', '0'): return None, g[2]
+            if ty == 'LWPOLYLINE':
+                if (en.dxf.get('const_width', 0) or 0) > 0 or any(abs(p_[4]) > 1e-9 for p_ in en.get_points('xyseb')): return None, '粗线/圆弧'
+            elif ty != 'LINE': return None, ty
+        inside = lambda p: gb[0] <= p[0] <= gb[2] and gb[1] <= p[1] <= gb[3]
+        key = lambda p: (int(round(p[0] * 10)), int(round(p[1] * 10)))
+        grid = collections.defaultdict(list)
+        for k, g in enumerate(near):
+            grid[key(g[0])].append(k); grid[key(g[1])].append(k)
+        def nbr(p):
+            kx, ky = key(p); return [k for dx in (-1, 0, 1) for dy in (-1, 0, 1) for k in grid.get((kx + dx, ky + dy), ())]
+        par = list(range(len(near)))
+        def fd(i):
+            while par[i] != i: par[i] = par[par[i]]; i = par[i]
+            return i
+        for k, g in enumerate(near):
+            for p in g[:2]:
+                for j in nbr(p): par[fd(j)] = fd(k)
+        comp = collections.defaultdict(list)
+        for k, g in enumerate(near): comp[fd(k)].append(g)
+        hidden = sum(1 for c in comp.values() if any(DC.seg_box(g[0], g[1], gb) for g in c) and all(inside(g[0]) and inside(g[1]) for g in c))
+        ends = 0; idx = {id(g): k for k, g in enumerate(near)}
+        for g in hit:
+            for p, o in ((g[0], g[1]), (g[1], g[0])):
+                if not inside(p): continue
+                nb = [near[j] for j in set(nbr(p)) if near[j] is not g and (math.dist(near[j][0], p) < 0.12 or math.dist(near[j][1], p) < 0.12)]
+                if len(nb) != 1: ends += 1; continue
+                k = nb[0]; o2 = k[1] if math.dist(k[0], p) < 0.12 else k[0]
+                u = np.subtract(o, p); v_ = np.subtract(o2, p); nu, nv = np.linalg.norm(u), np.linalg.norm(v_)
+                if nu > 1e-9 and nv > 1e-9 and (u @ v_) / nu / nv > -0.64: ends += 0.5     # 拐角(>50°)
+        return hit, 3.0 * ends + 20.0 * hidden
+    def cur(l):
+        p = l['ent'].get_placement()[1]; return float(p[0]), float(p[1])
+    for l in sorted(labs, key=lambda l: l['kind'] != 'title'):
+        s = l['ent'].dxf.text; h = l['h']; w = DC.tw(s, h); me = l['ent']
+        x, y = cur(l); r = test(s, x, y, h, me)
+        if r and not r[1] and not r[2]: continue
+        if l['kind'] == 'title':
+            x0, y0, x1, y1 = l['rect']; px, py = l['pref']; cands = []
+            for yy in list(np.arange(y1 + 1 + h / 2, y1 + 40, 1.0)) + list(np.arange(y0 - 12, y0 - 45, -1.0)):   # 先在视图上方找；上方被别的视图的尺寸占满了才放视图下方
+                for xx in np.arange(x0 - 30, x1 + 30.1, 2.0):
+                    bx = (xx - w / 2, yy - h / 2, xx + w / 2, yy + h / 2)
+                    if any(DC.ov((bx[0] - 2, bx[1] - 2, bx[2] + 2, bx[3] + 2), vr) > 0 for vr in views if vr != l['rect']): continue
+                    if bx[2] < x0 + 3 or bx[0] > x1 - 3: continue                    # 标题至少有一截在视图正上/下方
+                    cands.append((abs(xx - px) * 0.5 + abs(yy - py) + (1000 if yy < y0 else 0), xx, yy))
+            for _, xx, yy in sorted(cands):
+                r = test(s, xx, yy, h, me)
+                if r and not r[1] and not r[2]: move(l, xx, yy); break
+            else: print('  标题找不到空位', s)
+            continue
+        b, e_, t_ = l['b'], l['e'], l['t']; d = e_ - b; d /= (np.linalg.norm(d) or 1)
+        mid = (b + e_) / 2; pref = e_ + d * (h / 2 + 0.6) + t_ * (w / 2 + 0.4)
+        cands = []
+        for i in np.arange(-6, 9.1, 0.5):
+            for j in np.arange(-5, 9.1, 0.5):
+                q = b + t_ * i + d * j
+                if np.linalg.norm(q - mid) > 9: continue
+                if any(_pseg(q, a2, b2) < _pseg(q, b, e_) - 0.01 for a2, b2 in anchors if not (a2 is b)): continue   # 离别的剖切箭头更近 → 会认错，不要
+                cands.append((float(np.linalg.norm(q - pref)), q))
+        cands.sort(key=lambda c: c[0]); best = None; why = collections.Counter()
+        for sc, q in cands:
+            r = test(s, q[0], q[1], h, me)
+            if not r: why['框外'] += 1; continue
+            if r[1]: why['压字'] += 1; continue
+            if not r[2]: best = (sc, q, []); break
+            box = r[0]; gb = (box[0] - 0.5, box[1] - 0.5, box[2] + 0.5, box[3] + 0.5)
+            cut, bad = cuttable(gb)
+            if cut is not None:
+                c2 = sc + 0.2 * len(set(id(g[3]) for g in cut)) + bad
+                if best is None or c2 < best[0]: best = (c2, q, cut)
+            else: why['线不能断:' + bad] += 1
+        if best is None: print('  字母找不到空位', s, len(cands), dict(why.most_common(4))); continue
+        _, q, cut = best; move(l, float(q[0]), float(q[1]))
+        if cut:
+            box = DC.text_box(s, q[0], q[1], h, 0, 0.5, 0.5); gb = (box[0] - 0.5, box[1] - 0.5, box[2] + 0.5, box[3] + 0.5)
+            ents_ = []
+            for g in cut:
+                if not any(g[3] is x for x in ents_): ents_.append(g[3])
+            for en in ents_:
+                mine = [q_ for q_ in segs if q_[3] is en]; att = dict(layer=en.dxf.layer)
+                for k in ('linetype', 'lineweight', 'color', 'ltscale'):
+                    if en.dxf.hasattr(k): att[k] = en.dxf.get(k)
+                segs[:] = [q_ for q_ in segs if q_[3] is not en]; sh.m.delete_entity(en)
+                for a, c, L, _ in mine:                                   # 整条线(多段线拆成直线)：框外的部分留下
+                    iv = _clip(a, c, gb)
+                    pieces = [(a, c)] if iv is None else [(a, (a[0] + (c[0] - a[0]) * iv[0], a[1] + (c[1] - a[1]) * iv[0])), ((a[0] + (c[0] - a[0]) * iv[1], a[1] + (c[1] - a[1]) * iv[1]), c)]
+                    for u_, v_ in pieces:
+                        if math.dist(u_, v_) > 0.05: n_ = sh.m.add_line(u_, v_, dxfattribs=att); segs.append((u_, v_, L, n_))
+            print('  字母 %s 处断开图线 %d 条(代价 %.1f)' % (s, len(ents_), best[0]))
+
 def draw_asm(code, R, book, nd, parts, prod, PROC):
     kids = {k['p']: k for k in nd.get('kids', [])}
     def item(path): return kids.get('.'.join(path.split('.')[:len(nd['p'].split('.')) + 1]))
@@ -363,7 +543,7 @@ def draw_asm(code, R, book, nd, parts, prod, PROC):
         sh.occ.add(ox, oy, ox + P['w'] / S, oy + P['h'] / S)
         late_titles.append(('%s  %s' % (names[v], PD.sc_txt(S)), ox + P['w'] / S / 2, oy + P['h'] / S + (15 if v == 'front' else 5)))   # 最后再画，躲开剖切符号(工程师 12-08：字不压线)
         tt_ = late_titles[-1]; rb_ = (tt_[1] - PD.tw(tt_[0], 3.5) / 2, tt_[2] - 1.8, tt_[1] + PD.tw(tt_[0], 3.5) / 2, tt_[2] + 1.8)
-        sh.occ.add(*rb_); sh.tocc.append(rb_); late_titles[-1] = tt_ + (rb_,)
+        sh.occ.add(*rb_); sh.tocc.append(rb_); late_titles[-1] = tt_ + (rb_, (ox, oy, ox + P['w'] / S, oy + P['h'] / S))
     def to_sheet(v, i, j):
         P = projs[v]; ox, oy = org[v]; return (ox + i * P['pix'] / S, oy + j * P['pix'] / S)
     try: center_lines(sh, code, nd, parts, projs, to_sheet, S, Rm_used, lo, hi)
@@ -464,13 +644,13 @@ def draw_asm(code, R, book, nd, parts, prod, PROC):
     L0 = 0; marks_at = []
     if main_sec and 'top' in projs:                                     # 俯视图上画 A-A 剖切位置
         half = abs(np.asarray(VIEWS['top'][0], float) @ (hi - lo)) / 2
-        WD.mark(sh, 'top', projs['top'], to_sheet, Df, ctr3, half + 3 * S, S, 'A'); L0 = 1
+        cut_mark(sh, 'top', projs['top'], to_sheet, Df, ctr3, half + 3 * S, S, 'A'); L0 = 1
     if fsec:
         fsec['letter'] = WD.LETTERS[L0]; L0 += 1
         for v in [x for x in ('front', 'top', 'left') if x in projs]:
             ext_ = (fsec['HI'] - fsec['LO']) / 2
             U_, V_, _ = VIEWS[v]; half = abs(np.asarray(U_, float) @ ext_) if abs(np.asarray(V_, float) @ np.asarray(VIEWS[fsec['v']][2], float)) > 0.9 else abs(np.asarray(V_, float) @ ext_)
-            if WD.mark(sh, v, projs[v], to_sheet, np.asarray(VIEWS[fsec['v']][2], float), fsec['ctr'], half + 3 * S, S, fsec['letter']): break
+            if cut_mark(sh, v, projs[v], to_sheet, np.asarray(VIEWS[fsec['v']][2], float), fsec['ctr'], half + 3 * S, S, fsec['letter']): break
     dets.sort(key=lambda d: (d['ctr'][1] < (lo[1] + hi[1]) / 2, d['ctr'][0]))
     for k, d in enumerate(dets):
         d['letter'] = WD.LETTERS[k + L0]; d['S'] = next((s_ for s_ in PD.SCALES if s_ >= d['R'] / 20), PD.SCALES[-1]); d['R'] = 20 * d['S']
@@ -481,13 +661,13 @@ def draw_asm(code, R, book, nd, parts, prod, PROC):
             P_ = projs[v]; q = to_sheet(v, (d['ctr'] @ U_ - P_['u0']) / P_['pix'], (d['ctr'] @ V_ - P_['v0']) / P_['pix'])
             cand.append((sum(1 for m in marks_at if math.dist(m, q) < 14), v, q))
         for _, v, q in sorted(cand, key=lambda c: c[0]):
-            if WD.mark(sh, v, projs[v], to_sheet, d['view'][2], d['ctr'], d['R'], S, d['letter']): marks_at.append(q); break
+            if cut_mark(sh, v, projs[v], to_sheet, d['view'][2], d['ctr'], d['R'], S, d['letter']): marks_at.append(q); break
     # 视图标题、总尺寸最后画：数字/标题不压剖切符号和引线，压到就往外挪
     mocc = sh.__dict__.get('mocc', [])
     def clear(bx, own=None):
         ov = lambda r: not (bx[2] < r[0] or bx[0] > r[2] or bx[3] < r[1] or bx[1] > r[3])
         return not any(ov(r) for r in mocc) and not any(PD._seg_box(p, q, bx, 0.2) for p, q in sh.lsegs) and not any(ov(r) for r in sh.tocc if r is not own and r not in mocc)
-    for txt, x, y, own in late_titles:
+    for txt, x, y, own, vr_ in late_titles:
         w_ = PD.tw(txt, 3.5)
         for dy in (0, 4, 8, 12, 16, 20, 24, -4):
             for dx in (0, -15, 15, -30, 30, -45, 45, -60, 60):
@@ -496,7 +676,7 @@ def draw_asm(code, R, book, nd, parts, prod, PROC):
             else: continue
             break
         if not clear(bx, own): dx = dy = 0
-        sh.text(txt, x + dx, y + dy, h=3.5)
+        sh.__dict__.setdefault('labels', []).append(dict(kind='title', ent=sh.text(txt, x + dx, y + dy, h=3.5), h=3.5, rect=vr_, pref=(x, y)))
     for ox, oy, w, h, tw_, th_, rw_, rh_ in late_dims:
         for off in (9, 14, 19, 24):
             bx = (ox + w / 2 - PD.tw(tw_) / 2, oy - off + 0.3, ox + w / 2 + PD.tw(tw_) / 2, oy - off + 0.7 + PD.TH + 0.3)
@@ -546,6 +726,9 @@ def draw_asm(code, R, book, nd, parts, prod, PROC):
     base = '%s/out/prod/%s/%s_装配' % (R, code, pn); os.makedirs(os.path.dirname(base), exist_ok=True)
     for k, shx in enumerate(sheets):
         shx.frame(dict(info, sheet_no=k + 1, notes=notes if k == 0 else []))
+        try:
+            settle(shx)                                                 # 标题/剖切字母先按规则找空位(之后 save 里 relax 只挪还压着的字)
+        except Exception as e: print('  标题/字母避让失败', repr(e)[:160])
         shx.save(base if k == 0 else base + '%d' % (k + 1))
     if len(sheets) > 1:
         import fitz
