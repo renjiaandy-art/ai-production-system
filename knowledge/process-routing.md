@@ -29,3 +29,34 @@ welded to it). Item numbers differ between products of the same type; set `"late
   (seam outside the holes) and then spliced: PUNCH → BEVEL → WELD → GRIND → QC.
 - ✅ Thick frames from strips: LASER → BEVEL → WELD → GRIND → DRILL → TAP → QC (tap drill after welding).
 - ✅ Bent round bars: SAW → BEND → QC.
+
+## Import into Heihu 小工单 (WPS plugin) `[applied 12-10]`
+- **Plugin template:** 基础数据 → **BOM组合导入（工序列表）**.
+- **Columns:**
+  - 产品定义: 层级编号, 产品编号, 产品名称, 产品规格, 产品属性, 单位, …
+  - 物料清单: 投料工序, 父项基数, 单位用量, 损耗率, 备注, …
+  - 工艺路线: 工艺路线名称, 工序列表. Steps are joined with "，" (Chinese comma), e.g. "激光下料", "焊接，打磨，喷漆，质检".
+- **Generator:** `pipe/hh_tsv.py <bom.json> <out.tsv>` writes paste-ready rows starting at A3.
+  - 产品编号 / 工艺路线名称 follow the factory convention `图号-层级` (图号 = top code + level without the leading "1.").
+  - The customer part number goes in 备注 as text (keeps leading zeros).
+  - Purchased parts get no route.
+- **Order matters:** 创建工艺路线 → 创建产品 → 创建物料清单.
+  - If products go first, every self-made row fails with "工艺路线…不存在".
+  - Failures land in a new "导入失败列表" sheet with the reason in column A.
+- **Units:** the unit must already exist in the tenant (件 works; kg and 千克 did not exist on 12-10). Add units in Heihu before importing kg items.
+- **"填报" doesnt upload:** it opens a new blank fill workbook from the template.
+## Import into Heihu 小工单 (WPS plugin) `[applied 12-10]`
+- **Plugin template:** 基础数据 → **BOM组合导入（工序列表）**.
+- **Columns:**
+  - 产品定义: 层级编号, 产品编号, 产品名称, 产品规格, 产品属性, 单位, …
+  - 物料清单: 投料工序, 父项基数, 单位用量, 损耗率, 备注, …
+  - 工艺路线: 工艺路线名称, 工序列表. Steps are joined with "，" (Chinese comma), e.g. "激光下料", "焊接，打磨，喷漆，质检".
+- **Generator:** `pipe/hh_tsv.py <bom.json> <out.tsv>` writes paste-ready rows starting at A3.
+  - 产品编号 / 工艺路线名称 follow the factory convention `图号-层级` (图号 = top code + level without the leading "1.").
+  - The customer part number goes in 备注 as text (keeps leading zeros).
+  - Purchased parts get no route.
+- **Order matters:** 创建工艺路线 → 创建产品 → 创建物料清单.
+  - If products go first, every self-made row fails with "工艺路线…不存在".
+  - Failures land in a new "导入失败列表" sheet with the reason in column A.
+- **Units:** the unit must already exist in the tenant (件 works; kg and 千克 did not exist on 12-10). Add units in Heihu before importing kg items.
+- **"填报" does not upload:** it opens a new blank fill workbook from the template.
