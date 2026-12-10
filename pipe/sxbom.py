@@ -112,11 +112,14 @@ def read(xls, code, pdfdir=None, roles=None, fixes=None):
             n['role'] = rl; n['zh'] = '%s %s' % (rl, ('t%g' % n['H']) if sec == 'plate' else n.get('size', ''))
             n['zh'] = n['zh'].strip()
         fx = (fixes or {}).get(n['path'])
+        if fx and fx.get('drop'):                                    # 客户批准取消的零件(技术问题追踪表)：不进 BOM
+            stack[lv] = n; [stack.pop(k) for k in [k for k in stack if k > lv]]; continue
         if fx:
             for k in ('L', 'W', 'H', 'qty'):
                 if k in fx: n[k] = fx[k]
             if n.get('sec') in ('flat', 'pipe', 'alu', 'bar') and 'L' in fx and n.get('uw') and n['L']: pass
-            n['bom_err'] = fx.get('note', ''); n['remark'] = '【客户BOM错误】' + fx.get('note', '')
+            if fx.get('chg'): n['remark'] = '【客户批准变更】' + fx['chg']
+            else: n['bom_err'] = fx.get('note', ''); n['remark'] = '【客户BOM错误】' + fx.get('note', '')
         n['tw'] = round((n['uw'] or 0) * qty, 2)
         par['kids'].append(n); stack[lv] = n
         for k in [k for k in stack if k > lv]: del stack[k]

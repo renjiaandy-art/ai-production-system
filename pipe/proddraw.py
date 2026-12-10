@@ -1183,6 +1183,12 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
                     ch = S3.profile_chain(*S3.profile(s3)[1:3]) if nb3 else None
                     if ch:
                         s3 = S3.level(s3, ch); ch = S3.profile_chain(*S3.profile(s3)[1:3]) or ch   # 主面(最长段)放平(审查 12-09：1.17 歪 3°、0652 1.6 歪 6°)
+                        fe_ = info.get('flange_ext')                            # 客户批准的端头翻边加长(技术问题追踪表，如 15→20)：改三维实体本身，视图/尺寸全部跟着变
+                        if fe_:
+                            s3x, n_ = S3.extend_end_flanges(s3, ch, fe_['from'], fe_['to'])
+                            chx = S3.profile_chain(*S3.profile(s3x)[1:3]) if n_ > 0 else None
+                            if chx: s3, ch = s3x, chx
+                            else: print('翻边加长失败(三维)', info.get('solid'), n_)
                         vu = sum(1 if (d_ or 0) > 0 else -1 for _, _, d_ in bends)      # 展开图多数折弯写“上”：截面翻边也朝上画(两张图方向一致)
                         if ch and vu and (S3.flanges_up(ch) > 0) != (vu > 0) and S3.flanges_up(ch) != 0:
                             s3 = S3.flip_z(s3); ch = S3.profile_chain(*S3.profile(s3)[1:3]) or ch
@@ -1224,6 +1230,18 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
             if g3 and len(g3['degs']) == len(bends):                     # 展开图折弯角用三维实测值(旧数据 53.2/36.8 vs 三维 52/38)
                 d0s = [abs(d0 or 0) for _, _, d0 in bends]; f3 = [abs(d) for d in g3['degs']]
                 o3 = f3 if sum(abs(a - b) for a, b in zip(f3, d0s)) <= sum(abs(a - b) for a, b in zip(f3[::-1], d0s)) else f3[::-1]   # 三维截面和展开图方向可能相反：按角度大小配对
+                try:                                                    # 更可靠：按三维截面推算的展开折弯线位置配对(两端都是 90° 时角度配不出方向)
+                    th_ = [math.radians(a) for a in f3]; R_, t_ = g3['R'], g3['t']; o_ = g3['outer']
+                    OS_ = [(R_ + t_) * math.tan(a / 2) for a in th_]; BA_ = [a * (R_ + K_FACTOR * t_) for a in th_]
+                    exp_ = []; c_ = 0
+                    for i_ in range(len(th_)):
+                        c_ += (o_[0] - OS_[0] + BA_[0] / 2) if i_ == 0 else (BA_[i_ - 1] / 2 + o_[i_] - OS_[i_ - 1] - OS_[i_] + BA_[i_] / 2)
+                        exp_.append(c_)
+                    bx_ = poly.bounds; lo_, ext_ = (bx_[1], bx_[3] - bx_[1]) if bends[0][0] == 'h' else (bx_[0], bx_[2] - bx_[0])
+                    P_ = [p_ - lo_ for _, p_, _ in bends]
+                    ef = sum(abs(a - b) for a, b in zip(exp_, P_)); er = sum(abs(a - b) for a, b in zip([ext_ - x for x in exp_][::-1], P_))
+                    if min(ef, er) < 3 * len(P_) and abs(ef - er) > 2: o3 = f3 if ef < er else f3[::-1]
+                except Exception as e_: print('折弯线配对按位置失败', repr(e_)[:80])
                 fd_ = [a * (1 if (d0 or 1) > 0 else -1) for a, (_, _, d0) in zip(o3, bends)]
                 info = dict(info, fold=dict(info.get('fold') or {}, deg=fd_))
             iA = dict(info, r3d=(r3d if g3 else None), sheets=2, sheet_no=1, _proj=dict(lines=lines, ax=ax_, prof=prof, src=dxf_in, gw=gw, gh=gh, R=R0, g3=g3), split_dims=False, norot=bool(g3))

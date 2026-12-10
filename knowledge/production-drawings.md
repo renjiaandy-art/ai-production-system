@@ -328,3 +328,18 @@ Reference: `projects/_review/ref/factory_bent_perforated_tubesheet.pdf` (local o
 - **Flat pattern on the same sheet** (bottom right): outline and bend-line positions only. Each bend line is labelled `上 30.02° R5` (bend angle). Holes are drawn but not dimensioned.
 - **Angles:** included angle in the side view, bend angle on the flat. 90° bends are not labelled in the side view.
 - With 3D projection every view is exact, so the bend sheet should follow this layout: front + side (right) + top (below), plus the flat pattern when it fits. Otherwise the flat goes on sheet 2.
+
+## Customer-approved design changes (technical issue tracking list) `[applied 12-10]`
+The factory sends questions to the customer on a "technical issue tracking list" (问题描述 / 客户回复 / 状态). Only rows the customer has answered (回复 filled in, status 完成) get applied. Unanswered rows wait, even when the same question was approved on a sister project.
+Each approved change lives as data in the project config, not as hand edits to drawings, so every redraw keeps it.
+- **Lengthen an end flange** (e.g. 15→20 "so it can be bent"): `process.json flange_ext {part: {from, to, [end], [add_bend_at]}}`.
+  - **3D** (`solid3d.extend_end_flanges`): cut the solid 3 mm from the flange tip inside a local box. An infinite half-space would also catch the opposite flange or the rest of an L-shaped part. Translate the tip outward, fill the gap with a prism of the cut face, fuse, and unify faces. The section chain, views and dimensions then come out with the new length.
+  - **Flat** (`sx_dxf.flange_ext_flat`): stretch 3 mm in from the same edge.
+  - **Missing bend line:** when the customer's flat drawing lacks the flange's bend line (3D has n bends, flat n-1), add it at `to - (R+t) + BA/2` from the edge. Example: K=0.44, R5, t4 → 16.3 for a 20 flange. The same formula gives the next bend line exactly where the customer's flat already has it, which confirms the flat length already included the flange.
+- **Match bend angles to flat bend lines by position, not by angle value.** Compute the expected bend-line positions from the 3D section, forward and reversed, and pick the closer one. Angle matching fails when both end bends are 90°.
+- **Hole from an additional drawing that collides with an existing hole:** `extra_holes[part].clash_shift` moves it toward the middle of the part by the approved distance. Don't just drop it: a dropped hole is never drilled.
+- **Remove a part** (e.g. a stiffener that blocks tube expansion): `bom_fix.json {path: {drop: true, chg: reason}}`.
+  - `pipe/bom_patch.py <code>` applies it to the existing project: BOM tree, 3D instances, and `asm.json` parts **and** its `order` list.
+  - Then `redraw.py <code> <parts> --route --asm`.
+  - `sxbom.read` honours `drop` on future imports. Changed rows get the remark 【客户批准变更】.
+- **ERP (Heihu):** remove the BOM row with `materials/delete {lastProductCode, nextProductCode}`; it deletes only that child. Update the blank size in `product/update` (productSpecification).

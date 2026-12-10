@@ -61,6 +61,27 @@ def fits(g, L, W, tol=0.06):
 def stretch(g, axis, at, d):
     f = lambda p: ((p[0] + d, p[1]) if p[0] > at else p) if axis == 0 else ((p[0], p[1] + d) if p[1] > at else p)
     return dict(segs=[(f(a), f(b)) for a, b in g['segs']], bends=[(f(a), f(b)) for a, b in g['bends']], circles=[(f(c), r) for c, r in g['circles']])
+def flange_ext_flat(g, frm, to, end=None, add_bend_at=None):
+    """展开图端头翻边加长 to-frm：折弯线定方向；端头条带(外边到最近折弯线)最窄的那一/两端，在离外边 3mm 处拉长。
+    end='lo'/'hi' 指定端头；add_bend_at：客户展开图漏了这道折弯线(三维有)时，在离加长后外边这个距离补上折弯线"""
+    d = to - frm; b = g['bends']
+    hz = sum(abs(q[1] - p[1]) < abs(q[0] - p[0]) for p, q in b) >= len(b) / 2; ax = 1 if hz else 0
+    cs = sorted((p[ax] + q[ax]) / 2 for p, q in b); x0, y0, x1, y1 = bbox_of(g); lo, hi = (y0, y1) if ax else (x0, x1)
+    w_lo, w_hi = cs[0] - lo, hi - cs[-1]; m = min(w_lo, w_hi); ends = []
+    if end: ends = [end]
+    else:
+        if w_hi < frm and w_hi - m < 3: ends.append('hi')
+        if w_lo < frm and w_lo - m < 3: ends.append('lo')
+    for e in ends:
+        near = min(b, key=lambda s_: abs((s_[0][ax] + s_[1][ax]) / 2 - (hi if e == 'hi' else lo)))
+        if e == 'hi': g = stretch(g, ax, hi - 3, d); hi += d
+        else: g = stretch(g, ax, lo + 3, d); hi += d
+        if add_bend_at:                                               # 补折弯线：横向范围照最近那道折弯线
+            v = hi - add_bend_at if e == 'hi' else lo + add_bend_at
+            o0, o1 = sorted((near[0][1 - ax], near[1][1 - ax]))
+            seg = ((o0, v), (o1, v)) if ax else ((v, o0), (v, o1))
+            g = dict(g, bends=list(g['bends']) + [seg])
+    return g, ends
 def bbox_of(g):
     xs = [p[0] for s in g['segs'] for p in s] + [c[0] + s * r for c, r in g['circles'] for s in (-1, 1)] or [0]
     ys = [p[1] for s in g['segs'] for p in s] + [c[1] + s * r for c, r in g['circles'] for s in (-1, 1)] or [0]
@@ -168,11 +189,21 @@ def main(code, hm_file, libroot):
                 cls = c_; break
             if cls is None:
                 cls = 'D'; g = rect_geo(L, W); src_txt = 'BOM 下料尺寸'; flag = '只有外形：孔、缺口、折弯线待按原图补'
+        fe = (PROC.get('flange_ext') or {}).get(path)
+        if fe and g.get('bends'):                                        # 客户批准端头翻边加长：展开图在端头条带外 3mm 处拉长(和三维改法一致)
+            g, fe_ends = flange_ext_flat(g, fe['from'], fe['to'], fe.get('end'), fe.get('add_bend_at'))
+            if fe_ends:
+                x0_, y0_, x1_, y1_ = bbox_of(g); ext_ = (x1_ - x0_, y1_ - y0_)
+                L, W = (max(ext_), min(ext_)) if L >= W else (min(ext_), max(ext_))
         xh = (PROC.get('extra_holes') or {}).get(path); xnote = []
         if xh:                                                          # 附加图加工孔(客户附加图，process.json extra_holes)：与原有孔重叠的不加，进核对清单
             add, skip = [], []
             for x_, y_ in xh['pts']:
                 hit = next(((c, rr) for c, rr in g['circles'] if math.hypot(c[0] - x_, c[1] - y_) < rr + xh['d'] / 2), None)
+                if hit and xh.get('clash_shift'):                       # 客户批复：和原有孔重合的那个往里(朝零件中部)移 clash_shift
+                    x0_, _, x1_, _ = bbox_of(g); dx_ = xh['clash_shift'] * (1 if x_ < (x0_ + x1_) / 2 else -1)
+                    if not any(math.hypot(c[0] - x_ - dx_, c[1] - y_) < rr + xh['d'] / 2 for c, rr in g['circles']):
+                        xnote.append('附加图孔(%g,%g)与原有Ø%g孔重合，按客户批复移%gmm' % (x_, y_, round(hit[1] * 2, 1), xh['clash_shift'])); x_ += dx_; hit = None
                 (skip if hit else add).append((x_, y_, hit))
             g['circles'] = list(g['circles']) + [((x_, y_), xh['d'] / 2) for x_, y_, _ in add]
             xnote.append('%d×Ø%s%s 孔按%s' % (len(add), fmt_n(xh['d']), (' ' + xh['tol']) if xh.get('tol') else '', xh.get('src', '附加图')))
@@ -187,7 +218,7 @@ def main(code, hm_file, libroot):
             from asm3d import read_flat
             F = read_flat(base + '.dxf'); kg = round((F['poly'].area - sum(math.pi * r * r for _, _, r in F['circles'])) * t * 7.85e-6, 2)
             head = name.split(' - ', 1)[1].split(' ')[0]; fd = fold_of(path)
-            pinfo = dict(solid=(code, path), name=k['zh'], dno=head, mat=(k.get('spec') or 'EN,S235JR').split(',')[-1].strip('_ '), t=t, qty=qty, kg=kg, fold=fd, tap=(PROC.get('tap') or {}).get(path), bend_r=(PROC.get('bend_r') or {}).get(path),
+            pinfo = dict(solid=(code, path), name=k['zh'], dno=head, mat=(k.get('spec') or 'EN,S235JR').split(',')[-1].strip('_ '), t=t, qty=qty, kg=kg, fold=fd, tap=(PROC.get('tap') or {}).get(path), bend_r=(PROC.get('bend_r') or {}).get(path), flange_ext=fe,
                          notes_extra=xnote)              # 待核信息只进核对清单，不上生产图(工程师 12-08：零件图不能出现待核/见原图)
             proddraw.plate_drawing_checked(base + '.dxf', base, pinfo)   # 出图后自检，有问题自动换方案重出
             if pinfo.get('size'): files[0]['size'] = pinfo['size']

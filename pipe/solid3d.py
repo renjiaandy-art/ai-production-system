@@ -239,3 +239,45 @@ def flanges_up(ch):
         if i == k: continue
         zm = (c[i][1] + c[i + 1][1]) / 2; v += (1 if zm > zr + 0.5 else -1 if zm < zr - 0.5 else 0)
     return v
+
+def extend_end_flanges(s, ch, frm, to, tol=0.8):
+    """端头翻边加长(客户批准的变更，如 15→20)：离端头 3mm 处切开，端头块外移 d，中间用截面拉伸体补上，再合并 → 精确的新实体。
+    两端的切面都按原截面先算好(加长一端后截面链方向可能反过来)"""
+    from OCP.gp import gp_Pln, gp_Vec
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_Transform as _Tr
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeHalfSpace, BRepPrimAPI_MakePrism
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
+    from OCP.TopExp import TopExp_Explorer
+    from OCP.TopAbs import TopAbs_SOLID
+    from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
+    d = to - frm; c = ch['chain']; cuts = []
+    for k in (0, len(ch['outer']) - 1):
+        if abs(ch['outer'][k] - frm) > tol: continue
+        e, n_ = (np.array(c[0]), np.array(c[1])) if k == 0 else (np.array(c[-1]), np.array(c[-2]))
+        u = (e - n_) / (np.linalg.norm(e - n_) or 1); P = e - u * 3.0
+        cuts.append(((float(u[0]), 0.0, float(u[1])), (float(P[0]), 0.0, float(P[1]))))
+    done = 0
+    for U3, P3 in cuts:
+        # 只框住这一段端头翻边：沿 u 从切点往外 60，垂直方向 ±(t+3)，Y 方向全长(无限半空间会把整件都带走)
+        from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
+        from OCP.gp import gp_Ax2
+        N_ = np.array([0.0, 1.0, 0.0]); u_ = np.array(U3); w_ = np.cross(N_, u_); hw = ch['t'] + 3
+        o_ = np.array(P3) - w_ * hw - N_ * 1e4
+        hs_tip = BRepPrimAPI_MakeBox(gp_Ax2(gp_Pnt(*o_), gp_Dir(*N_), gp_Dir(*u_)), 60.0, 2 * hw, 2e4).Solid()
+        tip = BRepAlgoAPI_Common(s, hs_tip).Shape(); rest = BRepAlgoAPI_Cut(s, hs_tip).Shape()
+        cf = [f for f in PJ.faces(tip) if BRepAdaptor_Surface(f).GetType() == GeomAbs_Plane]
+        def on_cut(f):
+            pl_ = BRepAdaptor_Surface(f).Plane(); nn = pl_.Axis().Direction(); lo = pl_.Location()
+            return abs(nn.X() * U3[0] + nn.Y() * U3[1] + nn.Z() * U3[2]) > 0.999 and abs((lo.X() - P3[0]) * U3[0] + (lo.Y() - P3[1]) * U3[1] + (lo.Z() - P3[2]) * U3[2]) < 0.05
+        cf = [f for f in cf if on_cut(f)]
+        if not cf: continue
+        T = gp_Trsf(); T.SetTranslation(gp_Vec(U3[0] * d, U3[1] * d, U3[2] * d)); tip2 = _Tr(tip, T, True).Shape()
+        acc = rest
+        for f in cf: acc = BRepAlgoAPI_Fuse(acc, BRepPrimAPI_MakePrism(f, gp_Vec(U3[0] * d, U3[1] * d, U3[2] * d)).Shape()).Shape()
+        acc = BRepAlgoAPI_Fuse(acc, tip2).Shape()
+        u_ = ShapeUpgrade_UnifySameDomain(acc, True, True, False); u_.Build(); acc = u_.Shape()
+        e_ = TopExp_Explorer(acc, TopAbs_SOLID); n_s = 0
+        while e_.More(): n_s += 1; e_.Next()
+        if n_s != 1: return s, -1                                   # 合并失败：不改，调用方退回
+        s = acc; done += 1
+    return s, done
