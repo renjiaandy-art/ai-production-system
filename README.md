@@ -25,6 +25,7 @@ corrected. An agent that reads it before working produces far better results. St
 - **Process classification / material requisition / inventory**
 - **Equipment**: import the equipment ledger and capabilities (laser power and bed size, press-brake tonnage and length…); flags parts beyond the shop's capability
 - **Issue list / production progress / shop-floor display / mobile work reporting**
+- **Transport**: pick projects → automatic truck loading plan (equipment upright, floor packing with rotation, payload and 4 m height limit), cheapest truck type or mixed fleet, freight estimate from distance (rates editable), 3D loading / departure animation (`web/rk2/ship.js`)
 - **AG assistant**: works with Chinese and international LLMs (API keys stored encrypted locally)
 - **MES integration (in progress)**: export the hierarchical BOM import sheet for 黑湖 (Blacklake) MES
 
