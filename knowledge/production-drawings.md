@@ -321,3 +321,10 @@ Status: **in use** (`flange_dims` in `pipe/proddraw.py`; used in the main view a
     - The existing dimension framework draws these values. The HLR lines are aligned to it by fitting the corner chain.
 - **Self-check C5:** the customer 3D hole count and bend count are compared against the cutting DXF. A mismatch is a finding to confirm with the customer or engineer. It is never silently accepted.
 - **Not yet:** shell pieces split at bend lines (whole-shell solid would have to be cut), holes on steep flanges (need an auxiliary view), flat parts and profiles (their cutting DXF is already exact), and assembly views (next).
+
+## Factory reference layout for bent parts (engineer, 12-10) `[to apply]`
+Reference: `projects/_review/ref/factory_bent_perforated_tubesheet.pdf` (local only), the factory's own drawing of a bent perforated tube sheet. One A3 sheet at 1:10:
+- **Three views in projection alignment.** The front view looks at the main face: hole field, pitch chains `n*p=L`, first-hole offsets, one `Ød` label. The side view sits to its right at the same height: the formed profile with outer lengths, thickness, `R` once, and the included angle (150°) only for non-90° bends. The top view sits below it, aligned left/right: flange widths (60 + 1080 + 60), and it shows the flange faces.
+- **Flat pattern on the same sheet** (bottom right): outline and bend-line positions only. Each bend line is labelled `上 30.02° R5` (bend angle). Holes are drawn but not dimensioned.
+- **Angles:** included angle in the side view, bend angle on the flat. 90° bends are not labelled in the side view.
+- With 3D projection every view is exact, so the bend sheet should follow this layout: front + side (right) + top (below), plus the flat pattern when it fits. Otherwise the flat goes on sheet 2.

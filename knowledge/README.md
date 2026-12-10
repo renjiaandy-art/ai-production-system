@@ -11,6 +11,7 @@ matches your job.
 The knowledge grows one product type at a time: we collect drawings from different manufacturers,
 generate the production data, have engineers verify it part by part, and write the verified rules back here.
 
+- [chain-optimization.md](chain-optimization.md): end-to-end redesign backlog
 ## Contents
 
 | File | What it covers |
