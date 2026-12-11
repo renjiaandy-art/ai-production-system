@@ -1,0 +1,270 @@
+"""AI生产系统 · 塔臂(高空作业平台臂架)订单一键导入（本机离线）
+用法: cadenv/bin/python3 tb_import.py <订单资料目录(塔臂 <代号>-<版>)>
+资料(工厂整理的一个订单文件夹)：
+  物料明细表 PDF(或 物料BOM.xlsx)：两层 —— 部件号(焊接件) → 零件号 + 数量 + 原材料规格 + 材质 + 下料长度/尺寸
+  <代号>_<版>.pdf 总图(明细栏 = 部件英文名)、<部件号>_<版>.pdf 部件图(明细栏 = 零件英文名)、零件图、焊后机加工图、
+  车间加尺的激光切管图、钢板切割 DXF、机加工(轴套)图
+流程: 明细表 → BOM 树(塔臂 → 部件 → 零件 → 原材料) → 名称取图纸明细栏 → 原图挂到每个节点 → 工艺路线(工厂生产流程图)
+      → 车间清单 → 系统数据(book) → 钢板 DXF 进生产图纸 → 问题清单 → 黑湖 BOM → 导入系统
+所有尺寸、材质、数量都取自客户资料；资料之间对不上的地方写进问题清单，不自己改。"""
+import os, sys, re, json, glob, shutil, math, subprocess, collections
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
+RKM = os.path.dirname(HERE); PY = sys.executable
+import fitz
+fitz.TOOLS.mupdf_display_errors(False)
+
+# 图纸明细栏英文名 → 中文(臂架通用叫法；新词先原样保留英文，写进问题清单请工程师给中文名)
+ZH = {'BOOM, UPPER LINK': '上连杆臂', 'BOOM, LOWER LINK': '下连杆臂', 'BOOM, LOWER TOWER': '下塔臂', 'BOOM, UPPER TOWER': '上塔臂',          # 总图明细栏前面的 X 是 P/L 栏标记，已去掉
+      'TUBE, UPPER TOWER LINK': '上连杆臂主管', 'TUBE, LOWER BOOM LINK': '下连杆臂主管', 'TUBE, LOWER TOWER': '下塔臂主管', 'TUBE, UPPER TOWER': '上塔臂主管',
+      'TUBE, SPACER': '隔套管', 'TUBE, PIVOT BUSHING': '铰点轴套', 'BOOM, UPPER TOWER CROSS': '上塔臂横管',
+      'BUSHING, BOOM PIVOT': '臂架铰点轴套', 'BUSHING, PIVOT': '铰点轴套', 'BUSHING, LIFT CYL ATTACH': '举升油缸铰点轴套', 'BUSHING, TIMING LINK ATTACH': '同步连杆铰点轴套',
+      'ROD, HOSE GUIDE': '导管杆', 'PLATE, SWITCH CAM': '限位开关凸轮板', 'PLATE, BULKHEAD': '穿板接头板', 'PLATE, MANIFOLD': '阀块安装板',
+      'BLOCK, M12 X 1.75 TAPPED': 'M12螺纹块', 'PLATE, LOWER TOWER BRACE': '下塔臂加强板', 'PLATE, END CAP': '封板', 'PLATE, HOSE GUIDE TAB': '导管耳板',
+      'PLATE, CYL ATTACH, NO BEVEL': '油缸耳板(无坡口)', 'PLATE, CYL ATTACH,RIGHT': '油缸耳板(右)', 'PLATE, UPPER TOWER PIVOT': '上塔臂铰点板', 'PLATE, DOUBLER': '加强贴板'}
+RHO = 7.85e-6                                                           # kg/mm³
+SEC_ZH = {'plate': '钢板', 'tube': '矩形管', 'pipe': '圆管', 'bar': '圆钢'}
+
+def num(s):
+    m = re.match(r'\s*(\d+(?:\.\d+)?)', str(s or '')); return float(m.group(1)) if m else 0.0
+def spec_of(sp, length):
+    """'矩形管50*150*6' / '195*74*5' / '圆管Ø90*17' / '圆钢Ø12' / '钢板T=10' + 下料长度/尺寸 → sec, size, L, W, H, 单重"""
+    s = sp.replace('×', '*').replace('φ', 'Ø').replace(' ', ''); ln = str(length or '').replace('×', '*').replace('＊', '*')
+    m = re.search(r'T=(\d+(?:\.\d+)?)', s)
+    if m:
+        t = float(m.group(1)); d = [num(x) for x in ln.split('*')] if '*' in ln else []
+        L, W = (max(d), min(d)) if len(d) == 2 else (0, 0)
+        return 'plate', 't%g' % t, L, W, t, L * W * t * RHO
+    m = re.search(r'Ø(\d+(?:\.\d+)?)\*(\d+(?:\.\d+)?)', s)
+    if m:
+        D, t = float(m.group(1)), float(m.group(2)); L = num(ln)
+        return 'pipe', 'Ø%g×%g' % (D, t), L, D, t, math.pi * t * (D - t) * L * RHO
+    m = re.search(r'Ø(\d+(?:\.\d+)?)', s)
+    if m:
+        D = float(m.group(1)); L = num(ln); return 'bar', 'Ø%g' % D, L, D, D, math.pi / 4 * D * D * L * RHO
+    m = re.search(r'(\d+(?:\.\d+)?)\*(\d+(?:\.\d+)?)\*(\d+(?:\.\d+)?)', s)
+    if m:
+        a, b, t = map(float, m.groups()); L = num(ln)
+        return 'tube', '%g×%g×%g' % (a, b, t), L, max(a, b), t, (2 * t * (a + b) - 4 * t * t) * L * RHO
+    return 'other', s, num(ln), 0, 0, 0
+
+def bom_rows(src):
+    """物料明细表：[(部件号-版, 序号, 零件号(-版), 数量, 规格, 材质, 下料长度)]，PDF 用表格识别，没有 PDF 用 xlsx"""
+    pdfs = [f for f in glob.glob(src + '/*.pdf') if re.search(r'物料(明细表|BOM)', os.path.basename(f))]
+    out = []; title = ''
+    if pdfs:
+        for pg in fitz.open(pdfs[0]):
+            title = title or next((l for l in pg.get_text().split('\n') if '物料明细' in l), '')
+            for tb in pg.find_tables().tables:
+                rows = [[(c or '').replace('\n', '').strip() for c in r] for r in tb.extract()]
+                hdr = next((r for r in rows if '零件号' in r), None)
+                if hdr: H = hdr
+                for r in rows:
+                    if r is hdr or len(r) != len(H): continue
+                    out.append(dict(zip(H[:4] + ['p' + h for h in H[4:]], r)))
+        src_f = pdfs[0]
+    else:
+        import openpyxl
+        xs = [f for f in glob.glob(src + '/*.xlsx') if '物料' in os.path.basename(f)]
+        ws = openpyxl.load_workbook(xs[0], data_only=True).worksheets[0]; H = None; src_f = xs[0]
+        for r in ws.iter_rows(values_only=True):
+            r = ['' if v is None else str(v).strip() for v in r]
+            if '零件号' in r: H = r; continue
+            if H and any(r): out.append(dict(zip(H[:4] + ['p' + h for h in H[4:]], r)))
+            elif not H and any(r): title = r[0]
+    rows, cur = [], None
+    for d in out:
+        if d.get('部件号'): cur = d['部件号']
+        pn = d.get('p零件号', '')
+        if not cur or not re.match(r'100\d{7}', pn): continue
+        sp = d.get('p原材料规格') or d.get('p规格') or ''
+        rows.append(dict(sub=cur, sub_qty=num(d.get('数量')) or 1, find=d.get('p序号'), part=pn, qty=num(d.get('p数量')), spec=sp, mat=d.get('p材质', ''), length=d.get('p下料长度', '')))
+    return rows, title, src_f
+
+def parts_list(f):
+    """图纸明细栏(PARTS LIST)：{零件号: 英文名}"""
+    out = {}
+    try: doc = fitz.open(f)
+    except Exception: return out
+    for pg in doc:
+        tk = [t.strip() for t in pg.get_text().split('\n') if t.strip()]
+        for i, t in enumerate(tk):
+            if re.fullmatch(r'100\d{7}', t) and i + 1 < len(tk) and re.fullmatch(r'\d{1,3}', tk[i + 1]):
+                j = i - 1; desc = []
+                while j >= 0 and not re.fullmatch(r'\d+', tk[j]) and len(desc) < 4: desc.insert(0, tk[j]); j -= 1
+                out[t] = re.sub(r'^X ', '', re.sub(r'\s+', ' ', ' '.join(desc)).replace(' ,', ',').strip(' ,'))
+    return out
+
+def drawing_index(src):
+    """零件号 → 原图(优先客户原版 <号>_<版>.pdf；没有才用车间加尺/工厂版)；部件号 → 焊后机加工图；激光切管(车间加尺)图"""
+    best, post, tube = {}, collections.defaultdict(list), {}
+    for f in sorted(glob.glob(src + '/**/*', recursive=True)):
+        b = os.path.basename(f)
+        if not b.lower().endswith('.pdf') or '全套' in b: continue
+        m = re.match(r'^(100\d{7})', b)
+        if not m: continue
+        no = m.group(1)
+        if '焊后' in b:
+            if b.lower() not in [os.path.basename(x).lower() for x in post[no]]: post[no].append(f)   # 同一张图在几个文件夹里各放了一份
+            continue
+        if '加尺' in b: tube.setdefault(no, f)
+        rank = 0 if re.match(r'^100\d{7}[_-][A-Z](_1_1_\d+)?\.pdf$', b, re.I) else 1 if '工厂' in b else 2 if '加尺' in b else 3
+        if no not in best or rank < best[no][0]: best[no] = (rank, f)
+    return {k: v[1] for k, v in best.items()}, post, tube
+
+def dxf_index(src):
+    """钢板切割 DXF：零件号 → (文件, 文件名里的材质, 板厚, 外形 长×宽)"""
+    import ezdxf
+    from ezdxf import recover, bbox
+    out = {}
+    for f in sorted(glob.glob(src + '/**/*.dxf', recursive=True) + glob.glob(src + '/**/*.DXF', recursive=True)):
+        b = os.path.basename(f); m = re.match(r'^(100\d{7})', b)
+        if not m or m.group(1) in out: continue
+        mt = re.search(r'(Q\d{3}[A-E]?)', b); tt = re.search(r'T=\s*(\d+(?:\.\d+)?)', b, re.I)
+        try:
+            doc, _ = recover.readfile(f); ents = [e for e in doc.modelspace() if e.dxftype() in ('LINE', 'ARC', 'CIRCLE', 'LWPOLYLINE', 'POLYLINE', 'SPLINE', 'ELLIPSE')]
+            ext = bbox.extents(ents, fast=True); size = sorted([round(ext.size.x, 1), round(ext.size.y, 1)], reverse=True)
+        except Exception: size = [0, 0]
+        out[m.group(1)] = dict(f=f, name=b, mat=mt.group(1) if mt else '', t=float(tt.group(1)) if tt else 0, size=size, note=re.sub(r'^100\d{7}[-_A-Z]*|\.dxf$', '', b, flags=re.I).strip(' -'))
+    return out
+
+def render_dxf(f, out, title):
+    """客户切割 DXF → 生产图纸 PDF：原样画出轮廓(黑线白底)，上方标零件号/材质/板厚/数量/外形"""
+    import matplotlib; matplotlib.use('Agg'); import matplotlib.pyplot as plt
+    from ezdxf import recover, bbox
+    from ezdxf.addons.drawing import RenderContext, Frontend
+    from ezdxf.addons.drawing.matplotlib import MatplotlibBackend
+    from ezdxf.addons.drawing.config import Configuration, BackgroundPolicy, ColorPolicy
+    matplotlib.rcParams['pdf.fonttype'] = 42; matplotlib.rcParams['font.sans-serif'] = ['PingFang SC', 'Heiti SC', 'Arial Unicode MS', 'SimHei']
+    doc, _ = recover.readfile(f); msp = doc.modelspace(); ext = bbox.extents(msp, fast=True)
+    w, h = max(ext.size.x, 1), max(ext.size.y, 1); W = 11.69; H = min(max(W * h / w * 0.9 + 1.2, 4.5), 16.5)
+    fig = plt.figure(figsize=(W, H)); ax = fig.add_axes([0.04, 0.04, 0.92, 0.86 - 0.5 / H])
+    Frontend(RenderContext(doc), MatplotlibBackend(ax), config=Configuration(background_policy=BackgroundPolicy.WHITE, color_policy=ColorPolicy.BLACK)).draw_layout(msp, finalize=True)
+    ax.set_aspect('equal'); ax.axis('off'); fig.text(0.04, 0.97, title, fontsize=12, va='top')
+    fig.text(0.04, 0.925, '外形 %.1f × %.1f mm（客户切割 DXF 原样，下料按 DXF）' % (w, h), fontsize=9, va='top', color='#555')
+    fig.savefig(out); plt.close(fig)
+
+def main(src):
+    src = os.path.abspath(src); m = re.search(r'(100\d{7})-([A-Z])', os.path.basename(src)); code, rev = m.group(1), m.group(2)
+    R = '%s/projects/%s' % (RKM, code); env = {'RK_ROOT': R, 'MPLBACKEND': 'Agg'}
+    for sub in ('work', 'out/drawing/' + code, 'out/prod/' + code, 'out/dxf', 'mes/web/d/' + code, 'issues', 'asm', 'src'): os.makedirs('%s/%s' % (R, sub), exist_ok=True)
+    rows, title, bom_f = bom_rows(src)
+    dwg, post, tube_dw = drawing_index(src); dxfs = dxf_index(src)
+    machined = set()                                                    # 机加工(轴套)件：机加工轴套/机加工件 文件夹里的图
+    for f in glob.glob(src + '/*机加工*/*.pdf') + glob.glob(src + '/*/*机加工*/*.pdf'):
+        mm = re.match(r'^(100\d{7})', os.path.basename(f))
+        if mm: machined.add(mm.group(1))
+    en = {}                                                             # 名称：总图、部件图的明细栏
+    for no, f in dwg.items(): en.update({k: v for k, v in parts_list(f).items() if k not in en})
+    NF = RKM + '/projects/_cfg/tb_partnames.json'                       # 名称库：同一客户零件号在各订单通用；有的部件图明细栏读不出，用别的订单读到的名称
+    lib = json.load(open(NF)) if os.path.exists(NF) else {}
+    en = {k: v for k, v in en.items() if v}; lib = {k: v for k, v in lib.items() if v}
+    lib.update(en); os.makedirs(os.path.dirname(NF), exist_ok=True); json.dump(lib, open(NF, 'w'), ensure_ascii=False, indent=0, sort_keys=True)
+    for k, v in lib.items(): en.setdefault(k, v)
+    issues = []
+    def iss(no, title_, text): issues.append([no, title_, text])
+    if title and code not in title: iss(code, '物料明细表标题和订单号不一致', '明细表标题写的是「%s」，订单是 %s-%s（%s）。按订单号导入，请确认这份明细表就是本订单的。' % (title, code, rev, os.path.basename(bom_f)))
+    # ---- BOM 树 ----
+    subs = collections.OrderedDict()
+    for r in rows: subs.setdefault(r['sub'], []).append(r)
+    root = {'path': '', 'code': code, 'rev': rev, 'name': 'X BOOM %s-%s' % (code, rev), 'zh': '塔臂', 'qty': 1, 'cls': 'drawing', 'dno': code, 'drev': rev, 'kids': []}
+    top_list = parts_list(dwg[code]) if code in dwg else {}
+    for i, (sub, prs) in enumerate(subs.items(), 1):
+        sno, srev = (sub.split('-') + [''])[:2]
+        if top_list and sno not in top_list: iss(sno, '部件不在总图明细栏', '明细表有部件 %s，总图 %s 明细栏里没有。' % (sub, code))
+        dw_rev = re.search(r'%s[_-]([A-Z])' % sno, os.path.basename(dwg.get(sno, '')))
+        if dw_rev and srev and dw_rev.group(1) != srev: iss(sno, '部件版本不一致：明细表 %s，图纸 %s' % (srev, dw_rev.group(1)), '明细表写 %s，提供的部件图是 %s 版（%s）。按图纸版本生产前请确认。' % (sub, dw_rev.group(1), os.path.basename(dwg[sno])))
+        sen = en.get(sno, ''); szh = ZH.get(sen, sen or sno)
+        S = {'path': str(i), 'find': str(i), 'mcode': sno, 'code': sno, 'dno': sno, 'rev': srev, 'drev': srev, 'name': sen or sno, 'zh': szh, 'spec': '', 'qty': prs[0]['sub_qty'],
+             'L': 0, 'W': 0, 'H': 0, 'proc': '', 'cls': 'drawing', 'remark': '', 'uom': 'ST', 'kids': [],
+             'route': ['WELD', 'GRIND', 'BLAST'] + (['BORE', 'BLAST'] if post.get(sno) else []) + ['PAINT', 'QC']}
+        sub_list = parts_list(dwg[sno]) if sno in dwg else {}
+        for j, r in enumerate(prs, 1):
+            pno, prev = (r['part'].split('-') + [''])[:2]
+            sec, size, L, W, H, kg = spec_of(r['spec'], r['length'])
+            mat = r['mat'] or ''
+            pen = en.get(pno, ''); pzh = ZH.get(pen, pen)
+            if not pen: iss(pno, '零件没有名称', '部件图 %s 明细栏里没找到零件 %s，名称暂用规格。' % (sno, pno))
+            elif pen not in ZH: iss(pno, '零件英文名没有中文对照：%s' % pen, '请工程师给出中文名，加进 tb_import.py 的 ZH 对照表。')
+            if sub_list and pno in sub_list: pass
+            elif sub_list: iss(pno, '零件不在部件图明细栏', '明细表的部件 %s 有零件 %s，部件图明细栏里没有（可能是版本不同）。' % (sub, r['part']))
+            tol = re.sub(r'^\s*\d+(\.\d+)?', '', str(r['length'] or '')).strip() if sec != 'plate' else ''   # 钢板的“下料长度”是 长*宽，不是公差
+            dx = dxfs.get(pno); note = []
+            if sec == 'plate':
+                if dx and dx['size'][0]:
+                    if not L: L, W = dx['size']; kg = L * W * H * RHO; note.append('下料尺寸取自切割DXF外形 %g×%g' % (L, W))
+                    elif abs(dx['size'][0] - L) > 3 or abs(dx['size'][1] - W) > 3: iss(pno, '钢板尺寸和切割DXF不一致', '明细表 %s 写 %s，DXF「%s」外形 %g×%g。' % (pno, r['length'], dx['name'], dx['size'][0], dx['size'][1]))
+                    if dx['t'] and abs(dx['t'] - H) > 0.1: iss(pno, '板厚不一致：明细表 T=%g，DXF T=%g' % (H, dx['t']), '明细表 %s 规格 %s，切割 DXF 文件名「%s」。请确认用哪个板厚下料。' % (pno, r['spec'], dx['name']))
+                    if dx['mat'] and mat and dx['mat'] != mat and not mat.startswith(dx['mat']): iss(pno, '材质不一致：明细表 %s，DXF %s' % (mat, dx['mat']), 'DXF 文件名「%s」。' % dx['name'])
+                elif not L: iss(pno, '钢板没有下料尺寸也没有切割DXF', '明细表 %s %s 没写下料尺寸，资料里也没有这个件的 DXF。' % (pno, r['spec']))
+                else: iss(pno, '钢板没有切割DXF', '%s %s %s 资料里没有切割 DXF，需要按零件图出下料图。' % (pno, r['spec'], r['length']))
+            if not re.search(r'[A-Z]', r['spec'][:2] or 'X') and sec == 'tube' and not r['spec'].startswith('矩形管'): note.append('明细表规格只写了 %s，按矩形管处理' % r['spec'])
+            route = (['LASER'] + (['TAP'] if 'TAPPED' in pen else []) if H <= 35 else ['FLAME']) if sec == 'plate' else \
+                    (['TUBE'] if pno in tube_dw else ['SAW']) if sec == 'tube' else (['SAW', 'TURN'] if pno in machined or 'BUSHING' in pen else ['SAW'])
+            route = route + ['QC']
+            raw = {'path': '%d.%d.1' % (i, j), 'find': '1', 'mcode': '%s-M' % pno, 'name': r['spec'], 'zh': SEC_ZH.get(sec, '') + (size if sec != 'plate' else ' ' + size),
+                   'spec': '%s,%s' % (SEC_ZH.get(sec, ''), mat), 'qty': 1, 'L': L, 'W': W if sec == 'plate' else 0, 'H': H if sec == 'plate' else 0,
+                   'tw': round(kg, 3), 'uw': round(kg, 3), 'proc': '激光切割' if 'LASER' in route else '', 'cls': 'raw', 'remark': tol, 'uom': 'ST', 'sec': sec, 'size': size, 'kids': []}
+            if dx and sec == 'plate': raw['dxf'] = dx['name']
+            P = {'path': '%d.%d' % (i, j), 'find': r['find'] or str(j), 'mcode': pno, 'code': pno, 'dno': pno, 'rev': prev, 'drev': prev, 'name': pen or r['spec'], 'zh': pzh or SEC_ZH.get(sec, r['spec']),
+                 'spec': '', 'qty': r['qty'], 'L': 0, 'W': 0, 'H': 0, 'tw': round(kg * r['qty'], 3), 'uw': round(kg, 3), 'proc': '', 'cls': 'drawing',
+                 'remark': '；'.join(note + (['下料长度公差 ' + tol] if tol else [])), 'uom': 'ST', 'route': route, 'kids': [raw]}
+            if pno not in dwg: iss(pno, '零件没有图纸', '资料里没有零件 %s 的图纸。' % r['part'])
+            S['kids'].append(P)
+        S['uw'] = round(sum(k['tw'] for k in S['kids']), 2); S['tw'] = round(S['uw'] * S['qty'], 2); root['kids'].append(S)
+    root['uw'] = round(sum(k['tw'] for k in root['kids']), 2); root['tw'] = root['uw']
+    for no, sub_files in post.items():
+        if no not in subs and no != code and not any(s.startswith(no) for s in subs): pass
+    # ---- 原图：部件图后面接焊后机加工图(同一个 PDF)；零件只有车间加尺图的用加尺图 ----
+    D = '%s/out/drawing/%s' % (R, code)
+    for f in glob.glob(D + '/*.pdf'): os.remove(f)
+    def put(no):
+        if no not in dwg: return
+        out = fitz.open(); out.insert_pdf(fitz.open(dwg[no]))
+        for f in post.get(no, []): out.insert_pdf(fitz.open(f))
+        out.save('%s/%s.pdf' % (D, no))
+    put(code)
+    for S in root['kids']:
+        put(S['code']); [put(P['code']) for P in S['kids']]
+    if code not in dwg: iss(code, '没有塔臂总图', '资料里没有 %s 的总图。' % code)
+    name = '%s 塔臂（X BOOM %s-%s）' % (code, code, rev)
+    json.dump({'project': code, 'name': name, 'root': root}, open('%s/work/%s.json' % (R, code), 'w'), ensure_ascii=False, indent=0)
+    json.dump({code: issues}, open(R + '/issues/seed.json', 'w'), ensure_ascii=False, indent=0)
+    # ---- 钢板切割 DXF → 生产图纸(激光下料)；激光切管图(车间加尺) → 生产图纸(切管) ----
+    PD = '%s/out/prod/%s' % (R, code)
+    for f in glob.glob(PD + '/*'): os.remove(f)
+    for f in glob.glob(R + '/out/dxf/*'): os.remove(f)
+    prod = {}
+    for S in root['kids']:
+        for P in S['kids']:
+            pn = '%s-%s-%s' % (code, S['code'], P['path']); raw = P['kids'][0]; dx = dxfs.get(P['code'])
+            if raw['sec'] == 'plate' and dx:
+                shutil.copy(dx['f'], '%s/%s.dxf' % (PD, pn)); render_dxf(dx['f'], '%s/%s.pdf' % (PD, pn), '%s  %s  %s %s  ×%g件/部件' % (P['code'], P['zh'], raw['spec'].split(',')[-1], raw['size'], P['qty'])); shutil.copy(dx['f'], '%s/out/dxf/%s' % (R, dx['name'].rsplit('.', 1)[0] + '.DXF'))
+                prod[pn] = {'files': [{'f': pn, 'label': '切割图 %s' % raw['size'], 'qty': P['qty'], 'scale': '', 'size': '', 'cut': True}], 'kind': 'plate', 'notes': ['客户切割 DXF：' + dx['name']], 'warn': [], 'src': dx['name'], 'v': 1}
+            elif raw['sec'] == 'tube' and P['code'] in tube_dw:
+                shutil.copy(tube_dw[P['code']], '%s/%s.pdf' % (PD, pn))
+                prod[pn] = {'files': [{'f': pn, 'label': '激光切管图(车间加尺)', 'qty': P['qty'], 'scale': '', 'size': '', 'cut': True, 'nodxf': True}], 'kind': 'tube', 'notes': ['车间用图：' + os.path.basename(tube_dw[P['code']])], 'warn': [], 'src': os.path.basename(tube_dw[P['code']]), 'v': 1}
+    json.dump(prod, open('%s/work/%s_prod.json' % (R, code), 'w'), ensure_ascii=False, indent=0)
+    def sh(args):
+        r = subprocess.run(args, cwd=HERE, env=dict(os.environ, **env), capture_output=True, text=True)
+        print('$', ' '.join(os.path.basename(a) for a in args[:2]), (r.stdout + r.stderr).strip()[-400:])
+        if r.returncode: raise SystemExit('失败: %s' % args[1])
+    sh([PY, 'to_mes.py', code]); sh([PY, 'gen_book.py', code])
+    for s in ('gen_issues.py', 'gen_bomxls.py'):
+        try: sh([PY, s, code])
+        except SystemExit as e: print('跳过', s, e)
+    import heihu_bom, zipfile
+    out = '%s/mes/web/d/%s' % (R, code)
+    heihu_bom.write(root, '%s/%s_黑湖BOM_有层级.xlsx' % (out, code))
+    pl = [{'parent': S['code'], 'drawing': P['code'], 'rev': P['rev'], 'find': P['find'], 't': P['kids'][0]['H'], 'qty_per_parent': P['qty'], 'qty_per_unit': P['qty'] * S['qty'],
+           'blank': [P['kids'][0]['L'], P['kids'][0]['W']], 'mat': P['kids'][0]['spec'].split(',')[-1], 'dxf': P['kids'][0].get('dxf', ''), 'kg': P['uw']}
+          for S in root['kids'] for P in S['kids'] if P['kids'][0]['sec'] == 'plate']
+    json.dump(pl, open(out + '/plates.json', 'w'), ensure_ascii=False, indent=0)
+    with zipfile.ZipFile('%s/%s_下料图DXF.zip' % (out, code), 'w', zipfile.ZIP_DEFLATED) as z:
+        for f in sorted(glob.glob(R + '/out/dxf/*.DXF')): z.write(f, os.path.basename(f))
+    try: sh([PY, 'export_all.py', code])
+    except SystemExit as e: print('跳过 一键导出', e)
+    import sx_import
+    sx_import.install(R, code, name)
+    c = collections.Counter(P['kids'][0]['sec'] for S in root['kids'] for P in S['kids'])
+    print('完成', code, name, '部件', len(root['kids']), '零件', sum(len(S['kids']) for S in root['kids']), dict(c), '整机 %.1f kg' % root['uw'], '问题', len(issues))
+if __name__ == '__main__': main(*sys.argv[1:])

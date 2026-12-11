@@ -56,11 +56,12 @@ def build(code):
                        spec='%s %s' % (CN.get(sec, ''), ('t%g' % t) if sec == 'plate' else k.get('size', '')),
                        route=steps(k['proc'], sec, t, st) + (['TURN'] if re.search(r'轴|链轮|齿轮|轮|辊|螺杆|螺栓|螺母|套', zh) and sec in ('bar', 'pipe', 'cast', 'plate') and 'TURN' not in steps(k['proc'], sec, t, st) else []) + (['PAINT'] if not st else []) + ['QC'],
                        note=row['note'] + ' · 下料:%s %s×%s%s 共%g件/件' % (k['zh'], int(k['L']), int(k['W']), (' t%g' % t) if t else '', k['qty']))
+            if n.get('route'): row['route'] = list(n['route'])                 # 导入时已按工厂流程定好的工艺路线(塔臂等)
             if sec == 'plate' and k['L']: row.update(dim_l=int(max(k['L'], k['W'])), dim_w=int(min(k['L'], k['W'])), dim_h=int(t or 0), blank_l=int(max(k['L'], k['W'])), blank_w=int(min(k['L'], k['W'])))
             elif k['L']: row.update(dim_l=int(k['L']))
             P['parts'].append(row); return
         nd = len([k for k in kids if k['cls'] in ('drawing', 'sp')]); welded = bool(raws) and len(raws) >= nd; allst = raws and all(k['mcode'].startswith('S.27.15') for k in raws)
-        row.update(kind='assembly', category='部件', drawing_no=n['code'], route=(['WELD', 'GRIND'] + ([] if allst else ['PAINT']) + ['QC']) if welded else ['ASSY', 'QC'])
+        row.update(kind='assembly', category='部件', drawing_no=n['code'], route=list(n['route']) if n.get('route') else (['WELD', 'GRIND'] + ([] if allst else ['PAINT']) + ['QC']) if welded else ['ASSY', 'QC'])
         P['parts'].append(row)
         for k in kids: add(P, k, tq * k['qty'], n['code'], zh)
     loose = None

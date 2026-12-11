@@ -4,8 +4,10 @@ import sys, json, openpyxl
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 sys.path.insert(0, __import__('os').path.dirname(__file__)); import sxbom
 COLS = ['层级', '产品名称', '物料号', '图号', '子件图号', '单位用量', '工序', '产品属性', '单位', '工艺路线', '产品编码', '规格/材质', '下料尺寸', '下料图', '备注']
+TRN = {'SAW': '锯切下料', 'LASER': '激光切割', 'TUBE': '激光切管', 'TAP': '攻丝', 'TURN': '车削', 'DRILL': '钻孔', 'WELD': '电焊', 'GRIND': '打磨', 'BLAST': '抛丸', 'BORE': '焊后镗孔', 'PAINT': '喷漆', 'ASSY': '组装', 'QC': '质检', 'BEND': '折弯'}
 def proc(n, top=False):
     if top: return '组装、喷漆、质检'
+    if n.get('route'): return '、'.join(TRN.get(c, c) for c in n['route'])
     c, sec = n['cls'], n.get('sec')
     if c == 'drawing':
         ks = n['kids']; raws = [k for k in ks if k['cls'] == 'raw']
@@ -25,7 +27,8 @@ def rows(root):
         spec = ''
         if c == 'raw':
             sec = n.get('sec')
-            spec = ('钢板 t%g Q235B' % n['H']) if sec == 'plate' else ('%s %s %s' % ({'flat': '扁钢', 'pipe': '钢管', 'bar': '圆钢'}.get(sec, ''), n.get('size', ''), n['spec'].split(',')[-1]))
+            m_ = n['spec'].split(',')[-1].strip(); m_ = 'Q235B' if not m_ or m_.startswith('S235') else m_     # 三鑫 S235JR 按 Q235B；其它按实际材质
+            spec = ('钢板 t%g %s' % (n['H'], m_)) if sec == 'plate' else ('%s %s %s' % ({'flat': '扁钢', 'pipe': '钢管', 'bar': '圆钢', 'tube': '矩形管'}.get(sec, ''), n.get('size', ''), m_))
             name_extra = ' ' + n.get('size', '') if sec != 'plate' else ''
         elif c in ('std', 'buy'): spec = n['name']
         size = ('%d×%d' % (n['L'], n['W']) if n.get('sec') == 'plate' and n.get('L') else ('L=%d' % n['L'] if n.get('L') else ''))

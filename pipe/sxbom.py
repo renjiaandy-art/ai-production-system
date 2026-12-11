@@ -136,7 +136,7 @@ def plate_list(root):
         plates = [k for k in n['kids'] if k.get('sec') == 'plate']
         for k in n['kids']:
             if k.get('sec') == 'plate':
-                out.append((n, k, k['qty'] * mult, dxf_name(n, k, k['qty'], single=len(plates) == 1 and len(n['kids']) <= 2)))
+                out.append((n, k, k['qty'] * mult, k.get('dxf') or dxf_name(n, k, k['qty'], single=len(plates) == 1 and len(n['kids']) <= 2)))   # 客户给了切割 DXF 的用客户文件名
             elif k['cls'] == 'drawing': walk(k, mult * k['qty'])
     walk(root, 1); return out
 if __name__ == '__main__':

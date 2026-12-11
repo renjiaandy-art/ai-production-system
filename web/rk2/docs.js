@@ -171,7 +171,7 @@
         const show = () => {
           const f = fs[cur]; const key = 'prod/' + c.code + '/' + f.f;
           el.innerHTML = `<div class="pbar">${fs.length > 1 ? fs.map((x, i) => `<button class="btn sm ${i === cur ? '' : 'ghost'}" data-v="${i}">${esc(x.label || '变体' + (i + 1))}${x.qty && !/件/.test(x.label || '') ? ' · ' + x.qty + '件' : ''}</button>`).join('') : ''}
-            <span class="nt">${esc(kindN)}${P.src ? ' · 依据人工拆图 ' + esc(P.src) : ''}</span><span class="grow"></span><a class="btn sm" href="/api/file?key=${encodeURIComponent(key + '.dxf')}" download="${esc(f.f)}.dxf">下载 DXF（下料/切管用）</a></div>
+            <span class="nt">${esc(kindN)}${P.src ? ' · 依据人工拆图 ' + esc(P.src) : ''}</span><span class="grow"></span>${f.nodxf ? '' : `<a class="btn sm" href="/api/file?key=${encodeURIComponent(key + '.dxf')}" download="${esc(f.f)}.dxf">下载 DXF（下料/切管用）</a>`}</div>
             ${(P.warn && P.warn.length) ? `<div class="pwarn">待确认：${P.warn.map(esc).join('；')}</div>` : ''}<div class="pv"></div>`;
           el.querySelectorAll('[data-v]').forEach((b) => (b.onclick = () => { cur = +b.dataset.v; show(); }));
           pdfView(el.querySelector('.pv'), c.code, key);
