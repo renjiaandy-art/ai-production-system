@@ -71,6 +71,7 @@ def build(code):
             if r.get('op_notes'): o['ro'] = r['op_notes']
             if r.get('excluded'): o['x'] = 1
             if r['part_no'] in PROD: o['prod'] = PROD[r['part_no']]
+            elif len(n.get('kids') or []) == 1 and r['part_no'] + n['kids'][0]['path'][len(p):] in PROD: o['prod'] = PROD[r['part_no'] + n['kids'][0]['path'][len(p):]]   # 单板零件：生产图按它那块钢板(…-3.1)存的
         if o.get('no') and o['no'] in dwg: o['dw'] = o['no']
         af = '%s/asm/%s_%s.json' % (RK, code, o.get('no'))
         if o.get('no') and os.path.exists(af): o['iss'] = json.load(open(af)).get('issues') or []

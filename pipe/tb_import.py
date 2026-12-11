@@ -248,7 +248,12 @@ def main(src):
         r = subprocess.run(args, cwd=HERE, env=dict(os.environ, **env), capture_output=True, text=True)
         print('$', ' '.join(os.path.basename(a) for a in args[:2]), (r.stdout + r.stderr).strip()[-400:])
         if r.returncode: raise SystemExit('失败: %s' % args[1])
+    import tb_model                                                     # 三维：按图建模(零件几何库 + 部件装配规格)；缺生产图纸的件补图(客户零件图 / 三维投影)
+    stp, items = (None, None)
+    try: stp, items = tb_model.main(code)
+    except Exception as e: print('三维建模失败', repr(e)[:200])
     sh([PY, 'to_mes.py', code]); sh([PY, 'gen_book.py', code])
+    if items: tb_model.publish(code, items)
     for s in ('gen_issues.py', 'gen_bomxls.py'):
         try: sh([PY, s, code])
         except SystemExit as e: print('跳过', s, e)

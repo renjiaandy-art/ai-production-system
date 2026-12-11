@@ -1,6 +1,6 @@
 # Tower Boom (aerial work platform boom weldments)
 
-Status: ⏳ 3 orders imported (BOM, drawings, cutting DXFs, routes). Not yet reviewed by engineers; no 3D yet.
+Status: ⏳ 3 orders imported. Complete: 3D built from drawings for all parts, plus BOM, drawings, routes and production drawings. Not yet reviewed by engineers.
 
 ## What an order looks like
 
@@ -38,7 +38,25 @@ The shop prepares one folder per order: `塔臂 <order no>-<rev>`. Inside:
 - Plate size in the list ≠ DXF extents. The list size may be a blank with allowance; ask.
 - Part with no drawing; plate with no DXF; a new part number with no name in any drawing.
 
+## 3D from drawings (pipe/tb_model.py)
+
+Data is kept outside git, in `projects/_cfg`:
+- `tb_parts.json`: one entry per part number, with the finished geometry and a `why`. Entries are reused across orders.
+- `tb_weld/<weldment>.json`: placement of each part, again with a `why`.
+
+| Part | Built as | Source |
+|---|---|---|
+| Rectangular tube | Cold-formed section (outer R 2t, inner R t). Ends are cut round about the pivot, or cut as a polygon in the side plane; holes go through. | Laser-tube drawing: hole x from the end, height from datum A. Its datum face may be the bottom in the weldment, so place it flipped. |
+| Bushing | OD (stock, not turned) × finished ID × finished length | The part drawing's text: the first number is the length, the `Ø..+` number is the bore. |
+| Plate | Customer cutting DXF extruded (lines, arcs, circles → wires → face) | `bore`: rough DXF hole → machined diameter from the part drawing |
+
+- **Plates are placed by their holes (`anchor`).** Match DXF holes by diameter to the hole positions on the weldment drawing. Two holes fix the rotation; a third decides the mirror. One hole plus `dir` (the way the plate body points) is enough for single-hole plates.
+- **Weldment frame:** origin at the reference pivot axis, X along the main tubes, Y along the pivot axis, Z up.
+- **Uncertain placements:** some small brackets are shown only in partial views. Write `【待确认】` into `why`; it is normalised into the issue list for the engineers.
+- **Revisions:** a newer weldment drawing often lists the older one as REF. DWG, with the same dimensions. A scanned old drawing can reuse the newer spec, but check 3–4 key dimensions on the scan first.
+- **Gaps:** parts with no customer drawing get a projected three-view drawing (HLR, extents and bores taken from the solid), marked for engineer check.
+
 ## Open
 
-- 3D from drawings (straight rectangular tubes + bushings + plates: a good candidate for drawing-driven assembly).
+- Tube end details approximated (R100/R105 end arcs, small corner radii, slots).
 - Cut lengths: the list gives lengths with tolerance; the workshop drawings add 0.8–1.5 mm. Confirm which one the saw/laser uses.

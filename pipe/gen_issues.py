@@ -7,6 +7,20 @@ def build(code):
     b = json.load(open('%s/%s/book.json' % (W, code))); nodes = []
     def walk(o, par): o['_par'] = par; nodes.append(o); [walk(k, o) for k in o.get('kids', [])]
     walk(b['tree'], None); by_no = collections.defaultdict(list)
+    pf_ = RKR + '/work/%s_prod.json' % code; PROD = json.load(open(pf_)) if os.path.exists(pf_) else {}; alias = 0
+    for o in nodes:                                                     # 单板零件的生产图按钢板行(…-3.1)存的 → 挂到零件行
+        if o.get('k') == 'part' and not o.get('prod') and o.get('pn') and len(o.get('kids') or []) == 1 and o['pn'] + o['kids'][0]['p'][len(o['p']):] in PROD: o['prod'] = PROD[o['pn'] + o['kids'][0]['p'][len(o['p']):]]; alias += 1
+    inf = '%s/%s/inst.json' % (W, code)                                   # 有三维实例的件(含下一层原材料行、型材/管束补充件)补标 g，避免误报“没有三维”
+    if os.path.exists(inf):
+        ips = {x[1] for x in json.load(open(inf)).get('inst', [])}; fixed = 0
+        for o in nodes:
+            if o.get('k') == 'part' and not o.get('g') and any(q == o['p'] or q.startswith(o['p'] + '.') for q in ips): o['g'] = 1; fixed += 1
+        if fixed or alias:
+            def strip(o): o.pop('_par', None); [strip(k) for k in o.get('kids', [])]
+            import copy; bb = copy.deepcopy({k: v for k, v in b.items() if k != 'tree'}); t = b['tree']
+            par = {id(o): o.pop('_par', None) for o in nodes}
+            json.dump(b, open('%s/%s/book.json' % (W, code), 'w'), ensure_ascii=False, separators=(',', ':'))
+            for o in nodes: o['_par'] = par[id(o)]
     for o in nodes:
         if o.get('no'): by_no[o['no']].append(o['p'])
     out = []

@@ -50,6 +50,10 @@ this knowledge base. If none of these gives the answer, mark the item ⏳ and sa
 5. **Never fabricate data to make things look complete.** Unknown → unplaced + note. A missing part is better than a wrong one.
 6. **Label confidence honestly.** Use the geometry classes and status tags; never promote your own inference to ✅.
 7. **Keep customer data out of git.** Code and generic rules only.
+8. **Every project must be complete (owner's iron rule, 12-11).**
+   - A part with no 3D: build it from the customer's CAD drawings.
+   - A part with no drawing: project the 3D model into an engineering drawing.
+   - After every import, audit each part for 3D, production drawing, route and name. Close every gap, or list it in the issue list with the reason. "Imported but empty" is not done.
 
 ## Coordinate conventions
 
