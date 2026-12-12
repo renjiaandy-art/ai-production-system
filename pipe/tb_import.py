@@ -163,6 +163,9 @@ def main(src):
     for sub in ('work', 'out/drawing/' + code, 'out/prod/' + code, 'out/dxf', 'mes/web/d/' + code, 'issues', 'asm', 'src'): os.makedirs('%s/%s' % (R, sub), exist_ok=True)
     rows, title, bom_f = bom_rows(src)
     dwg, post, tube_dw = drawing_index(src); dxfs = dxf_index(src)
+    for o in sorted(glob.glob(os.path.join(os.path.dirname(os.path.abspath(src)), '塔臂 *'))):   # 本订单缺的切割 DXF：借用别的订单同零件号的
+        if os.path.abspath(o) == os.path.abspath(src): continue
+        for k, v in dxf_index(o).items(): dxfs.setdefault(k, dict(v, borrowed=os.path.basename(o)))
     machined = set()                                                    # 机加工(轴套)件：机加工轴套/机加工件 文件夹里的图
     for f in glob.glob(src + '/*机加工*/*.pdf') + glob.glob(src + '/*/*机加工*/*.pdf'):
         mm = re.match(r'^(100\d{7})', os.path.basename(f))
@@ -254,7 +257,7 @@ def main(src):
             pn = '%s-%s-%s' % (code, S['code'], P['path']); raw = P['kids'][0]; dx = dxfs.get(P['code'])
             if raw['sec'] == 'plate' and dx:
                 shutil.copy(dx['f'], '%s/%s.dxf' % (PD, pn)); cut_sheet(dx['f'], '%s/%s.pdf' % (PD, pn), P, raw, S, code); shutil.copy(dx['f'], '%s/out/dxf/%s' % (R, dx['name'].rsplit('.', 1)[0] + '.DXF'))
-                prod[pn] = {'files': [{'f': pn, 'label': '切割图 %s' % raw['size'], 'qty': P['qty'], 'scale': '', 'size': '', 'cut': True}], 'kind': 'plate', 'notes': ['客户切割 DXF：' + dx['name']], 'warn': [], 'src': dx['name'], 'v': 1}
+                prod[pn] = {'files': [{'f': pn, 'label': '切割图 %s' % raw['size'], 'qty': P['qty'], 'scale': '', 'size': '', 'cut': True}], 'kind': 'plate', 'notes': ['客户切割 DXF：' + dx['name'] + ('(本订单资料里没有，借用 %s 同零件号的)' % dx['borrowed'] if dx.get('borrowed') else '')], 'warn': [], 'src': dx['name'], 'v': 1}
                 g = LIB.get(P['code'], {})
                 if (g.get('type') == 'sheet' or g.get('bore') or g.get('cuts')) and P['code'] in dwg:   # 折弯件/机加工件：第二页附客户零件图(折弯、镗孔、倒角按原图)
                     shutil.copy(dwg[P['code']], '%s/%s-2.pdf' % (PD, pn))
