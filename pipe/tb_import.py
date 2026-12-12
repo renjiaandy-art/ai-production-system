@@ -127,6 +127,18 @@ def dxf_index(src):
         out[m.group(1)] = dict(f=f, name=b, mat=mt.group(1) if mt else '', t=float(tt.group(1)) if tt else 0, size=size, note=re.sub(r'^100\d{7}[-_A-Z]*|\.dxf$', '', b, flags=re.I).strip(' -'))
     return out
 
+def cut_sheet(f, out, P, raw, S, code):
+    """激光下料图：工厂车间图图框 + 排版要用的尺寸(外形、孔径孔位、圆角、板厚)；没有图框模板时退回原样渲染"""
+    import sxdraw
+    g = LIB.get(P['code'], {})
+    note = None
+    if g.get('type') == 'sheet': note = '展开料：激光切割，导入 DXF 按 1:1 下料，板厚 %g；切割后按零件图折弯(%s)' % (raw['H'], g.get('bend', ''))
+    elif g.get('bore') or g.get('cuts'): note = '毛坯料：激光/火焰切割，导入 DXF 按 1:1 下料，板厚 %g；成品机加工见零件图' % raw['H']
+    if sxdraw.available():
+        sxdraw.plate_sheet(f, out, dict(dno=P['code'], name='%s %s' % (P['zh'], P['name']), mat=raw['spec'].split(',')[-1], qty=P['qty'], t=raw['H'],
+                                        used='%s塔臂%s子件用' % (code, S['code']), note=note))
+    else: render_dxf(f, out, '%s  %s  %s %s  ×%g件/部件' % (P['code'], P['zh'], raw['spec'].split(',')[-1], raw['size'], P['qty']))
+
 def render_dxf(f, out, title):
     """客户切割 DXF → 生产图纸 PDF：原样画出轮廓(黑线白底)，上方标零件号/材质/板厚/数量/外形"""
     import matplotlib; matplotlib.use('Agg'); import matplotlib.pyplot as plt
@@ -241,8 +253,13 @@ def main(src):
         for P in S['kids']:
             pn = '%s-%s-%s' % (code, S['code'], P['path']); raw = P['kids'][0]; dx = dxfs.get(P['code'])
             if raw['sec'] == 'plate' and dx:
-                shutil.copy(dx['f'], '%s/%s.dxf' % (PD, pn)); render_dxf(dx['f'], '%s/%s.pdf' % (PD, pn), '%s  %s  %s %s  ×%g件/部件' % (P['code'], P['zh'], raw['spec'].split(',')[-1], raw['size'], P['qty'])); shutil.copy(dx['f'], '%s/out/dxf/%s' % (R, dx['name'].rsplit('.', 1)[0] + '.DXF'))
+                shutil.copy(dx['f'], '%s/%s.dxf' % (PD, pn)); cut_sheet(dx['f'], '%s/%s.pdf' % (PD, pn), P, raw, S, code); shutil.copy(dx['f'], '%s/out/dxf/%s' % (R, dx['name'].rsplit('.', 1)[0] + '.DXF'))
                 prod[pn] = {'files': [{'f': pn, 'label': '切割图 %s' % raw['size'], 'qty': P['qty'], 'scale': '', 'size': '', 'cut': True}], 'kind': 'plate', 'notes': ['客户切割 DXF：' + dx['name']], 'warn': [], 'src': dx['name'], 'v': 1}
+                g = LIB.get(P['code'], {})
+                if (g.get('type') == 'sheet' or g.get('bore') or g.get('cuts')) and P['code'] in dwg:   # 折弯件/机加工件：第二页附客户零件图(折弯、镗孔、倒角按原图)
+                    shutil.copy(dwg[P['code']], '%s/%s-2.pdf' % (PD, pn))
+                    prod[pn]['files'].append({'f': pn + '-2', 'label': ('折弯图' if g.get('type') == 'sheet' else '机加工图') + '(客户零件图)', 'qty': P['qty'], 'scale': '', 'size': '', 'cut': False, 'nodxf': True})
+                    prod[pn]['notes'].append(('激光下料后按客户零件图折弯' if g.get('type') == 'sheet' else '下料后按客户零件图机加工(成品尺寸见第二页)'))
             elif raw['sec'] == 'tube' and P['code'] in tube_dw:
                 shutil.copy(tube_dw[P['code']], '%s/%s.pdf' % (PD, pn))
                 prod[pn] = {'files': [{'f': pn, 'label': '激光切管图(车间加尺)', 'qty': P['qty'], 'scale': '', 'size': '', 'cut': True, 'nodxf': True}], 'kind': 'tube', 'notes': ['车间用图：' + os.path.basename(tube_dw[P['code']])], 'warn': [], 'src': os.path.basename(tube_dw[P['code']]), 'v': 1}

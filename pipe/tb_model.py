@@ -71,6 +71,14 @@ def xz_prism(poly, a):
     mp.Close(); f = BRepBuilderAPI_MakeFace(mp.Wire()).Face()
     return BRepPrimAPI_MakePrism(f, gp_Vec(0, 2 * a, 0)).Shape()
 
+def yz_prism(poly, xr):
+    """YZ 平面多边形沿 x 从 xr[0] 拉到 xr[1]：长棱倒角、沿 x 的槽"""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakePolygon
+    mp = BRepBuilderAPI_MakePolygon()
+    for y, z in poly: mp.Add(gp_Pnt(xr[0], y, z))
+    mp.Close(); f = BRepBuilderAPI_MakeFace(mp.Wire()).Face()
+    return BRepPrimAPI_MakePrism(f, gp_Vec(xr[1] - xr[0], 0, 0)).Shape()
+
 def pipe(P):
     """圆管/轴套：外径 od、内径 id、长 L 沿局部 x，轴线在局部 y=z=0；chamfer 两端外倒角；steps: [{"x0","x1","od"}] 外圆台阶(车削后)"""
     s = cut(cyl((0, 0, 0), (1, 0, 0), P['od'] / 2, P['L']), cyl((-1, 0, 0), (1, 0, 0), P['id'] / 2, P['L'] + 2))
@@ -100,8 +108,8 @@ def sheet(P):
 
 def bar(P): return cyl((0, 0, 0), (1, 0, 0), P['d'] / 2, P['L'])
 
-def plate_from_dxf(f, t):
-    """切割 DXF(1:1 净尺寸) → 外轮廓 + 孔 → 拉伸板厚；局部原点 = 轮廓包围盒左下角"""
+def plate_from_dxf(f, t, raw=False):
+    """切割 DXF(1:1 净尺寸) → 外轮廓 + 孔 → 拉伸板厚；局部原点 = 轮廓包围盒左下角(raw=True 时保留 DXF 原坐标，便于按圆心/孔心定位)"""
     from ezdxf import recover
     doc, _ = recover.readfile(f); msp = doc.modelspace(); edges = []
     for e in msp:
@@ -135,6 +143,7 @@ def plate_from_dxf(f, t):
     s = BRepPrimAPI_MakePrism(faces[0][1], gp_Vec(0, 0, t)).Shape()
     for _, fc in faces[1:]: s = cut(s, BRepPrimAPI_MakePrism(fc, gp_Vec(0, 0, t + 2)).Shape().Moved(trsf_loc(0, 0, -1)))
     from OCP.Bnd import Bnd_Box; from OCP.BRepBndLib import BRepBndLib
+    if raw: return s
     bb = Bnd_Box(); BRepBndLib.Add_s(s, bb); x0, y0, _, _, _, _ = bb.Get()
     return s.Moved(trsf_loc(-x0, -y0, 0))
 
@@ -152,16 +161,18 @@ def make_part(no, P, dxfs):
     if k == 'sheet': return sheet(P)
     if k == 'plate':
         f = P.get('dxf') and next((d for d in dxfs if os.path.basename(d) == P['dxf']), None) or dxfs_by_no(dxfs).get(no)
-        s = plate_from_dxf(f, P['t']) if f else plate_box(P)
+        s = plate_from_dxf(f, P['t'], P.get('raw_xy')) if f else plate_box(P)
         for b in P.get('bore') or []:                                   # 机加工扩孔：DXF 上的毛坯孔(d_from) → 成品孔径 d
-            cs, _ = dxf_circles(f); c = min(cs, key=lambda q: abs(q[2] - b['d_from']))
+            cs, _ = dxf_circles(f, P.get('raw_xy')); c = min(cs, key=lambda q: abs(q[2] - b['d_from']))
             s = cut(s, cyl((c[0], c[1], -1), (0, 0, 1), b['d'] / 2, P['t'] + 2))
         if P.get('x_len'):                                              # DXF 方向不定：让指定的边长沿局部 x
             from OCP.Bnd import Bnd_Box; from OCP.BRepBndLib import BRepBndLib
             bb = Bnd_Box(); BRepBndLib.Add_s(s, bb); x0, y0, _, x1, y1, _ = bb.Get()
             if abs((x1 - x0) - P['x_len']) > abs((y1 - y0) - P['x_len']): s = place(s, {'pos': [y1 - y0, 0, 0], 'axes': ['+Y', '-X', '+Z']})
         for h in P.get('holes') or []: s = cut(s, cyl((h['x'], h['y'], -1), (0, 0, 1), h['d'] / 2, P['t'] + 2))
-        return s
+        for c in P.get('cuts') or []: s = cut(s, box(*c))                 # 成品加工：减薄、开槽
+        for c in P.get('yzcuts') or []: s = cut(s, yz_prism(c['poly'], c['x']))   # 沿 x 的倒角(截面三角形)
+        return unify(s)
     if k == 'box':
         s = plate_box(P)
         for h in P.get('holes') or []: s = cut(s, cyl((h['x'], h['y'], -1), (0, 0, 1), h['d'] / 2, P['t'] + 2))
@@ -181,10 +192,10 @@ def place(s, pl):
     T = gp_Trsf(); T.SetValues(a[0][0], a[1][0], a[2][0], p[0], a[0][1], a[1][1], a[2][1], p[1], a[0][2], a[1][2], a[2][2], p[2])
     return BRepBuilderAPI_Transform(s, T, True).Shape()
 
-def dxf_circles(f):
+def dxf_circles(f, raw=False):
     """DXF 里的整圆孔：[(x, y, 直径)]，坐标同 plate_from_dxf(包围盒左下角为原点)"""
     from ezdxf import recover, bbox
-    doc, _ = recover.readfile(f); msp = doc.modelspace(); ext = bbox.extents(msp, fast=True); x0, y0 = ext.extmin.x, ext.extmin.y
+    doc, _ = recover.readfile(f); msp = doc.modelspace(); ext = bbox.extents(msp, fast=True); x0, y0 = (0, 0) if raw else (ext.extmin.x, ext.extmin.y)
     return [(e.dxf.center.x - x0, e.dxf.center.y - y0, 2 * e.dxf.radius) for e in msp if e.dxftype() == 'CIRCLE'], (ext.size.x, ext.size.y)
 
 def anchor_place(f, pl):
@@ -330,8 +341,16 @@ def draw_missing(code, root, cache):
                 shutil.copy('%s/%s.pdf' % (dw, P['code']), '%s/%s.pdf' % (PD, pn)); n1 += 1
                 prod[pn] = {'files': [{'f': pn, 'label': '零件图(客户原图)', 'qty': P['qty'], 'scale': '', 'size': '', 'cut': True, 'nodxf': True}], 'kind': kind, 'notes': ['客户零件图 %s 即生产用图' % P['code']], 'warn': [], 'src': '客户零件图', 'v': 1}
             elif P['code'] in cache:
-                draw_part(cache[P['code']], '%s/%s.pdf' % (PD, pn), '%s  %s  %s' % (P['code'], P['zh'], P['name']), '%s %s  ×%g件/部件  所属部件 %s %s' % (raw['spec'].split(',')[-1], raw['zh'], P['qty'], S['code'], S['zh'])); n2 += 1
-                prod[pn] = {'files': [{'f': pn, 'label': '三维投影工程图', 'qty': P['qty'], 'scale': '', 'size': 'A3', 'cut': True, 'nodxf': True}], 'kind': kind, 'notes': ['客户没有提供零件图，由按图建的三维实体投影生成'], 'warn': ['零件图由三维投影生成，请工程师核对'], 'src': '三维投影', 'v': 1}
+                import sxdraw
+                g = json.load(open(CFG + '/tb_parts.json')).get(P['code'], {})
+                if g.get('type') == 'rtube' and sxdraw.available():          # 工厂车间图风格：截面 + 下料长度 + 孔位 + 轴测
+                    sxdraw.tube_sheet(g, cache[P['code']], '%s/%s.pdf' % (PD, pn), dict(dno=P['code'], name='%s %s' % (P['zh'], P['name']), mat=raw['spec'].split(',')[-1], qty=P['qty'],
+                                      used='%s塔臂%s子件用' % (code, S['code']), note=g.get('note')))
+                    lab = '下料图(按三维出图)'
+                else:
+                    draw_part(cache[P['code']], '%s/%s.pdf' % (PD, pn), '%s  %s  %s' % (P['code'], P['zh'], P['name']), '%s %s  ×%g件/部件  所属部件 %s %s' % (raw['spec'].split(',')[-1], raw['zh'], P['qty'], S['code'], S['zh'])); lab = '三维投影工程图'
+                n2 += 1
+                prod[pn] = {'files': [{'f': pn, 'label': lab, 'qty': P['qty'], 'scale': '', 'size': 'A3', 'cut': True, 'nodxf': True}], 'kind': kind, 'notes': ['客户没有提供零件图，按部件图和三维实体出下料图'], 'warn': ['客户没有零件图，此图由系统出，请工程师核对'], 'src': '三维出图', 'v': 1}
     json.dump(prod, open(pf, 'w'), ensure_ascii=False, indent=0)
     print(code, '生产图纸补齐：客户零件图', n1, '三维投影出图', n2)
 

@@ -60,6 +60,22 @@ Data is kept outside git, in `projects/_cfg`:
 - **Read hole heights one by one.** Two holes on the same tube can sit at different heights (50 and 35 below the pivot) and different diameters. The laser-tube sketch is not to scale, so read the dimension values, not the picture.
 - **Gaps:** parts with no customer drawing get a projected three-view drawing (HLR, extents and bores taken from the solid), marked for engineer check.
 
+## Production drawings (pipe/sxdraw.py), engineer review 12-12
+
+- **Use the factory's own frame and habits.** Every sheet the system makes uses the factory's shop-drawing frame and title block, taken from one of their workshop PDFs and kept outside git in `projects/_cfg/sx_frame_A3.pdf`. The title block gets the drawing number with the operation, material, qty per weldment and scale. Above it goes "<order>塔臂<weldment>子件用", and a 备注 note goes at the bottom left. A second style (plain matplotlib three-view) was rejected: the frames must match.
+- **Each sheet carries exactly what its operation needs.**
+  - Laser blank: overall length and width (for nesting), n-Ød holes, hole positions from the left/bottom edges, n-R radii, a plate-thickness view, and the note "外形以 DXF 为准".
+  - Tube blank: section (width/height/wall), cut length, hole positions, and an isometric so workers recognise the part.
+  - A DXF picture without dimensions was rejected, because a laser operator cannot nest it.
+- **Bent and machined parts get two pages.** Page 1 is the blank cut sheet; page 2 is the customer part drawing (bend or machining).
+- **Model the finished product, not the blank.** For example, the T50 pivot plate is the DXF blank plus the bore, the 48-thick insert section, the 11×45° chamfers and the 5×3 groove.
+
+## Placement lessons (12-12)
+
+- **Detail and section views sit anywhere on the sheet.** Search the whole sheet (C-C, D-D, DETAIL A) before placing a small part. The bulkhead plate hangs from a hose-guide rod and is tilted 10° (C-C plus B-B 80°±2°).
+- **Locate arc parts by the arc centre.** The switch cam's centre is the pivot axis; its end faces lie on the radial lines that B-B dimensions.
+- **Keep DXF coordinates (`raw_xy`) when the DXF origin means something:** an arc centre, a hole centre or the plate centre. Placement then becomes a plain rotation about that point.
+
 ## Open
 
 - Tube end details approximated (R100/R105 end arcs, small corner radii, slots).
