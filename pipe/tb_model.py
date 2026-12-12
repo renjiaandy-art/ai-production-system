@@ -226,19 +226,38 @@ def make_part(no, P, dxfs):
         for c in P.get('cuts') or []: s = cut(s, box(*c))                 # 成品加工：减薄、开槽
         for c in P.get('yzcuts') or []: s = cut(s, yz_prism(c['poly'], c['x']))   # 沿 x 的倒角(截面三角形)
         er = P.get('edge_r')                                             # 外轮廓棱边倒圆(两面)：{"r", "xmin"(只倒 x 大于它的区域), "skip_r"(不倒的圆，如镗孔)}
-        if er:
+        if er:                                                           # 外轮廓棱边倒圆：两个板面一圈一圈分开倒(一起倒 OCC 常出不合法实体)，每圈检查合法
             from OCP.BRep import BRep_Tool
             from OCP.TopExp import TopExp
-            mf = BRepFilletAPI_MakeFillet(s); e = TopExp_Explorer(s, TopAbs_EDGE); n = 0
-            while e.More():
-                ed = TopoDS.Edge_s(e.Current()); v1 = BRep_Tool.Pnt_s(TopExp.FirstVertex_s(ed)); v2 = BRep_Tool.Pnt_s(TopExp.LastVertex_s(ed))
-                c = BRepAdaptor_Curve(ed); mid = c.Value((c.FirstParameter() + c.LastParameter()) / 2)
-                face_z = all(abs(q.Z() - z0) < 1e-3 for q in (v1, v2, mid) for z0 in [round(v1.Z(), 3)]) and round(v1.Z(), 3) in (0.0, round(P['t'], 3))
-                on_skip = any(abs(math.hypot(mid.X() - sk[0], mid.Y() - sk[1]) - sk[2]) < 0.5 for sk in er.get('skip', []))
-                if face_z and not on_skip and min(v1.X(), v2.X(), mid.X()) > er.get('xmin', -1e9): mf.Add(er['r'], ed); n += 1
-                e.Next()
-            try: s = mf.Shape() if n else s
-            except Exception as ex: print('  倒圆失败', no, repr(ex)[:80])
+            from OCP.BRepCheck import BRepCheck_Analyzer
+            s = unify(s); sp_ = er.get('split'); rest = None; body = s          # 先合并共面(切口会把板面切碎，倒圆就失败)
+            if sp_ is not None: rest = common(s, box(-1e4, -1e4, -1, sp_, 1e4, P['t'] + 1)); body = common(s, box(sp_, -1e4, -1, 1e4, 1e4, P['t'] + 1))
+            def loop_edges(sh, zv):
+                out = []; e = TopExp_Explorer(sh, TopAbs_EDGE)
+                while e.More():
+                    ed = TopoDS.Edge_s(e.Current()); c = BRepAdaptor_Curve(ed); mid = c.Value((c.FirstParameter() + c.LastParameter()) / 2)
+                    pts = (BRep_Tool.Pnt_s(TopExp.FirstVertex_s(ed)), BRep_Tool.Pnt_s(TopExp.LastVertex_s(ed)), mid)
+                    if all(abs(q.Z() - zv) < 1e-3 for q in pts) and min(q.X() for q in pts) > er.get('xmin', -1e9) \
+                       and not (sp_ is not None and max(abs(q.X() - sp_) for q in pts) < 1e-3) \
+                       and not any(abs(math.hypot(mid.X() - sk[0], mid.Y() - sk[1]) - sk[2]) < 0.5 for sk in er.get('skip', [])) \
+                       and not any(ed.IsSame(x) for x in out): out.append(ed)
+                    e.Next()
+                return out
+            res = []                                                     # 每个板面单独在原体上倒，再求交 = 两面都倒好
+            for zv in (0.0, P['t']):
+                E = loop_edges(body, zv)
+                if not E: continue
+                mf = BRepFilletAPI_MakeFillet(body); [mf.Add(er['r'], x) for x in E]
+                try:
+                    mf.Build()
+                    if mf.IsDone() and BRepCheck_Analyzer(mf.Shape()).IsValid(): res.append(mf.Shape()); continue
+                except Exception: pass
+                print('  倒圆失败 %s 板面 z=%g，这一圈保持尖角' % (no, zv))
+            if len(res) == 2:
+                both = unify(common(res[0], res[1]))
+                body = both if BRepCheck_Analyzer(both).IsValid() else res[0]
+            elif res: body = res[0]
+            s = unify(fuse(rest, body)) if rest is not None else body
         return unify(s)
     if k == 'box':
         s = plate_box(P)
@@ -337,6 +356,16 @@ def drawing_bore(pdf):
         if re.fullmatch(r'0\.30?', sp[i]) and re.fullmatch(r'0\.10?', sp[i + 1]) and re.fullmatch(r'\d+(\.\d+)?', sp[i - 1]):
             return float(sp[i - 1]) + 0.2
     return None
+
+def as_solid(s):
+    """倒圆/布尔后有时只剩封闭壳(没有实体)：缝成实体，CAD 里才是实体不是曲面"""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeSolid
+    from OCP.ShapeFix import ShapeFix_Solid
+    from OCP.TopAbs import TopAbs_SHELL
+    if TopExp_Explorer(s, TopAbs_SOLID).More(): return s
+    e = TopExp_Explorer(s, TopAbs_SHELL)
+    if not e.More(): return s
+    ms = BRepBuilderAPI_MakeSolid(TopoDS.Shell_s(e.Current())); fx = ShapeFix_Solid(ms.Solid()); fx.Perform(); return fx.Solid()
 
 def solid_of(s):
     """布尔运算结果是 COMPOUND；只有一个实体时取出实体本身(STEP 里名字才挂得上)"""

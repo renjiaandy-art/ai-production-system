@@ -51,10 +51,10 @@ def wire_any(pts, inner=False):
 _stepc = {}
 def solid(s):
     if s.get('type') == 'mesh' and s.get('step'):          # v4：零件自己的精确实体
-        f = '%s/%s' % (W, s['step'])
+        f = '%s/%s' % (W, s['step']); f = (f, os.path.getmtime(f))          # 文件更新后缓存失效
         if f not in _stepc:
             from OCP.STEPControl import STEPControl_Reader
-            rd = STEPControl_Reader(); rd.ReadFile(f); rd.TransferRoots(); _stepc[f] = rd.OneShape()
+            rd = STEPControl_Reader(); rd.ReadFile(f[0]); rd.TransferRoots(); _stepc[f] = rd.OneShape()
         return BRepBuilderAPI_Transform(_stepc[f], trsf(s.get('rot'), s.get('pos') or [0, 0, 0]), True).Shape()
     from OCP.ShapeFix import ShapeFix_Face
     from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut

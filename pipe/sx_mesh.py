@@ -103,5 +103,8 @@ def main(code, stp):
     for o in nodes.values():
         if o['p'] in set(mp.values()) or o['p'] in extra_paths or o['p'] in set(stdn.values()) or (o['p'] == tube and 'COMPOUND' not in hide): o['g'] = 1
     json.dump(book, open(D + '/book.json', 'w'), ensure_ascii=False, separators=(',', ':'))
+    try:
+        import geo_step; geo_step.attach(code, stp)                    # 补精确实体：网页导出 STEP/IGES 给设计师在 CAD 里改
+    except Exception as e: print('补精确实体失败', e)
     print(code, '实体', len(inst), '三角形', io_, '顶点', vo, 'mesh.bin %.1f MB' % ((pos.nbytes + idx.nbytes) / 1e6), '外形', [round(h - l) for l, h in zip(lo, hi)])
 if __name__ == '__main__': main(*sys.argv[1:3])

@@ -54,6 +54,7 @@ this knowledge base. If none of these gives the answer, mark the item ⏳ and sa
    - A part with no 3D: build it from the customer's CAD drawings.
    - A part with no drawing: project the 3D model into an engineering drawing.
    - After every import, audit each part for 3D, production drawing, route and name. Close every gap, or list it in the issue list with the reason. "Imported but empty" is not done.
+9. **CAD export must be editable solids (owner, 12-12).** Designers edit the exported STEP/IGES in SolidWorks. Every geo entry that is only a display mesh must point (`step`) to an exact B-rep solid, built by `pipe/geo_step.py` (customer STEP solids, primitives from their parameters, tube bundles rebuilt from the mesh) or written by `tb_model.publish`. Fillets are applied one face loop at a time after `unify`, and every solid is checked with `BRepCheck` and a STEP round trip. Before a release, export the whole project through `/api/cad` and confirm: no placeholder bodies, no loose shells, no invalid solids.
 
 ## Coordinate conventions
 

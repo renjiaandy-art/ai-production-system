@@ -225,6 +225,9 @@ def main(code, D=None):
     json.dump({'v': old.get('v', 1), 'mode': 'asm', 'bbox': [allp.min(0).round(1).tolist(), allp.max(0).round(1).tolist()], 'inst': inst, 'loc': {}},
               open(D + '/inst.json', 'w'), ensure_ascii=False)
     json.dump(geo, open(D + '/geo.json', 'w'), ensure_ascii=False, separators=(',', ':'))
+    try:
+        import geo_step; geo_step.attach(code)                         # 补精确实体：网页导出 STEP/IGES 给设计师在 CAD 里改
+    except Exception as e: print('补精确实体失败', e)
     # book：去掉“未装配/平铺”标记，记录未摆放的零件
     unplaced = []
     for p, o in nodes.items():
