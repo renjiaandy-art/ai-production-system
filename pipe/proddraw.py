@@ -1312,8 +1312,10 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
         sp = info.get('split_dims'); sp = ((nB >= 2 and nO >= 1 and nh_ >= 8) or (nB >= 4 and nh_ >= 16)) if sp is None else sp   # 只在尺寸多、两类会交错时分张
         if sp:
             import fitz
-            iA = dict(info, sheets=2, sheet_no=1); S_ = plate_drawing(dxf_in, out_base, iA, sel='A')
-            plate_drawing(dxf_in, out_base + '_孔位', dict(info, sheets=2, sheet_no=2), sel='B')
+            iA = dict(info, sheets=3, sheet_no=1); S_ = plate_drawing(dxf_in, out_base, iA, sel='A')
+            plate_drawing(dxf_in, out_base + '_孔位', dict(info, sheets=3, sheet_no=2), sel='B')
+            try: coord_sheet(poly, circles, W, H, dict(info), out_base + '_坐标')     # 第3张：孔位坐标图(RJ 12-12)
+            except Exception as e_: print('孔位坐标图失败', repr(e_)[:120])
             d1 = fitz.open(out_base + '.pdf'); d2 = fitz.open(out_base + '_孔位.pdf'); d1.insert_pdf(d2); d1.save(out_base + '.tmp.pdf'); d1.close(); d2.close()
             os.replace(out_base + '.tmp.pdf', out_base + '.pdf'); os.remove(out_base + '_孔位.pdf')
             info['size'] = iA.get('size'); info['split'] = True
@@ -1324,7 +1326,7 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
     elif sel == 'A':
         local = [l for l in local if l[0] != 'holes']; pat = []; table = []; arrays = []
         hole_lab = [(max([p for p in grp_pts.get(l, [at]) if p in flset] or [at], key=lambda p: p[0] + p[1]), d, re.sub(r'^\d+-', '%d-' % sum(1 for p in grp_pts.get(l, []) if p in flset), l) if sum(1 for p in grp_pts.get(l, []) if p in flset) > 1 else re.sub(r'^\d+-', '', l)) for at, d, l in hole_lab if any(p in flset for p in grp_pts.get(l, []))]   # 第1张只引方孔法兰孔：数量按法兰孔数(12-12：23-Ø10.5 应为 10-Ø10.5)
-        notes_extra.append('其余圆孔的位置尺寸、孔径见第2张(孔位图)'); info['_holes_rest'] = sum(1 for x_, y_, r_ in circles if (x_, y_) not in flset)
+        notes_extra.append('其余圆孔的位置尺寸、孔径见第2张(孔位图，链式尺寸)和第3张(孔位坐标图，坐标表)'); info['_holes_rest'] = sum(1 for x_, y_, r_ in circles if (x_, y_) not in flset)
     else:
         # 孔位图(RJ 12-12)：选一条定位边(横、竖各一)，孔先标到定位边，其余标孔到孔(链式)，减少重叠；孔径按就近成组分别引出
         local = []; pat = []
@@ -1679,8 +1681,81 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
         elif sel not in ('B', 'U'): fill_iso(sh, part_meshes(dxf_in, t, [d for _, _, d in bends] if bent and all(d is not None for _, _, d in bends) else None), notes_h(allnotes))
     except Exception as e: print('轴测图失败', repr(e)[:120])
     if sel == 'A' and info.get('_holes_rest'):                         # 第1张主视图下方红字提示：其余孔见孔位图(RJ 12-12：以为只标了法兰孔)
-        sh.text('其余 %d 个圆孔的位置、孔径见第2张孔位图' % info['_holes_rest'], V.ox, V.oy - dep['b'] - 8, h=3.5, align='MIDDLE_LEFT', layer='NODE', occ=False)
+        sh.text('其余 %d 个圆孔的位置、孔径见第2张孔位图、第3张孔位坐标图' % info['_holes_rest'], V.ox, V.oy - dep['b'] - 8, h=3.5, align='MIDDLE_LEFT', layer='NODE', occ=False)
     sh.frame(dict(info, S=S, notes=allnotes)); sh.save(out_base)
+    return S
+
+def coord_sheet(poly, circles, W, H, info, out_base):
+    """孔位坐标图(RJ 12-12：孔多时尺寸避免不了交叉叠压，用圆心坐标定位)：
+    定位边红色高亮(X=0 竖边、Y=0 横边)，每个孔编号，空白处列表：孔号、X(离 X 定位边)、Y(离 Y 定位边)、孔径"""
+    if not circles or len(circles) > 156: return None
+    sh = Sheet('A3')
+    mx = sorted(c[0] for c in circles)[len(circles) // 2]; my = sorted(c[1] for c in circles)[len(circles) // 2]
+    x0 = 0.0 if mx < W / 2 else W; y0 = 0.0 if my < H / 2 else H
+    hs = sorted(circles, key=lambda c: (round(abs(c[1] - y0) / 5), abs(c[0] - x0)))      # 编号：从定位角起，一排一排
+    rows = [(i + 1, abs(x - x0), abs(y - y0), 2 * r) for i, (x, y, r) in enumerate(hs)]
+    per = 46; nb = (len(rows) + per - 1) // per; tw_ = 62 * nb; tx0 = 410 - tw_
+    bot = 72; top = 282 - 14
+    AW, AH = tx0 - 6 - 48, top - bot - 26
+    S = next((s_ for s_ in SCALES if W / s_ <= AW and H / s_ <= AH), SCALES[-1])
+    V = View(S); pw, ph = W / S, H / S
+    V.ox = 48 + (AW - pw) / 2; V.oy = bot + 16 + (AH - ph) / 2; M = V.M
+    for rg in [poly.exterior] + list(poly.interiors):
+        cs = list(rg.coords)
+        for p, q in zip(cs, cs[1:]): sh.line(M(*p), M(*q))
+    sh.occ.add(V.ox, V.oy, V.ox + pw, V.oy + ph)
+    for it_ in poly.interiors:
+        a0, b0, a1, b1 = Polygon(it_).bounds; q0, q1 = M(a0, b0), M(a1, b1); sh.tocc.append((q0[0], q0[1], q1[0], q1[1]))
+    # 定位边：红色粗线 + 文字
+    ex = M(x0, 0)[0]; ey = M(0, y0)[1]
+    sh.m.add_line((ex, V.oy - 3), (ex, V.oy + ph + 3), dxfattribs={'layer': 'NODE', 'lineweight': 100})
+    sh.m.add_line((V.ox - 3, ey), (V.ox + pw + 3, ey), dxfattribs={'layer': 'NODE', 'lineweight': 100})
+    sh.text('X 定位边', ex + (2 if x0 == 0 else -2), V.oy + ph + 4, h=3, align='BOTTOM_LEFT' if x0 == 0 else 'BOTTOM_RIGHT', layer='NODE')   # 字写在板这一侧(不碰坐标表)
+    sh.text('Y 定位边', V.ox + pw + 5 if x0 == 0 else V.ox - 5, ey + (1 if y0 == 0 else -1), h=3, align=('BOTTOM_LEFT' if x0 == 0 else 'BOTTOM_RIGHT') if y0 == 0 else ('TOP_LEFT' if x0 == 0 else 'TOP_RIGHT'), layer='NODE')
+    sh.circle((ex, ey), 1.2, 'NODE'); sh.text('0', ex + (-2.5 if x0 == 0 else 2.5), ey + (-2.5 if y0 == 0 else 2.5), h=2.5, layer='NODE')
+    sh.dim(M(0, 0), M(W, 0), (V.ox, V.oy - 9), 0, fmt(W)); sh.dim(M(0, 0), M(0, H), (V.ox - 9, V.oy), 90, fmt(H))
+    for x, y, r in circles:
+        c = M(x, y); sh.circle(c, r / S); e = max(r / S + 1.5, 2.0)
+        sh.line((c[0] - e, c[1]), (c[0] + e, c[1]), 'CENTER'); sh.line((c[0], c[1] - e), (c[0], c[1] + e), 'CENTER')
+        sh.occ.add(c[0] - r / S, c[1] - r / S, c[0] + r / S, c[1] + r / S)
+    gsg = [(M(*p), M(*q)) for rg in [poly.exterior] + list(poly.interiors) for p, q in zip(list(rg.coords), list(rg.coords)[1:])]
+    gsg += [((ex, V.oy - 3), (ex, V.oy + ph + 3)), ((V.ox - 3, ey), (V.ox + pw + 3, ey))]
+    for (n, X, Y, d), (x, y, r) in zip(rows, hs):                     # 孔号：蓝色小字，不压别的字/孔；近处没空位就拉远一点加细引线
+        c = M(x, y); t = str(n); w = tw(t, 2.2); rr = r / S + 0.5; got = None
+        for R_ in (0.5, 2.5, 4.5, 7.0):
+            for a_ in (45, 135, -45, -135, 0, 180, 90, -90, 22, 158, -22, -158, 68, 112, -68, -112):
+                if R_ > 1 and a_ % 90 == 0: continue                    # 引线不水平/竖直(自检 L1)
+                ux, uy = math.cos(math.radians(a_)), math.sin(math.radians(a_))
+                px, py = c[0] + ux * (rr + R_), c[1] + uy * (rr + R_)
+                bx = px - (w if ux < -0.3 else w / 2 if abs(ux) <= 0.3 else 0); by = py - (2.2 if uy < -0.3 else 1.1 if abs(uy) <= 0.3 else 0)
+                b_ = (bx - 0.5, by - 0.5, bx + w + 0.5, by + 2.7)
+                if sh.occ.hit(*b_, pad=0.1) or any(not (b_[2] < q[0] or b_[0] > q[2] or b_[3] < q[1] or b_[1] > q[3]) for q in sh.tocc): continue
+                if any(_seg_box(p_, q_, b_, 0.2) for p_, q_ in sh.lsegs + gsg): continue           # 不压引线、轮廓线、红色定位边
+                got = (bx, by, R_, (c[0] + ux * rr, c[1] + uy * rr), (px, py)); break
+            if got: break
+        if not got: got = (c[0] + rr, c[1] + rr, 0.5, None, None)
+        bx, by, R_, p0, p1 = got
+        if R_ > 1 and p0: sh.line(p0, p1, 'LEAD'); sh.lsegs.append((p0, p1))
+        sh.text(t, bx, by, h=2.2, align='BOTTOM_LEFT', layer='LEAD')
+    # 坐标表
+    sh.text('孔位坐标表', tx0 + tw_ / 2, top + 6, h=3.5)
+    for b in range(nb):
+        xx = tx0 + b * 62; yy = top
+        cols = [(0, '孔号'), (11, 'X'), (29, 'Y'), (47, '孔径')]; widths = [11, 18, 18, 14]
+        sh.pl([(xx, yy), (xx + 61, yy), (xx + 61, yy - 5.5), (xx, yy - 5.5)], True, layer='THIN')
+        for (cx, hd), w_ in zip(cols, widths): sh.text(hd, xx + cx + w_ / 2, yy - 2.75, h=2.5, occ=False)
+        part = rows[b * per:(b + 1) * per]
+        for i, (n, X, Y, d) in enumerate(part):
+            y1 = yy - 5.5 - i * 4.2
+            sh.line((xx, y1 - 4.2), (xx + 61, y1 - 4.2), 'THIN')
+            for (cx, _), w_, v in zip(cols, widths, (str(n), fmt(round(X, 1)), fmt(round(Y, 1)), 'Ø' + fmt(d))): sh.text(v, xx + cx + w_ / 2, y1 - 2.1, h=2.3, occ=False)
+        yb = yy - 5.5 - len(part) * 4.2
+        for cx in (0, 11, 29, 47, 61): sh.line((xx + cx, yy), (xx + cx, yb), 'THIN')
+        sh.occ.add(xx, yb, xx + 61, yy + 9)
+    xs_, ys_ = ('左' if x0 == 0 else '右'), ('下' if y0 == 0 else '上')
+    notes = ['本张为孔位坐标图：%d 个圆孔按孔号列表，X = 孔中心到 X 定位边(%s边，红线)的距离，Y = 孔中心到 Y 定位边(%s边，红线)的距离，单位 mm' % (len(rows), xs_, ys_),
+             '孔径公差 H11，孔位置度 Ø0.6；外形、开口尺寸见第1张']
+    sh.frame(dict(info, S=S, notes=notes, sheets=3, sheet_no=3)); sh.save(out_base)
     return S
 
 def opening_detail(sh, poly, circles, ents, nm, bx_, V, S, WH):
@@ -2487,7 +2562,7 @@ def plate_drawing_checked(dxf_in, out_base, info):
     for k in range(6):
         if k >= len(tries): break
         opt = tries[k]; inf = dict(info, **opt)
-        for f in _g.glob(out_base + '_孔位_图.dxf') + _g.glob(out_base + '_展开_图.dxf'): os.remove(f)
+        for f in _g.glob(out_base + '_孔位_图.dxf') + _g.glob(out_base + '_展开_图.dxf') + _g.glob(out_base + '_坐标.pdf') + _g.glob(out_base + '_坐标_图.dxf'): os.remove(f)
         try: S = plate_drawing(dxf_in, out_base, inf)
         except Exception as e:
             if k == 0: raise
@@ -2496,7 +2571,7 @@ def plate_drawing_checked(dxf_in, out_base, info):
         if info.get('solid') and info.get('fold') and opt.get('bend_sheets') is False: sc += 6   # 有三维：优先三维投影的折弯两张式(旧版式折弯处画成直角)
         if best is None or sc < best[0] - 0.01:
             if os.path.isdir(bak): shutil.rmtree(bak)
-            os.makedirs(bak); [shutil.copy(f, bak) for f in _g.glob(out_base + '.pdf') + _g.glob(out_base + '_图.dxf') + _g.glob(out_base + '_孔位_图.dxf') + _g.glob(out_base + '_展开_图.dxf')]
+            os.makedirs(bak); [shutil.copy(f, bak) for f in _g.glob(out_base + '.pdf') + _g.glob(out_base + '_图.dxf') + _g.glob(out_base + '_孔位_图.dxf') + _g.glob(out_base + '_展开_图.dxf') + _g.glob(out_base + '_坐标.pdf') + _g.glob(out_base + '_坐标_图.dxf')]
             best = (sc, dict(opt), S, det, dict(inf))
         if sc == 0: break
         if k == 0:                                                       # 候选方案
@@ -2506,7 +2581,7 @@ def plate_drawing_checked(dxf_in, out_base, info):
             if inf.get('fold') and info.get('bend_sheets', True): tries.append({'bend_sheets': False}); nxt and tries.append({'bend_sheets': False, 'min_S': nxt})
             if nxt and nxt != SCALES[-1]: tries.append({'min_S': SCALES[min(SCALES.index(nxt) + 1, len(SCALES) - 1)]})
     if best and os.path.isdir(bak):
-        for f in _g.glob(out_base + '_孔位_图.dxf') + _g.glob(out_base + '_展开_图.dxf'): os.remove(f)
+        for f in _g.glob(out_base + '_孔位_图.dxf') + _g.glob(out_base + '_展开_图.dxf') + _g.glob(out_base + '_坐标.pdf') + _g.glob(out_base + '_坐标_图.dxf'): os.remove(f)
         for f in os.listdir(bak): shutil.copy(os.path.join(bak, f), os.path.dirname(out_base))
         shutil.rmtree(bak)
         for k_ in ('size', 'split'):

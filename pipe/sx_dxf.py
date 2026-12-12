@@ -281,6 +281,7 @@ def main(code, hm_file, libroot):
                         d1_ = fitz.open(); d1_.insert_pdf(d_, from_page=0, to_page=d_.page_count - 2); d_.close(); d1_.save(fb_ + '.tmp.pdf'); d1_.close(); os.replace(fb_ + '.tmp.pdf', fb_ + '.pdf')
                         fe_['label'] = ((fe_['label'] + ' ') if fe_['label'] else '') + '外形'
                         files2.append(dict(fe_, f=fe_['f'] + '_孔位', label=fe_['label'][:-2] + '孔位图(全部圆孔位置、孔径)', cut=False))
+                        if os.path.exists(fb_ + '_坐标.pdf'): files2.append(dict(fe_, f=fe_['f'] + '_坐标', label=fe_['label'][:-2] + '孔位坐标图(定位边 + 孔号 + 坐标表)', cut=False))
                     else: d_.close()
             files = files2
         except Exception as e:
