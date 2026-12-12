@@ -49,11 +49,15 @@ Data is kept outside git, in `projects/_cfg`:
 | Rectangular tube | Cold-formed section (outer R 2t, inner R t). Ends are cut round about the pivot, or cut as a polygon in the side plane; holes go through. | Laser-tube drawing: hole x from the end, height from datum A. Its datum face may be the bottom in the weldment, so place it flipped. |
 | Bushing | OD (stock, not turned) × finished ID × finished length | The part drawing's text: the first number is the length, the `Ø..+` number is the bore. |
 | Plate | Customer cutting DXF extruded (lines, arcs, circles → wires → face) | `bore`: rough DXF hole → machined diameter from the part drawing |
+| Bent plate (`sheet`) | Side-profile polyline of one surface + thickness to one side, extruded across the width; slots, notches and holes cut afterwards. Bends are modelled sharp. | Part drawing: formed view (leg heights, bend angles) + FLAT PATTERN. The DXF is only the flat blank, so never extrude it as the part. Route gets BEND after LASER. |
 
 - **Plates are placed by their holes (`anchor`).** Match DXF holes by diameter to the hole positions on the weldment drawing. Two holes fix the rotation; a third decides the mirror. One hole plus `dir` (the way the plate body points) is enough for single-hole plates.
 - **Weldment frame:** origin at the reference pivot axis, X along the main tubes, Y along the pivot axis, Z up.
 - **Uncertain placements:** some small brackets are shown only in partial views. Write `【待确认】` into `why`; it is normalised into the issue list for the engineers.
 - **Revisions:** a newer weldment drawing often lists the older one as REF. DWG, with the same dimensions. A scanned old drawing can reuse the newer spec, but check 3–4 key dimensions on the scan first.
+- **Check every plate drawing for bends before modelling it (engineer review, 12-12).** A FLAT PATTERN view, `下35° R6`-style notes or a formed view means a bent part. In the first orders the lower-tower brace and end caps were extruded flat from their DXFs. That put the brace in the wrong place, and the end caps were moved to the wrong tube end to fill the gap.
+- **Small brackets: read every view before placing them.** Tabs, tapped blocks and end caps are often dimensioned only on sheet 2/3 (partial top view, front view, section). Count instances per side from the end view and plan, and work out which side faces the viewer from hidden versus visible lines. Do not spread them symmetrically by guess.
+- **Read hole heights one by one.** Two holes on the same tube can sit at different heights (50 and 35 below the pivot) and different diameters. The laser-tube sketch is not to scale, so read the dimension values, not the picture.
 - **Gaps:** parts with no customer drawing get a projected three-view drawing (HLR, extents and bores taken from the solid), marked for engineer check.
 
 ## Open

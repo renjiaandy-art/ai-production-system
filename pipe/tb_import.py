@@ -143,6 +143,8 @@ def render_dxf(f, out, title):
     fig.text(0.04, 0.925, '外形 %.1f × %.1f mm（客户切割 DXF 原样，下料按 DXF）' % (w, h), fontsize=9, va='top', color='#555')
     fig.savefig(out); plt.close(fig)
 
+LIB = json.load(open(os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + '/projects/_cfg/tb_parts.json')) if os.path.exists(os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + '/projects/_cfg/tb_parts.json') else {}
+
 def main(src):
     src = os.path.abspath(src); m = re.search(r'(100\d{7})-([A-Z])', os.path.basename(src)); code, rev = m.group(1), m.group(2)
     R = '%s/projects/%s' % (RKM, code); env = {'RK_ROOT': R, 'MPLBACKEND': 'Agg'}
@@ -200,6 +202,7 @@ def main(src):
             if not re.search(r'[A-Z]', r['spec'][:2] or 'X') and sec == 'tube' and not r['spec'].startswith('矩形管'): note.append('明细表规格只写了 %s，按矩形管处理' % r['spec'])
             route = (['LASER'] + (['TAP'] if 'TAPPED' in pen else []) if H <= 35 else ['FLAME']) if sec == 'plate' else \
                     (['TUBE'] if pno in tube_dw else ['SAW']) if sec == 'tube' else (['SAW', 'TURN'] if pno in machined or 'BUSHING' in pen else ['SAW'])
+            if sec == 'plate' and LIB.get(pno, {}).get('type') == 'sheet': route = route[:1] + ['BEND'] + route[1:]; note.append('折弯件：' + LIB[pno].get('bend', '按零件图折弯'))
             route = route + ['QC']
             raw = {'path': '%d.%d.1' % (i, j), 'find': '1', 'mcode': '%s-M' % pno, 'name': r['spec'], 'zh': SEC_ZH.get(sec, '') + (size if sec != 'plate' else ' ' + size),
                    'spec': '%s,%s' % (SEC_ZH.get(sec, ''), mat), 'qty': 1, 'L': L, 'W': W if sec == 'plate' else 0, 'H': H if sec == 'plate' else 0,

@@ -79,6 +79,25 @@ def pipe(P):
         s = cut(s, ring)
     return unify(s)
 
+def sheet(P):
+    """折弯件：path = 板一侧表面的折线 [[x,z],…](侧视，弯角按尖角)，t 板厚向 side(+1/-1) 一侧偏，W 宽度沿局部 y(居中)；
+    cuts: [[x0,y0,z0,x1,y1,z1],…] 方切口；cyls: [{"p":[x,y,z],"d":[dx,dy,dz],"r":半径,"h":长}] 圆孔/圆角切除"""
+    pts = [np.array(q, float) for q in P['path']]; t = P['t'] * P.get('side', 1)
+    segs = [(pts[i], pts[i + 1]) for i in range(len(pts) - 1)]
+    nrm = []
+    for a, b in segs:
+        d = (b - a) / np.linalg.norm(b - a); nrm.append(np.array([d[1], -d[0]]))
+    off = [pts[0] + t * nrm[0]]
+    for i in range(1, len(segs)):                                       # 相邻两段偏移线求交 = 内侧折弯点
+        a1 = segs[i - 1][0] + t * nrm[i - 1]; d1 = segs[i - 1][1] - segs[i - 1][0]
+        a2 = segs[i][0] + t * nrm[i]; d2 = segs[i][1] - segs[i][0]
+        k = np.linalg.solve(np.array([d1, -d2]).T, a2 - a1); off.append(a1 + k[0] * d1)
+    off.append(pts[-1] + t * nrm[-1])
+    s = xz_prism([tuple(q) for q in pts + off[::-1]], P['W'] / 2)
+    for c in P.get('cuts') or []: s = cut(s, box(*c))
+    for c in P.get('cyls') or []: s = cut(s, cyl(tuple(c['p']), tuple(c['d']), c['r'], c['h']))
+    return unify(s)
+
 def bar(P): return cyl((0, 0, 0), (1, 0, 0), P['d'] / 2, P['L'])
 
 def plate_from_dxf(f, t):
@@ -130,6 +149,7 @@ def make_part(no, P, dxfs):
     if k == 'rtube': return rtube(P)
     if k == 'pipe': return pipe(P)
     if k == 'bar': return bar(P)
+    if k == 'sheet': return sheet(P)
     if k == 'plate':
         f = P.get('dxf') and next((d for d in dxfs if os.path.basename(d) == P['dxf']), None) or dxfs_by_no(dxfs).get(no)
         s = plate_from_dxf(f, P['t']) if f else plate_box(P)
