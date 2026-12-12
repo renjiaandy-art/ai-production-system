@@ -395,6 +395,11 @@ def draw_missing(code, root, cache):
                     draw_part(cache[P['code']], '%s/%s.pdf' % (PD, pn), '%s  %s  %s' % (P['code'], P['zh'], P['name']), '%s %s  ×%g件/部件  所属部件 %s %s' % (raw['spec'].split(',')[-1], raw['zh'], P['qty'], S['code'], S['zh'])); lab = '三维投影工程图'
                 n2 += 1
                 prod[pn] = {'files': [{'f': pn, 'label': lab, 'qty': P['qty'], 'scale': '', 'size': 'A3', 'cut': True, 'nodxf': True}], 'kind': kind, 'notes': ['客户没有提供零件图，按部件图和三维实体出下料图'], 'warn': ['客户没有零件图，此图由系统出，请工程师核对'], 'src': '三维出图', 'v': 1}
+    for S in root['kids']:                                             # 焊接部件：生产沿用客户焊接图(后面接焊后机加工图)，不出简易视图
+        pn = '%s-%s-%s' % (code, S['code'], S['path'])
+        if pn not in prod and os.path.exists('%s/%s.pdf' % (dw, S['code'])):
+            shutil.copy('%s/%s.pdf' % (dw, S['code']), '%s/%s.pdf' % (PD, pn))
+            prod[pn] = {'files': [{'f': pn, 'label': '焊接图(客户原图，含焊后机加工)', 'qty': S['qty'], 'scale': '', 'size': '', 'cut': False, 'nodxf': True}], 'kind': 'assembly', 'notes': ['生产沿用客户焊接图 %s' % S['code']], 'warn': [], 'src': '客户焊接图', 'v': 1}
     json.dump(prod, open(pf, 'w'), ensure_ascii=False, indent=0)
     print(code, '生产图纸补齐：客户零件图', n1, '三维投影出图', n2)
 
