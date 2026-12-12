@@ -6,7 +6,7 @@
 - 尺寸灰色细线、数字 2 位以内小数；参考尺寸加括号
 用法(被 tb_import / tb_model 调用)：plate_sheet(dxf, out, meta) / tube_sheet(params, solid, out, meta)
 meta: {dno, name, mat, qty, used, note, scale(可选)}"""
-import os, math, json
+import os, math, json, re
 import numpy as np
 import fitz
 HERE = os.path.dirname(os.path.abspath(__file__)); RKM = os.path.dirname(HERE)
@@ -205,3 +205,61 @@ def tube_sheet(P, solid, out, meta):
     S.text((L0 + R0) / 2, AREA.y0 + 6, '%s  %s' % (meta['dno'], meta.get('name', '')), 14, ha='c')
     S.title('%s(下料)' % meta['dno'], meta.get('mat', ''), meta.get('qty', 1), sc_txt(k), meta.get('used', ''), meta.get('note'))
     S.save(out); return k
+
+# ================= 锯床下料图(管料/棒料毛坯：零件图上用文字写的“用 Ø90*15 原材料，下料长度 86”画成图) =================
+def stock_sheet(kind, d, solid, out, meta):
+    """kind='pipe' d={od, wall, L} / kind='bar' d={d, L}：左 端面(外径/内径)，中 长度视图(下料长度)，右上 轴测"""
+    od = d['od'] if kind == 'pipe' else d['d']; L = d['L']
+    box = fitz.Rect(AREA.x0 + 60, AREA.y0 + 150, AREA.x1 - 80, AREA.y1 - 90)
+    k = meta.get('scale') or pick_scale(od + L + 120, od + 40, box); s = k * MM
+    S = Sheet()
+    gx = box.x0 + od * s + 120; gy = box.y1 - (box.height - od * s) / 2
+    vis, hid = hlr_lines(solid, (0, -1, 0), (0, 0, 1))
+    allp = np.array([q for pl in vis + hid for q in pl]); px0, pz0 = allp.min(0)
+    TF = lambda q: (gx + (q[0] - px0) * s, gy - (q[1] - pz0) * s)
+    for pl in hid: S.poly([TF(q) for q in pl], 0.5, GRAY, '[3 2] 0')
+    for pl in vis: S.poly([TF(q) for q in pl], 1.0)
+    L0, R0, B0, T0 = gx, gx + L * s, gy, gy - od * s
+    S.line((L0 - 8, (B0 + T0) / 2), (R0 + 8, (B0 + T0) / 2), 0.4, GRAY, '[8 2 1 2] 0')
+    S.hdim(L0, R0, B0, B0, B0 + 40, fmt(L))
+    cx, cy = box.x0 + 20 + od * s / 2, (B0 + T0) / 2                     # 端面
+    S.poly([(cx + od / 2 * s * math.cos(a), cy + od / 2 * s * math.sin(a)) for a in np.linspace(0, 2 * math.pi, 97)], 1.0)
+    if kind == 'pipe':
+        ri = od / 2 - d['wall']; S.poly([(cx + ri * s * math.cos(a), cy + ri * s * math.sin(a)) for a in np.linspace(0, 2 * math.pi, 97)], 1.0)
+        S.leader((cx + ri * s * 0.707, cy + ri * s * 0.707), -45, 45, 'Ø%s(内)' % fmt(2 * ri))
+    e = od / 2 * s + 8; S.line((cx - e, cy), (cx + e, cy), 0.4, GRAY, '[8 2 1 2] 0'); S.line((cx, cy - e), (cx, cy + e), 0.4, GRAY, '[8 2 1 2] 0')
+    S.vdim(cy + od / 2 * s, cy - od / 2 * s, cx, cx, cx - od / 2 * s - 28, 'Ø' + fmt(od))
+    vis3, _ = hlr_lines(solid, (1, -1.3, 0.9), (0, 0, 1))
+    allr = np.array([q for pl in vis3 for q in pl]); r0 = allr.min(0); r1 = allr.max(0)
+    iso = fitz.Rect(AREA.x1 - 330, AREA.y0 + 10, AREA.x1 - 20, AREA.y0 + 150); ks = min(iso.width / max(r1[0] - r0[0], 1), iso.height / max(r1[1] - r0[1], 1))
+    for pl in vis3: S.poly([(iso.x0 + (q[0] - r0[0]) * ks, iso.y1 - (q[1] - r0[1]) * ks) for q in pl], 0.6)
+    S.text((L0 + R0) / 2, AREA.y0 + 6, '%s  %s' % (meta['dno'], meta.get('name', '')), 14, ha='c')
+    S.title('%s(锯床下料)' % meta['dno'], meta.get('mat', ''), meta.get('qty', 1), sc_txt(k), meta.get('used', ''), meta.get('note'))
+    S.save(out); return k
+
+# ================= 客户零件图做生产图纸：一项目一号(工程师 12-12) =================
+USE_RE = re.compile(r'^\s*(100\d{7})\s*(组件|塔臂|中)')
+def own_copy(src, dst, code, weld, qty):
+    """客户/工厂零件图上写了几个项目的用量(“1001256099组件1001256100用2件 / 1001227993组件…”)：
+    生产图纸只留本项目本部件一行“<订单>塔臂<部件>子件用 N件”，台件栏也改成本部件用量；没有这类文字的图原样复制"""
+    doc = fitz.open(src); changed = False
+    for pg in doc:
+        sp = [(x, l) for b in pg.get_text('dict')['blocks'] for l in b.get('lines', []) for x in l['spans'] if x['text'].strip()]
+        use = [x for x, l in sp if USE_RE.match(x['text'])]
+        if not use: continue
+        changed = True; first = min(use, key=lambda x: (x['bbox'][1], x['bbox'][0])); size = first['size']; org = first['origin']
+        for x in use: pg.add_redact_annot(fitz.Rect(x['bbox']), fill=(1, 1, 1))
+        lab = next((x for x, l in sp if re.search(r'QTY|台件', x['text'])), None); qv = None
+        if lab:                                                          # 台件栏：标签右下方最近的纯数字
+            lb = fitz.Rect(lab['bbox'])
+            cands = [x for x, l in sp if re.fullmatch(r'\d+', x['text'].strip()) and -5 < x['bbox'][0] - lb.x0 < 90 and -5 < x['bbox'][1] - lb.y0 < 45]
+            qv = min(cands, key=lambda x: (x['bbox'][1] - lb.y0) ** 2 + (x['bbox'][0] - lb.x0) ** 2, default=None)
+            if qv: pg.add_redact_annot(fitz.Rect(qv['bbox']), fill=(1, 1, 1))
+        pg.apply_redactions(images=fitz.PDF_REDACT_IMAGE_NONE, graphics=fitz.PDF_REDACT_LINE_ART_NONE)
+        pg.insert_font(fontname='au', fontfile=FONT)
+        txt = '%s塔臂%s子件用%s件' % (code, weld, fmt(qty)); wmax = max(x['bbox'][2] - x['bbox'][0] for x in use)   # 不超过原来那行的宽度
+        fsz = min(size, size * wmax / max(fitz.Font(fontfile=FONT).text_length(txt, size), 1))
+        pg.insert_text(org, txt, fontname='au', fontsize=fsz)
+        if qv: pg.insert_text(qv['origin'], fmt(qty), fontname='au', fontsize=qv['size'])
+    doc.save(dst, garbage=3, deflate=True) if changed else doc.save(dst)
+    return changed

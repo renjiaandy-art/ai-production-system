@@ -166,7 +166,7 @@
     (function rec(o) {
       if (hs && (o.k === 'standard' || o.c === 'std')) return;
       const [kn, kc] = KIND(o); const has = o.kids && o.kids.length; const op = ws.open.has(o.p);
-      out.push(`<div class="tr ${kc}${o.p === (ws.node && ws.node.p) ? ' on' : ''}" data-p="${o.p}" style="--d:${o.dep}"><span class="sn"><i class="cx">${has ? (op ? '▾' : '▸') : ''}</i>${o.p || '总'}</span><span class="nm" title="${esc(o.n + ' ' + (o.en || ''))}"><i class="dot"></i>${esc(o.n)}${o.dw ? '<i class="hdw" title="有原图">图</i>' : ''}${RKOV.active(ws.code, o.p) ? '<i class="hov" title="三维已换成人工模型">人工</i>' : ''}${byTag(o)}</span><span class="no">${esc(o.no || '')}</span><span class="qt">${fmt(o.q)}</span></div>`);
+      out.push(`<div class="tr ${kc}${o.p === (ws.node && ws.node.p) ? ' on' : ''}" data-p="${o.p}" style="--d:${o.dep}"><span class="sn"><i class="cx">${has ? (op ? '▾' : '▸') : ''}</i>${o.p || '总'}</span><span class="nm" title="${esc(o.n + ' ' + (o.en || ''))}"><i class="dot"></i>${esc(o.n)}${o.dw ? '<i class="hdw" title="有原图">图</i>' : ''}${RKOV.active(ws.code, o.p) ? '<i class="hov" title="三维已换成人工模型">人工</i>' : ''}${o.fix ? `<i class="hfx" title="${esc('明细表已按图纸修正：' + o.fix.map((f) => f[1] + ' → ' + f[2] + '（' + f[3] + '）').join('；'))}">改</i>` : ''}${byTag(o)}</span><span class="no">${esc(o.no || '')}</span><span class="qt">${fmt(o.q)}</span></div>`);
       if (has && op) o.kids.forEach(rec);
     })(b.tree);
     $('.tb', ws.el.tree).innerHTML = out.join('');

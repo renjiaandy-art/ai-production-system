@@ -179,3 +179,5 @@ body.print .sheet{width:100%;height:auto;aspect-ratio:297/210}body.print .pcard{
 #revbar button{background:#334155;color:#fff;border:0;border-radius:6px;padding:4px 10px;cursor:pointer;font-size:12.5px}#revbar button:hover{background:#475569}#revbar button:disabled{opacity:.35;cursor:default}
 #revbar button.g{background:#2f9e5b}#revbar .ok{color:#7ee2a5}#revbar .rx{flex-basis:100%;font-size:12px;opacity:.85;line-height:1.5;max-height:3.2em;overflow:auto}
 @media (max-width:700px){#revbar b{max-width:60vw}}
+
+.hfx{font-style:normal;font-size:10.5px;background:#f59e0b;color:#fff;border-radius:3px;padding:0 3px;margin-left:4px;cursor:help}

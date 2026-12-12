@@ -76,6 +76,8 @@ def build(code):
         af = '%s/asm/%s_%s.json' % (RK, code, o.get('no'))
         if o.get('no') and os.path.exists(af): o['iss'] = json.load(open(af)).get('issues') or []
         if n.get('extra'): o['add'] = 1          # BOM 补充件
+        if n.get('fix'): o['fix'] = n['fix']     # 明细表按图纸修正过的项：[字段, 原值, 新值, 原因]，BOM 和 Excel 里做标记
+        if n.get('rev'): o['rv'] = n['rev']
         o['par'] = par['p'] if par else None
         nodes[p] = o; o['kids'] = [walk(k, o, tq) for k in n.get('kids', [])]
         if not o['kids']: del o['kids']

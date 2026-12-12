@@ -99,6 +99,11 @@ Data is kept outside git, in `projects/_cfg`:
 - **Prefer the factory drawing (`…（工厂）.pdf`) over the JLG drawing.** It is the finished part the shop makes, with grooves and edge rounds that the JLG drawing may lack.
 - **Read the same part number per order.** Drawings with the same part number and revision can differ between orders (bushing bore Ø59 in two orders, Ø61 in a third). Bores are read from each order's own drawing (`order_params`), and differences go to the issue list.
 - **Web STEP/IGES export must carry exact solids.** The viewer only needs meshes, but `gen_cad` builds the CAD export from geo.json. `tb_model.publish` now writes one exact STEP per solid (`web/d/<code>/stp/*.step`, viewer coordinates) and points geo entries at it. Before this, the export held placeholder triangles that no CAD system could edit.
+- **Engineer rules from the 12-12 review of all three orders:**
+  - **Fixed weldment order in every order:** lower link → upper link → lower tower → upper tower.
+  - **The drawing wins over the material list, and every change is marked.** A weldment rev that differs (G vs H), a plate blank smaller than the DXF, or turned-part stock written on the part drawing ("用Ø90*15的原材料加工，下料长度86mm") overrides the list. The node carries `fix` = [field, old, new, reason]. The BOM Excel shows the changed cell in yellow with a comment, and the web BOM shows an "改" tag.
+  - **Raw-material rows are real parts.** Each has a blank solid (stock tube/bar at cut length, rect tube, plate DXF or flat pattern), exportable as STEP. Tube and bar stock get a saw-cut sheet (`sxdraw.stock_sheet`). Simple blanks given only as text on a drawing must still be drawn and modelled.
+  - **One project, one number on production drawings.** Factory drawings list usage for several orders ("1001256099组件…用2件 / 1001227993组件…"). Production copies keep only "<order>塔臂<weldment>子件用N件" and set QTY to this weldment's quantity (`sxdraw.own_copy`). The customer original stays untouched under 原图.
 - **Keep DXF coordinates (`raw_xy`) when the DXF origin means something:** an arc centre, a hole centre or the plate centre. Placement then becomes a plain rotation about that point.
 
 ## Open

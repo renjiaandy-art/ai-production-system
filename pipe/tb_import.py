@@ -7,7 +7,7 @@
 流程: 明细表 → BOM 树(塔臂 → 部件 → 零件 → 原材料) → 名称取图纸明细栏 → 原图挂到每个节点 → 工艺路线(工厂生产流程图)
       → 车间清单 → 系统数据(book) → 钢板 DXF 进生产图纸 → 问题清单 → 黑湖 BOM → 导入系统
 所有尺寸、材质、数量都取自客户资料；资料之间对不上的地方写进问题清单，不自己改。"""
-import os, sys, re, json, glob, shutil, math, subprocess, collections
+import math, os, sys, re, json, glob, shutil, math, subprocess, collections
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 RKM = os.path.dirname(HERE); PY = sys.executable
 import fitz
@@ -127,6 +127,15 @@ def dxf_index(src):
         out[m.group(1)] = dict(f=f, name=b, mat=mt.group(1) if mt else '', t=float(tt.group(1)) if tt else 0, size=size, note=re.sub(r'^100\d{7}[-_A-Z]*|\.dxf$', '', b, flags=re.I).strip(' -'))
     return out
 
+def drawing_stock(pdf):
+    """零件图上的下料文字：“用Ø90*15的原材料加工 … 下料长度：86mm” → (外径, 壁厚, 下料长度)；没有返回 None"""
+    try: t = ' '.join(fitz.open(pdf)[0].get_text().split())
+    except Exception: return None
+    m = re.search(r'(\d+(?:\.\d+)?)\s*[*×xX]\s*(\d+(?:\.\d+)?)\s*的原材料', t)
+    if not m: return None
+    n = re.search(r'下料长度[:：]?\s*(\d+(?:\.\d+)?)', t)
+    return float(m.group(1)), float(m.group(2)), float(n.group(1)) if n else None
+
 def cut_sheet(f, out, P, raw, S, code):
     """激光下料图：工厂车间图图框 + 排版要用的尺寸(外形、孔径孔位、圆角、板厚)；没有图框模板时退回原样渲染"""
     import sxdraw
@@ -199,15 +208,20 @@ def main(src):
     for r in rows: subs.setdefault(r['sub'], []).append(r)
     root = {'path': '', 'code': code, 'rev': rev, 'name': 'X BOOM %s-%s' % (code, rev), 'zh': '塔臂', 'qty': 1, 'cls': 'drawing', 'dno': code, 'drev': rev, 'kids': []}
     top_list = parts_list(dwg[code]) if code in dwg else {}
+    RANK = {'BOOM, LOWER LINK': 0, 'BOOM, UPPER LINK': 1, 'BOOM, LOWER TOWER': 2, 'BOOM, UPPER TOWER': 3}   # 工程师 12-12：各订单统一按 下连杆臂→上连杆臂→下塔臂→上塔臂
+    subs = collections.OrderedDict(sorted(subs.items(), key=lambda kv: RANK.get(en.get(kv[0].split('-')[0], ''), 9)))
     for i, (sub, prs) in enumerate(subs.items(), 1):
         sno, srev = (sub.split('-') + [''])[:2]
         if top_list and sno not in top_list: iss(sno, '部件不在总图明细栏', '明细表有部件 %s，总图 %s 明细栏里没有。' % (sub, code))
         dw_rev = re.search(r'%s[_-]([A-Z])' % sno, os.path.basename(dwg.get(sno, '')))
-        if dw_rev and srev and dw_rev.group(1) != srev: iss(sno, '部件版本不一致：明细表 %s，图纸 %s' % (srev, dw_rev.group(1)), '明细表写 %s，提供的部件图是 %s 版（%s）。按图纸版本生产前请确认。' % (sub, dw_rev.group(1), os.path.basename(dwg[sno])))
+        sfix = []
+        if dw_rev and srev and dw_rev.group(1) != srev:                # 工程师 12-12：按图纸版本，明细表跟着改，改了的位置做标记
+            sfix.append(['rev', srev, dw_rev.group(1), '明细表 %s 版，图纸 %s 版（%s），按图纸版本' % (srev, dw_rev.group(1), os.path.basename(dwg[sno]))]); srev = dw_rev.group(1)
         sen = en.get(sno, ''); szh = ZH.get(sen, sen or sno)
         S = {'path': str(i), 'find': str(i), 'mcode': sno, 'code': sno, 'dno': sno, 'rev': srev, 'drev': srev, 'name': sen or sno, 'zh': szh, 'spec': '', 'qty': prs[0]['sub_qty'],
              'L': 0, 'W': 0, 'H': 0, 'proc': '', 'cls': 'drawing', 'remark': '', 'uom': 'ST', 'kids': [],
              'route': ['WELD', 'GRIND', 'BLAST'] + (['BORE', 'BLAST'] if post.get(sno) else []) + ['PAINT', 'QC']}
+        if sfix: S['fix'] = sfix
         sub_list = parts_list(dwg[sno]) if sno in dwg else {}
         for j, r in enumerate(prs, 1):
             pno, prev = (r['part'].split('-') + [''])[:2]
@@ -219,7 +233,7 @@ def main(src):
             if sub_list and pno in sub_list: pass
             elif sub_list: iss(pno, '零件不在部件图明细栏', '明细表的部件 %s 有零件 %s，部件图明细栏里没有（可能是版本不同）。' % (sub, r['part']))
             tol = re.sub(r'^\s*\d+(\.\d+)?', '', str(r['length'] or '')).strip() if sec != 'plate' else ''   # 钢板的“下料长度”是 长*宽，不是公差
-            dx = dxfs.get(pno); note = []
+            dx = dxfs.get(pno); note = []; rfix = []
             if sec == 'plate':
                 if dx and dx['size'][0]:
                     if not L: L, W = dx['size']; kg = L * W * H * RHO; note.append('下料尺寸取自切割DXF外形 %g×%g' % (L, W))
@@ -228,7 +242,9 @@ def main(src):
                         if abs(ds[0] - lw[0]) > 3 or abs(ds[1] - lw[1]) > 3:
                             if lw[0] >= ds[0] - 0.5 and lw[1] >= ds[1] - 0.5:     # 尺寸不闭合(工程师 12-12)：明细表给的是下料建议，成品不得小于 DXF 外形
                                 note.append('尺寸不闭合：明细表下料建议 %g×%g，成品外形(DXF) %g×%g，下料不得小于成品' % (lw[0], lw[1], ds[0], ds[1]))
-                            else: iss(pno, '钢板尺寸和切割DXF不一致', '明细表 %s 写 %s，比 DXF「%s」外形 %g×%g 小，可能是配套件的尺寸，先保留；下料按 DXF 外形 %g×%g。' % (pno, r['length'], dx['name'], ds[0], ds[1], ds[0], ds[1]))
+                            else:                                              # 工程师 12-12：明细表错误，按图纸纠正，改了的位置做标记
+                                rfix += [['L', lw[0], ds[0], '明细表写 %s，按图纸/切割 DXF 外形纠正' % r['length']], ['W', lw[1], ds[1], '明细表写 %s，按图纸/切割 DXF 外形纠正' % r['length']]]
+                                L, W = ds; kg = L * W * H * RHO; note.append('明细表下料尺寸 %s 有误，已按图纸改为 %g×%g' % (r['length'], ds[0], ds[1]))
                     if dx['t'] and abs(dx['t'] - H) > 0.1: note.append('板厚按零件图 T=%g(DXF 文件名写 T%g，图纸经过审核、尺寸闭环，以图纸为准)' % (H, dx['t']))
                     if dx['mat'] and mat and dx['mat'] != mat and not mat.startswith(dx['mat']): iss(pno, '材质不一致：明细表 %s，DXF %s' % (mat, dx['mat']), 'DXF 文件名「%s」。' % dx['name'])
                 elif not L: iss(pno, '钢板没有下料尺寸也没有切割DXF', '明细表 %s %s 没写下料尺寸，资料里也没有这个件的 DXF。' % (pno, r['spec']))
@@ -238,10 +254,21 @@ def main(src):
                     (['TUBE'] if pno in tube_dw else ['SAW']) if sec == 'tube' else (['SAW', 'TURN'] if pno in machined or 'BUSHING' in pen else ['SAW'])
             if sec == 'plate' and LIB.get(pno, {}).get('type') == 'sheet': route = route[:1] + ['BEND'] + route[1:]; note.append('折弯件：' + LIB[pno].get('bend', '按零件图折弯'))
             route = route + ['QC']
+            if sec == 'pipe' and pno in dwg:                                # 工程师 12-12：零件图文字写的是下料尺寸，用这个料去加工
+                stock = drawing_stock(dwg[pno])
+                if stock:
+                    od_, wl_, ln_ = stock; m_ = re.match(r'Ø?(\d+(?:\.\d+)?)×(\d+(?:\.\d+)?)', size or '')
+                    if m_ and (abs(float(m_.group(1)) - od_) > 0.01 or abs(float(m_.group(2)) - wl_) > 0.01):
+                        rfix.append(['size', size, 'Ø%g×%g' % (od_, wl_), '明细表 %s，零件图写用 Ø%g×%g 原材料加工' % (r['spec'], od_, wl_)])
+                    if ln_ and abs((L or 0) - ln_) > 0.01: rfix.append(['L', L, ln_, '明细表下料 %s，零件图写下料长度 %g' % (r['length'], ln_)])
+                    if rfix:
+                        size = 'Ø%g×%g' % (od_, wl_); L = ln_ or L; kg = math.pi / 4 * (od_ ** 2 - (od_ - 2 * wl_) ** 2) * L * RHO
+                        r = dict(r, spec='圆管Ø%g*%g' % (od_, wl_)); note.append('原材料按零件图：用 Ø%g×%g 管料，下料长度 %g' % (od_, wl_, L))
             raw = {'path': '%d.%d.1' % (i, j), 'find': '1', 'mcode': '%s-M' % pno, 'name': r['spec'], 'zh': SEC_ZH.get(sec, '') + (size if sec != 'plate' else ' ' + size),
                    'spec': '%s,%s' % (SEC_ZH.get(sec, ''), mat), 'qty': 1, 'L': L, 'W': W if sec == 'plate' else 0, 'H': H if sec == 'plate' else 0,
                    'tw': round(kg, 3), 'uw': round(kg, 3), 'proc': '激光切割' if 'LASER' in route else '', 'cls': 'raw', 'remark': tol, 'uom': 'ST', 'sec': sec, 'size': size, 'kids': []}
             if dx and sec == 'plate': raw['dxf'] = dx['name']
+            if rfix: raw['fix'] = rfix
             P = {'path': '%d.%d' % (i, j), 'find': r['find'] or str(j), 'mcode': pno, 'code': pno, 'dno': pno, 'rev': prev, 'drev': prev, 'name': pen or r['spec'], 'zh': pzh or SEC_ZH.get(sec, r['spec']),
                  'spec': '', 'qty': r['qty'], 'L': 0, 'W': 0, 'H': 0, 'tw': round(kg * r['qty'], 3), 'uw': round(kg, 3), 'proc': '', 'cls': 'drawing',
                  'remark': '；'.join(note + (['下料长度公差 ' + tol] if tol else [])), 'uom': 'ST', 'route': route, 'kids': [raw]}
@@ -279,11 +306,11 @@ def main(src):
                 prod[pn] = {'files': [{'f': pn, 'label': '切割图 %s' % raw['size'], 'qty': P['qty'], 'scale': '', 'size': '', 'cut': True}], 'kind': 'plate', 'notes': ['客户切割 DXF：' + dx['name'] + ('(本订单资料里没有，借用 %s 同零件号的)' % dx['borrowed'] if dx.get('borrowed') else '')], 'warn': [], 'src': dx['name'], 'v': 1}
                 g = LIB.get(P['code'], {})
                 if (g.get('type') == 'sheet' or g.get('bore') or g.get('cuts')) and P['code'] in dwg:   # 折弯件/机加工件：第二页附客户零件图(折弯、镗孔、倒角按原图)
-                    shutil.copy(dwg[P['code']], '%s/%s-2.pdf' % (PD, pn))
+                    import sxdraw; sxdraw.own_copy(dwg[P['code']], '%s/%s-2.pdf' % (PD, pn), code, S['code'], P['qty'])   # 一项目一号
                     prod[pn]['files'].append({'f': pn + '-2', 'label': ('折弯图' if g.get('type') == 'sheet' else '机加工图') + '(客户零件图)', 'qty': P['qty'], 'scale': '', 'size': '', 'cut': False, 'nodxf': True})
                     prod[pn]['notes'].append(('激光下料后按客户零件图折弯' if g.get('type') == 'sheet' else '下料后按客户零件图机加工(成品尺寸见第二页)'))
             elif raw['sec'] == 'tube' and P['code'] in tube_dw:
-                shutil.copy(tube_dw[P['code']], '%s/%s.pdf' % (PD, pn))
+                import sxdraw; sxdraw.own_copy(tube_dw[P['code']], '%s/%s.pdf' % (PD, pn), code, S['code'], P['qty'])   # 一项目一号：图上别的订单的用量去掉
                 prod[pn] = {'files': [{'f': pn, 'label': '激光切管图(车间加尺)', 'qty': P['qty'], 'scale': '', 'size': '', 'cut': True, 'nodxf': True}], 'kind': 'tube', 'notes': ['车间用图：' + os.path.basename(tube_dw[P['code']])], 'warn': [], 'src': os.path.basename(tube_dw[P['code']]), 'v': 1}
     json.dump(prod, open('%s/work/%s_prod.json' % (R, code), 'w'), ensure_ascii=False, indent=0)
     def sh(args):

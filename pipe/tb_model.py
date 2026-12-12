@@ -367,6 +367,31 @@ def as_solid(s):
     if not e.More(): return s
     ms = BRepBuilderAPI_MakeSolid(TopoDS.Shell_s(e.Current())); fx = ShapeFix_Solid(ms.Solid()); fx.Perform(); return fx.Solid()
 
+RAW = {}
+def raw_blanks(code, root, lib, dxfs):
+    """每个零件的原材料行 → 下料毛坯实体(局部坐标，长度沿 x)：管料 Ø外径×壁厚×下料长、棒料、矩形管、钢板(切割 DXF / 展开料)"""
+    out = []
+    for S in root['kids']:
+        for P in S['kids']:
+            raw = P['kids'][0]; sec = raw.get('sec'); g = lib.get(P['code'], {}); L = float(raw.get('L') or 0); sz = raw.get('size') or ''
+            try:
+                if sec == 'pipe':
+                    m = re.match(r'Ø?(\d+(?:\.\d+)?)×(\d+(?:\.\d+)?)', sz); od, wl = float(m.group(1)), float(m.group(2))
+                    sh = cut(cyl((0, 0, 0), (1, 0, 0), od / 2, L), cyl((-1, 0, 0), (1, 0, 0), od / 2 - wl, L + 2)); dims = {'kind': 'pipe', 'od': od, 'wall': wl, 'L': L}
+                elif sec == 'bar':
+                    m = re.search(r'(\d+(?:\.\d+)?)', sz); d = float(g.get('d') or m.group(1)); L = L or g.get('L')
+                    sh = cyl((0, 0, 0), (1, 0, 0), d / 2, L); dims = {'kind': 'bar', 'd': d, 'L': L}
+                elif sec == 'tube':
+                    a, b, t = (g['a'], g['b'], g['t']) if g.get('type') == 'rtube' else map(float, re.findall(r'\d+(?:\.\d+)?', sz)[:3])
+                    sh = rtube({'a': a, 'b': b, 't': t, 'L': L or g.get('L')}); dims = {'kind': 'tube'}
+                elif sec == 'plate':
+                    f = raw.get('dxf') and next((d for d in dxfs if os.path.basename(d) == raw['dxf']), None) or (g.get('dxf') and next((d for d in dxfs if os.path.basename(d) == g['dxf']), None)) or dxfs_by_no(dxfs).get(P['code'])
+                    sh = plate_from_dxf(f, raw['H']) if f else box(0, 0, 0, raw['L'], raw['W'], raw['H']); dims = {'kind': 'plate'}
+                else: continue
+                out.append(('RAW-%s-%s-%s' % (code, S['code'], raw['path']), raw['path'], sh, dims, S, P, raw))
+            except Exception as e: print('  毛坯失败', raw['path'], repr(e)[:80])
+    return out
+
 def solid_of(s):
     """布尔运算结果是 COMPOUND；只有一个实体时取出实体本身(STEP 里名字才挂得上)"""
     e = TopExp_Explorer(s, TopAbs_SOLID); out = []
@@ -426,6 +451,7 @@ def main(code):
         for P in S['kids']:
             if P['code'] not in placed: report.append('部件 %s 零件 %s %s 没有放进三维' % (S['code'], P['code'], P['zh']))
         gap += W.get('span_y', 1000) + 400                              # 四个部件分开摆放(各自独立焊接、发货)
+    RAW[code] = raw_blanks(code, root, lib, dxfs)                        # 原材料行：下料毛坯(工程师 12-12：零件图上用文字写的下料，也要做出来)
     os.makedirs(R + '/src', exist_ok=True); os.makedirs(R + '/overrides', exist_ok=True)
     stp = '%s/src/%s_三维(按图建模).stp' % (R, code); write_step(items, stp)
     json.dump(mp, open(R + '/overrides/_map.json', 'w'), ensure_ascii=False, indent=0)
@@ -482,7 +508,7 @@ def draw_missing(code, root, cache):
             if pn in prod: continue
             raw = P['kids'][0]; kind = {'plate': 'plate', 'tube': 'tube', 'pipe': 'pipe', 'bar': 'bar'}.get(raw['sec'], 'plate')
             if os.path.exists('%s/%s.pdf' % (dw, P['code'])):
-                shutil.copy('%s/%s.pdf' % (dw, P['code']), '%s/%s.pdf' % (PD, pn)); n1 += 1
+                import sxdraw; sxdraw.own_copy('%s/%s.pdf' % (dw, P['code']), '%s/%s.pdf' % (PD, pn), code, S['code'], P['qty']); n1 += 1   # 一项目一号(工程师 12-12)
                 prod[pn] = {'files': [{'f': pn, 'label': '零件图(客户原图)', 'qty': P['qty'], 'scale': '', 'size': '', 'cut': True, 'nodxf': True}], 'kind': kind, 'notes': ['客户零件图 %s 即生产用图' % P['code']], 'warn': [], 'src': '客户零件图', 'v': 1}
             elif P['code'] in cache:
                 import sxdraw
@@ -498,7 +524,7 @@ def draw_missing(code, root, cache):
     for S in root['kids']:                                             # 焊接部件：生产沿用客户焊接图(后面接焊后机加工图)，不出简易视图
         pn = '%s-%s-%s' % (code, S['code'], S['path'])
         if pn not in prod and os.path.exists('%s/%s.pdf' % (dw, S['code'])):
-            shutil.copy('%s/%s.pdf' % (dw, S['code']), '%s/%s.pdf' % (PD, pn))
+            import sxdraw; sxdraw.own_copy('%s/%s.pdf' % (dw, S['code']), '%s/%s.pdf' % (PD, pn), code, S['code'], S['qty'])
             prod[pn] = {'files': [{'f': pn, 'label': '焊接图(客户原图，含焊后机加工)', 'qty': S['qty'], 'scale': '', 'size': '', 'cut': False, 'nodxf': True}], 'kind': 'assembly', 'notes': ['生产沿用客户焊接图 %s' % S['code']], 'warn': [], 'src': '客户焊接图', 'v': 1}
     json.dump(prod, open(pf, 'w'), ensure_ascii=False, indent=0)
     print(code, '生产图纸补齐：客户零件图', n1, '三维投影出图', n2)
@@ -527,13 +553,37 @@ def publish(code, items):
         seg = path.split('.'); occ = '|'.join('%s#0' % '.'.join(seg[:j + 1]) for j in range(len(seg) - 1)) + ('|' if len(seg) > 1 else '') + '%s#%s' % (path, nm.split('~')[1])
         inst.append([nm, path, occ, [0, 0, 0], [0, 0, 0]])
         if path in nodes: nodes[path]['g'] = 1
+    import sxdraw
+    PD = '%s/out/prod/%s' % (R, code); T_ = gp_Trsf(); T_.SetValues(1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0)
+    for key, path, s, dims, S, P, raw in RAW.get(code, []):
+        Pm, Im = tess(s, 0.5)
+        if not Pm: continue
+        parts[key] = [vo * 3, len(Pm), io_ * 3, len(Im)]
+        Pm = [(x, z, -y) for x, y, z in Pm]
+        pos_all.append(np.array(Pm, np.float32).ravel()); idx_all.append(np.array(Im, np.uint32).ravel()); vo += len(Pm); io_ += len(Im)
+        sf = 'stp/%s.step' % key; o_ = nodes.get(path) or {}
+        write_step([('%s %s %s' % (path, P['code'] + ' 下料', o_.get('n') or raw.get('name') or ''), BRepBuilderAPI_Transform(s, T_, True).Shape())], '%s/%s' % (D, sf)); shutil.copy('%s/%s' % (D, sf), '%s/%s' % (W, sf))
+        geo[key] = [{'type': 'mesh', 'm': key, 'step': '%s/%s' % (code, sf), 'profile': [[0, 0], [1, 0], [1, 1]], 'depth': 1, 'mat': 'steel', 'pos': [0, 0, 0], 'rot': [0, 0, 0]}]
+        if path in nodes:
+            o = nodes[path]; o['pn'] = key; o['g'] = 1; o['ms'] = '下料毛坯'
+            if dims['kind'] in ('pipe', 'bar'):                         # 锯床下料图：把零件图上“用 Ø90*15 原材料，下料长度 86”画出来
+                pn = '%s-%s-%s' % (code, S['code'], path)
+                fin = lib_len = (json.load(open(CFG + '/tb_parts.json')).get(P['code'], {}) or {}).get('L')
+                note = '锯床下料：%s，下料长度 %g%s；材质 %s' % ('Ø%g×%g 管料' % (dims['od'], dims['wall']) if dims['kind'] == 'pipe' else 'Ø%g 圆钢' % dims['d'], dims['L'],
+                                                          ('(成品长 %g，两端留车削余量)' % fin) if fin and abs(fin - dims['L']) > 0.05 else '', raw['spec'].split(',')[-1])
+                sxdraw.stock_sheet(dims['kind'], dims, s, '%s/%s.pdf' % (PD, pn), dict(dno=P['code'] + '-M', name='%s 下料毛坯' % P['zh'], mat=raw['spec'].split(',')[-1], qty=P['qty'],
+                                   used='%s塔臂%s子件用' % (code, S['code']), note=note))
+                o['prod'] = {'files': [{'f': pn, 'label': '锯床下料图', 'qty': P['qty'], 'scale': '', 'size': 'A3', 'cut': True, 'nodxf': True}], 'kind': 'bar', 'notes': [note], 'warn': [], 'src': '零件图下料文字', 'v': 1}
+                pf_ = '%s/work/%s_prod.json' % (R, code); pj_ = json.load(open(pf_)) if os.path.exists(pf_) else {}
+                pj_[pn] = o['prod']; json.dump(pj_, open(pf_, 'w'), ensure_ascii=False, indent=0)
     nf = R + '/work/tb_notes.json'
     for path, t in (json.load(open(nf)) if os.path.exists(nf) else {}).items():
         if path in nodes: nodes[path]['mnote'] = t
     pos = np.concatenate(pos_all); idx = np.concatenate(idx_all)
     with open(D + '/mesh.bin', 'wb') as f: f.write(pos.tobytes()); f.write(idx.tobytes())
     json.dump({'v': 1, 'posBytes': pos.nbytes, 'parts': parts}, open(D + '/mesh.json', 'w'))
-    P3 = pos.reshape(-1, 3); lo, hi = P3.min(0).tolist(), P3.max(0).tolist()
+    P3 = pos.reshape(-1, 3); asm_v = np.concatenate([P3[v0 // 3:v0 // 3 + nv] for k, (v0, nv, _, _) in parts.items() if not k.startswith('RAW-')])   # 外形只算装配里的实体(毛坯不在装配里)
+    lo, hi = asm_v.min(0).tolist(), asm_v.max(0).tolist()
     json.dump(geo, open(D + '/geo.json', 'w'), separators=(',', ':'))
     json.dump({'v': 1, 'mode': 'asm', 'bbox': [lo, hi], 'inst': inst, 'loc': {}}, open(D + '/inst.json', 'w'), separators=(',', ':'))
     for o in nodes.values():                                             # 部件：下面的零件都有实体 → 部件也算有

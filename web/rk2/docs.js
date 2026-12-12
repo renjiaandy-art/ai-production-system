@@ -103,7 +103,7 @@
   }
   function mx(o, c) {
     const { esc, fmt, KIND, matTxt, sizeTxt, chips, dno } = U();
-    return `<table class="grid"><thead><tr><th>序号</th><th>图号</th><th>名称</th><th>类别</th><th>每台</th><th>合计</th><th>材料/规格</th><th>尺寸</th><th>单重</th><th>工艺</th></tr></thead><tbody>${(o.kids || []).map((k) => { const [kn, kc] = KIND(k); return `<tr data-p="${k.p}"><td class="mono">${k.p}</td><td>${esc(k.no || '')}</td><td><b>${esc(k.n)}</b></td><td><span class="kd ${kc}">${kn}</span></td><td>${fmt(k.q)}</td><td>${fmt(k.tq)}</td><td>${esc(matTxt(k) || (k.sp || '').slice(0, 30))}</td><td>${esc(sizeTxt(k))}</td><td>${k.uw ? fmt(k.uw) : ''}</td><td>${chips(k.rt)}</td></tr>`; }).join('')}</tbody></table>`;
+    return `<table class="grid"><thead><tr><th>序号</th><th>图号</th><th>名称</th><th>类别</th><th>每台</th><th>合计</th><th>材料/规格</th><th>尺寸</th><th>单重</th><th>工艺</th></tr></thead><tbody>${(o.kids || []).map((k) => { const [kn, kc] = KIND(k); return `<tr data-p="${k.p}"><td class="mono">${k.p}</td><td>${esc(k.no || '')}</td><td><b>${esc(k.n)}${k.fix ? `<i class="hfx" title="${esc('明细表已按图纸修正：' + k.fix.map((f) => f[1] + ' → ' + f[2] + '（' + f[3] + '）').join('；'))}">改</i>` : ''}${''}</b></td><td><span class="kd ${kc}">${kn}</span></td><td>${fmt(k.q)}</td><td>${fmt(k.tq)}</td><td>${esc(matTxt(k) || (k.sp || '').slice(0, 30))}</td><td>${esc(sizeTxt(k))}</td><td>${k.uw ? fmt(k.uw) : ''}</td><td>${chips(k.rt)}</td></tr>`; }).join('')}</tbody></table>`;
   }
   function notes(o, c) {
     const { esc, fmt } = U(); const b = c.book; const out = [];
