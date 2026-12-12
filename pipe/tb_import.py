@@ -122,7 +122,7 @@ def dxf_index(src):
         mt = re.search(r'(Q\d{3}[A-E]?)', b); tt = re.search(r'T=\s*(\d+(?:\.\d+)?)', b, re.I)
         try:
             doc, _ = recover.readfile(f); ents = [e for e in doc.modelspace() if e.dxftype() in ('LINE', 'ARC', 'CIRCLE', 'LWPOLYLINE', 'POLYLINE', 'SPLINE', 'ELLIPSE')]
-            ext = bbox.extents(ents, fast=True); size = sorted([round(ext.size.x, 1), round(ext.size.y, 1)], reverse=True)
+            ext = bbox.extents(ents, fast=False); size = sorted([round(ext.size.x, 1), round(ext.size.y, 1)], reverse=True)
         except Exception: size = [0, 0]
         out[m.group(1)] = dict(f=f, name=b, mat=mt.group(1) if mt else '', t=float(tt.group(1)) if tt else 0, size=size, note=re.sub(r'^100\d{7}[-_A-Z]*|\.dxf$', '', b, flags=re.I).strip(' -'))
     return out
@@ -132,8 +132,13 @@ def cut_sheet(f, out, P, raw, S, code):
     import sxdraw
     g = LIB.get(P['code'], {})
     note = None
+    ds = sorted([raw.get('L') or 0, raw.get('W') or 0], reverse=True)
+    extra = [x for x in (P.get('remark') or '').split('；') if x.startswith(('尺寸不闭合', '板厚按零件图'))]
+    if g.get('type') == 'box': note = '小件，用边角料开料：DXF 由系统按零件图 %s 补出%s；切后攻丝' % (P['code'], '(孔为螺纹底孔)' if g.get('holes') else '')
     if g.get('type') == 'sheet': note = '展开料：激光切割，导入 DXF 按 1:1 下料，板厚 %g；切割后按零件图折弯(%s)' % (raw['H'], g.get('bend', ''))
     elif g.get('bore') or g.get('cuts'): note = '毛坯料：激光/火焰切割，导入 DXF 按 1:1 下料，板厚 %g；成品机加工见零件图' % raw['H']
+    base = note or '激光切割，导入 DXF 按 1:1 下料，板厚 %g；外形以 DXF 为准' % raw['H']
+    note = '；'.join(['下料尺寸 %s×%g' % ('×'.join('%g' % v for v in ds if v) or raw.get('size', ''), raw['H'])] + extra + [base])
     if sxdraw.available():
         sxdraw.plate_sheet(f, out, dict(dno=P['code'], name='%s %s' % (P['zh'], P['name']), mat=raw['spec'].split(',')[-1], qty=P['qty'], t=raw['H'],
                                         used='%s塔臂%s子件用' % (code, S['code']), note=note))
@@ -166,6 +171,15 @@ def main(src):
     for o in sorted(glob.glob(os.path.join(os.path.dirname(os.path.abspath(src)), '塔臂 *'))):   # 本订单缺的切割 DXF：借用别的订单同零件号的
         if os.path.abspath(o) == os.path.abspath(src): continue
         for k, v in dxf_index(o).items(): dxfs.setdefault(k, dict(v, borrowed=os.path.basename(o)))
+    for pno_, g_ in LIB.items():                                         # 小件(螺纹块等)客户不给 DXF：边角料开料，系统按零件图补 DXF
+        if pno_ in dxfs or g_.get('type') != 'box': continue
+        f_ = '%s/projects/_cfg/tb_dxf/%s--T=%gMM(系统按零件图补).dxf' % (RKM, pno_, g_['t'])
+        if not os.path.exists(f_):
+            import ezdxf; os.makedirs(os.path.dirname(f_), exist_ok=True); d_ = ezdxf.new(); m_ = d_.modelspace()
+            m_.add_lwpolyline([(0, 0), (g_['L'], 0), (g_['L'], g_['W']), (0, g_['W'])], close=True)
+            for h_ in g_.get('holes') or []: m_.add_circle((h_['x'], h_['y']), h_['d'] / 2)
+            d_.saveas(f_)
+        dxfs[pno_] = dict(f=f_, name=os.path.basename(f_), mat='', t=g_['t'], size=sorted([g_['L'], g_['W']], reverse=True), note='系统按零件图补', made=True)
     machined = set()                                                    # 机加工(轴套)件：机加工轴套/机加工件 文件夹里的图
     for f in glob.glob(src + '/*机加工*/*.pdf') + glob.glob(src + '/*/*机加工*/*.pdf'):
         mm = re.match(r'^(100\d{7})', os.path.basename(f))
@@ -209,8 +223,13 @@ def main(src):
             if sec == 'plate':
                 if dx and dx['size'][0]:
                     if not L: L, W = dx['size']; kg = L * W * H * RHO; note.append('下料尺寸取自切割DXF外形 %g×%g' % (L, W))
-                    elif abs(dx['size'][0] - L) > 3 or abs(dx['size'][1] - W) > 3: iss(pno, '钢板尺寸和切割DXF不一致', '明细表 %s 写 %s，DXF「%s」外形 %g×%g。' % (pno, r['length'], dx['name'], dx['size'][0], dx['size'][1]))
-                    if dx['t'] and abs(dx['t'] - H) > 0.1: iss(pno, '板厚不一致：明细表 T=%g，DXF T=%g' % (H, dx['t']), '明细表 %s 规格 %s，切割 DXF 文件名「%s」。请确认用哪个板厚下料。' % (pno, r['spec'], dx['name']))
+                    else:
+                        lw = sorted([L, W], reverse=True); ds = dx['size']
+                        if abs(ds[0] - lw[0]) > 3 or abs(ds[1] - lw[1]) > 3:
+                            if lw[0] >= ds[0] - 0.5 and lw[1] >= ds[1] - 0.5:     # 尺寸不闭合(工程师 12-12)：明细表给的是下料建议，成品不得小于 DXF 外形
+                                note.append('尺寸不闭合：明细表下料建议 %g×%g，成品外形(DXF) %g×%g，下料不得小于成品' % (lw[0], lw[1], ds[0], ds[1]))
+                            else: iss(pno, '钢板尺寸和切割DXF不一致', '明细表 %s 写 %s，比 DXF「%s」外形 %g×%g 小，可能是配套件的尺寸，先保留；下料按 DXF 外形 %g×%g。' % (pno, r['length'], dx['name'], ds[0], ds[1], ds[0], ds[1]))
+                    if dx['t'] and abs(dx['t'] - H) > 0.1: note.append('板厚按零件图 T=%g(DXF 文件名写 T%g，图纸经过审核、尺寸闭环，以图纸为准)' % (H, dx['t']))
                     if dx['mat'] and mat and dx['mat'] != mat and not mat.startswith(dx['mat']): iss(pno, '材质不一致：明细表 %s，DXF %s' % (mat, dx['mat']), 'DXF 文件名「%s」。' % dx['name'])
                 elif not L: iss(pno, '钢板没有下料尺寸也没有切割DXF', '明细表 %s %s 没写下料尺寸，资料里也没有这个件的 DXF。' % (pno, r['spec']))
                 else: iss(pno, '钢板没有切割DXF', '%s %s %s 资料里没有切割 DXF，需要按零件图出下料图。' % (pno, r['spec'], r['length']))

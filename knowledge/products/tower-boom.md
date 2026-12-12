@@ -83,6 +83,13 @@ Data is kept outside git, in `projects/_cfg`:
 - **Ignore inspection-gauge DXFs** (验具/检具/工装). A wire-cut gauge for the switch cam is the negative of the part. Pin `dxf` in tb_parts.json for parts placed by DXF coordinates.
 - **Bent parts carry their bend radius** (`r` = inner radius; outer = r + t, same centre). Corner dimensions still go to the intersection points.
 - **Every hole on a welded plate has a job.** If the plate is welded, its holes are not for fixing it, so they are for something mounted on it (manifold bolts, hoses). Keep them clear of the tube.
+- **Engineer rules from the 1001256099 review (12-12):**
+  - **Open dimensions (尺寸不闭合).** When the list size is bigger than the DXF outline, the list gives the recommended blank and the DXF the finished size; the blank must not be smaller. Write both on the cut sheet. This is not an issue. A list size smaller than the DXF stays an issue, because it may belong to a mating part.
+  - **Approved drawings win over file names.** If the DXF file name says T22 but the reviewed drawing says T20, use T20 and annotate the difference.
+  - **Small parts (tapped blocks) are cut from offcuts and have no customer DXF.** The system writes one from the part drawing, for example 25×25 with the Ø10.2 tap-drill hole.
+  - **Name unnamed parts by function and material** (pivot plate, link tube).
+  - **Link-tube ends follow the laser drawing.** A big arc R100/R105 passes through the tube tip, and some ends carry two R10 bumps (centre 44.24 from the pivot, ±40.54). The Ø15 through-holes on the narrow faces are measured from the tube ends (`arcends`, `zholes`).
+  - **Use exact DXF extents (`fast=False`).** The fast bounding box overstates arcs by several mm; one plate read 748.2 instead of 745.5.
 - **Keep DXF coordinates (`raw_xy`) when the DXF origin means something:** an arc centre, a hole centre or the plate centre. Placement then becomes a plain rotation about that point.
 
 ## Open

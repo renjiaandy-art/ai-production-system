@@ -49,7 +49,7 @@ def fillet_x_edges(s, r):
 
 def rtube(P):
     """矩形管：截面 a(局部 y) × b(局部 z) × 壁厚 t，长度沿局部 x [0, L]，外角 R=2t、内角 R=t(冷弯管)
-    ends: [{"x": 轴心x, "z": 轴心z(默认 b/2), "r": 圆头半径}] 端部切成圆头；holes: [{"x","z","d"}] 沿局部 y 贯通；cuts: [[x0,y0,z0,x1,y1,z1],…] 方孔/缺口"""
+    ends: [{"x": 轴心x, "z": 轴心z(默认 b/2), "r": 圆头半径}] 端部切成圆头；arcends: [{"xc","R","bumps"}] 按切管图的大圆弧+凸起小圆弧；zholes: 窄面通孔；holes: [{"x","z","d"}] 沿局部 y 贯通；cuts: [[x0,y0,z0,x1,y1,z1],…] 方孔/缺口"""
     a, b, t, L = P['a'], P['b'], P['t'], P['L']
     ro = P.get('r_out', 2 * t); ri = P.get('r_in', max(ro - t, 0.5))
     s = cut(fillet_x_edges(box(0, -a / 2, 0, L, a / 2, b), ro), fillet_x_edges(box(-1, -a / 2 + t, t, L + 1, a / 2 - t, b - t), ri))
@@ -59,7 +59,16 @@ def rtube(P):
         keep = box(xs[0], -a, -1, xs[-1], a, b + 1) if len(xs) > 1 else (box(xs[0], -a, -1, L + 1, a, b + 1) if ends[0]['x'] < L / 2 else box(-1, -a, -1, xs[0], a, b + 1))
         for e in ends: keep = fuse(keep, cyl((e['x'], -a, e.get('z', b / 2)), (0, 1, 0), e['r'], 2 * a))
         s = common(s, keep)
+    ae = P.get('arcends') or []                                       # 切管图管端：大圆弧 R(圆心 xc, 过管端尖点) + 叠加的凸起小圆弧 bumps [[x, z, r], …]
+    if ae:
+        lf = [e['xc'] for e in ae if e['xc'] < L / 2]; rt = [e['xc'] for e in ae if e['xc'] >= L / 2]
+        keep = box(lf[0] if lf else -1, -a, -1, rt[0] if rt else L + 1, a, b + 1)
+        for e in ae:
+            keep = fuse(keep, cyl((e['xc'], -a, e.get('zc', b / 2)), (0, 1, 0), e['R'], 2 * a))
+            for bx, bz, br in e.get('bumps') or []: keep = fuse(keep, cyl((bx, -a, bz), (0, 1, 0), br, 2 * a))
+        s = common(s, keep)
     for h in P.get('holes') or []: s = cut(s, cyl((h['x'], -a, h.get('z', b / 2)), (0, 1, 0), h['d'] / 2, 2 * a))
+    for h in P.get('zholes') or []: s = cut(s, cyl((h['x'], h.get('y', 0), -1), (0, 0, 1), h['d'] / 2, b + 2))   # 窄面上的通孔(上下两面穿通)
     for c in P.get('cuts') or []: s = cut(s, box(*c))
     for poly in P.get('xzcuts') or []: s = cut(s, xz_prism(poly, a))       # 侧面(XZ)多边形切口：斜切角、缺口
     return unify(s)
