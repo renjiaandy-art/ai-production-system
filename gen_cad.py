@@ -1,6 +1,6 @@
 """把三维模型导出成真正的 CAD 实体：web/d/<项目>/cad/<BOM序号|root>.step / .igs（Z 轴向上，单位 mm，零件带 BOM序号+图号+名称）。
 用法: /root/rkcq/bin/python gen_cad.py [项目...]"""
-import json, math, os, sys
+import json, math, os, re, sys
 from OCP.gp import gp_Pnt, gp_Trsf, gp_Circ, gp_Ax2, gp_Dir, gp_Vec
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakePolygon, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeWire, BRepBuilderAPI_Transform
 from OCP.BRepPrimAPI import BRepPrimAPI_MakePrism
@@ -91,6 +91,14 @@ def load(code):
     def walk(o):
         nodes[o['p']] = o; [walk(k) for k in o.get('kids', [])]
     walk(book['tree']); c = _cache[code] = {'mt': mt, 'book': book, 'geo': geo, 'ins': ins, 'loc': loc, 'nodes': nodes, 'proto': {}}; return c
+def step_ascii(f):
+    """STEP 文件必须是纯 ASCII(ISO 10303-21)：中文名等按标准写成 \\X2\\XXXX\\X0\\。
+    OCC 直接写 UTF-8，新版 SolidWorks 能读，老版本(2020 以下)读到非 ASCII 字符会打不开"""
+    t = open(f, 'rb').read().decode('utf-8', 'replace')
+    enc = lambda m: '\\X2\\' + ''.join('%04X' % ord(c) for c in m.group(0)) + '\\X0\\'
+    t = re.sub(r'[^\x00-\x7f]+', enc, t)
+    open(f, 'w', encoding='ascii', newline='').write(t)
+
 def make(code, p, out):
     """生成 out.step 和 out.igs；返回 False 表示这一项没有实体"""
     c = load(code); geo, ins, nodes, proto = c['geo'], c['ins'], c['nodes'], c['proto']; o = nodes.get(p)
@@ -147,8 +155,11 @@ def make(code, p, out):
             lb = st.AddShape(part(key), False); TDataStd_Name.Set_s(lb, TCollection_ExtendedString(name(pp), True)); labs[key] = lb
         cl = st.AddComponent(root, labs[key], TopLoc_Location(t)); TDataStd_Name.Set_s(cl, TCollection_ExtendedString(name(pp), True))
     st.UpdateAssemblies()
-    w = STEPCAFControl_Writer(); w.SetNameMode(True); Interface_Static.SetCVal_s('write.step.schema', 'AP214IS'); Interface_Static.SetCVal_s('write.step.unit', 'MM')
-    w.Transfer(doc, STEPControl_AsIs); w.Write(out + '.step')
+    for sch, ext in (('AP214IS', '.step'), ('AP203', '.step203')):      # AP203：SolidWorks 2020 以下等老版本 CAD 用
+        Interface_Static.SetCVal_s('write.step.schema', sch); Interface_Static.SetCVal_s('write.step.unit', 'MM')   # 先设格式再建写出器，否则不生效
+        w = STEPCAFControl_Writer(); w.SetNameMode(True)
+        w.Transfer(doc, STEPControl_AsIs); w.Write(out + ext); step_ascii(out + ext)
+    Interface_Static.SetCVal_s('write.step.schema', 'AP214IS')
     try:
         if IGESCAFControl_Writer: g = IGESCAFControl_Writer(); g.Transfer(doc); g.Write(out + '.igs')
         elif IGESControl_Writer:

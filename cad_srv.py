@@ -46,14 +46,14 @@ class H(http.server.BaseHTTPRequestHandler):
             if not code.isalnum() or not all(c.isdigit() or c == '.' for c in p) or not os.path.exists(d + '/meta.json'): return s.reply(404, b'none', 'text/plain')
             m = json.load(open(d + '/meta.json')); f = d + '/' + m['mesh']; return s.reply(200, open(f, 'rb').read(), 'application/octet-stream')
         code = (q.get('code') or [''])[0]; p = (q.get('p') or [''])[0]; fmt = (q.get('fmt') or ['step'])[0]
-        if not code.isalnum() or not all(c.isdigit() or c == '.' for c in p) or fmt not in ('step', 'igs'): return s.reply(400, '参数不对'.encode(), 'text/plain; charset=utf-8')
+        if not code.isalnum() or not all(c.isdigit() or c == '.' for c in p) or fmt not in ('step', 'igs', 'step203'): return s.reply(400, '参数不对'.encode(), 'text/plain; charset=utf-8')
         try:
             mt = int(os.path.getmtime('%s/%s/inst.json' % (os.environ['RK_D'], code))) + sum(int(x.get('ts', 0)) + (7 if x.get('xf') else 0) for x in ov_list(code))
             d = '%s/%s/%d' % (CACHE, code, mt); os.makedirs(d, exist_ok=True); f = '%s/%s' % (d, p or 'root')
             with LOCK:
                 if not os.path.exists(f + '.' + fmt):
                     if not gen_cad.make(code, p, f): return s.reply(404, '这一项没有三维实体'.encode(), 'text/plain; charset=utf-8')
-            b = open(f + '.' + fmt, 'rb').read(); return s.reply(200, b, 'application/step' if fmt == 'step' else 'application/iges')
+            b = open(f + '.' + fmt, 'rb').read(); return s.reply(200, b, 'application/step' if fmt.startswith('step') else 'application/iges')
         except Exception as e: return s.reply(500, ('生成失败：%s' % e).encode(), 'text/plain; charset=utf-8')
     def do_POST(s):
         u = urllib.parse.urlparse(s.path); q = urllib.parse.parse_qs(u.query); g = lambda k: (q.get(k) or [''])[0]

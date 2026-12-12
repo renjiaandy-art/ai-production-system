@@ -2,6 +2,7 @@
 (function () {
   const FMT = [
     ['step', 'STEP (.step)', 'CAD 通用实体：SolidWorks / UG NX / Creo / CATIA / Inventor / CAXA 3D'],
+    ['step203', 'STEP AP203 · SolidWorks 2020 以下', '老版本 SolidWorks / UG / Pro-E 打不开时用：AP203 格式、纯英文编码、英文文件名'],
     ['iges', 'IGES (.igs)', '老版本 CAD 交换格式'],
     ['stl', 'STL (.stl)', '3D 打印、通用网格'],
     ['obj', 'OBJ (.obj)', '渲染、通用网格（3ds Max / Blender / SketchUp）'],
@@ -24,12 +25,15 @@
   async function run(kind, ctx) {
     const { V, book, node, code, occ } = ctx; const base = `${code}_${node.p || '总装'}_${safe(node.no || '')}_${safe(node.n)}`.replace(/_+/g, '_');
     if (kind === 'png') { V.canvas.toBlob((b) => save(b, base + '.png')); return; }
-    if (kind === 'step' || kind === 'iges') {
-      const ext = kind === 'step' ? 'step' : 'igs'; const tip = toast('正在生成 ' + kind.toUpperCase() + ' 实体文件，整机可能要半分钟…');
+    if (kind === 'step' || kind === 'iges' || kind === 'step203') {
+      const ext = kind === 'iges' ? 'igs' : 'step'; const fmt = kind === 'iges' ? 'igs' : kind;
+      // 老版本 CAD：文件名也只用英文和数字(图号、序号)，避免中文路径打不开
+      const nm = kind === 'step203' ? `${code}_${(node.p || 'ASM').replace(/\./g, '-')}_${(node.no || '').replace(/[^A-Za-z0-9_-]/g, '') || 'part'}_AP203` : base;
+      const tip = toast('正在生成 ' + (kind === 'step203' ? 'STEP AP203' : kind.toUpperCase()) + ' 实体文件，整机可能要半分钟…');
       try {
-        const r = await fetch(`/api/cad?code=${code}&p=${encodeURIComponent(node.p)}&fmt=${ext}&name=${encodeURIComponent(base + '.' + ext)}`);
+        const r = await fetch(`/api/cad?code=${code}&p=${encodeURIComponent(node.p)}&fmt=${fmt}&name=${encodeURIComponent(nm + '.' + ext)}`);
         if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || r.status); }
-        save(await r.blob(), base + '.' + ext);
+        save(await r.blob(), nm + '.' + ext);
       } finally { tip.remove(); }
       return;
     }
