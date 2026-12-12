@@ -18,7 +18,7 @@ from OCP.TopExp import TopExp_Explorer
 from OCP.TopAbs import TopAbs_EDGE, TopAbs_SOLID
 from OCP.TopoDS import TopoDS
 from OCP.BRepAdaptor import BRepAdaptor_Curve
-from OCP.GeomAbs import GeomAbs_Line
+from OCP.GeomAbs import GeomAbs_Line, GeomAbs_Circle
 from OCP.ShapeAnalysis import ShapeAnalysis_FreeBounds
 from OCP.TopTools import TopTools_HSequenceOfShape
 from OCP.GProp import GProp_GProps
@@ -67,7 +67,12 @@ def rtube(P):
             keep = fuse(keep, cyl((e['xc'], -a, e.get('zc', b / 2)), (0, 1, 0), e['R'], 2 * a))
             for bx, bz, br in e.get('bumps') or []: keep = fuse(keep, cyl((bx, -a, bz), (0, 1, 0), br, 2 * a))
         s = common(s, keep)
-    for h in P.get('holes') or []: s = cut(s, cyl((h['x'], -a, h.get('z', b / 2)), (0, 1, 0), h['d'] / 2, 2 * a))
+    for h in P.get('holes') or []:
+        s = cut(s, cyl((h['x'], -a, h.get('z', b / 2)), (0, 1, 0), h['d'] / 2, 2 * a))
+        if h.get('ch'):                                                 # 孔口 45° 倒角(装配时朝部件里面)
+            from OCP.BRepPrimAPI import BRepPrimAPI_MakeCone
+            sd = h.get('side', 1); y0 = sd * a / 2; r0 = h['d'] / 2 + h['ch']
+            s = cut(s, BRepPrimAPI_MakeCone(gp_Ax2(gp_Pnt(h['x'], y0 + sd * 0.01, h.get('z', b / 2)), gp_Dir(0, -sd, 0)), r0, h['d'] / 2 - 0.01, h['ch'] + 0.02).Shape())
     for h in P.get('zholes') or []: s = cut(s, cyl((h['x'], h.get('y', 0), -1), (0, 0, 1), h['d'] / 2, b + 2))   # 窄面上的通孔(上下两面穿通)
     for c in P.get('cuts') or []: s = cut(s, box(*c))
     for poly in P.get('xzcuts') or []: s = cut(s, xz_prism(poly, a))       # 侧面(XZ)多边形切口：斜切角、缺口
@@ -91,6 +96,16 @@ def yz_prism(poly, xr):
 def pipe(P):
     """圆管/轴套：外径 od、内径 id、长 L 沿局部 x，轴线在局部 y=z=0；chamfer 两端外倒角；steps: [{"x0","x1","od"}] 外圆台阶(车削后)"""
     s = cut(cyl((0, 0, 0), (1, 0, 0), P['od'] / 2, P['L']), cyl((-1, 0, 0), (1, 0, 0), P['id'] / 2, P['L'] + 2))
+    ch = P.get('ch')                                                    # 两端外圆倒角 [左, 右]（零件图 2*45° 等）
+    if ch:
+        mk = BRepFilletAPI_MakeChamfer(s); e = TopExp_Explorer(s, TopAbs_EDGE); n = 0
+        while e.More():
+            ed = TopoDS.Edge_s(e.Current()); c = BRepAdaptor_Curve(ed)
+            if c.GetType() == GeomAbs_Circle and abs(c.Circle().Radius() - P['od'] / 2) < 0.05:
+                x = c.Circle().Location().X(); d = ch[0] if abs(x) < 0.05 else (ch[1] if abs(x - P['L']) < 0.05 else 0)
+                if d: mk.Add(d, ed); n += 1
+            e.Next()
+        if n: s = mk.Shape()
     for st in P.get('steps') or []:
         ring = cut(cyl((st['x0'], 0, 0), (1, 0, 0), P['od'] / 2 + 1, st['x1'] - st['x0']), cyl((st['x0'] - 1, 0, 0), (1, 0, 0), st['od'] / 2, st['x1'] - st['x0'] + 2))
         s = cut(s, ring)
@@ -203,8 +218,27 @@ def make_part(no, P, dxfs):
             bb = Bnd_Box(); BRepBndLib.Add_s(s, bb); x0, y0, _, x1, y1, _ = bb.Get()
             if abs((x1 - x0) - P['x_len']) > abs((y1 - y0) - P['x_len']): s = place(s, {'pos': [y1 - y0, 0, 0], 'axes': ['+Y', '-X', '+Z']})
         for h in P.get('holes') or []: s = cut(s, cyl((h['x'], h['y'], -1), (0, 0, 1), h['d'] / 2, P['t'] + 2))
+        for hc in P.get('hole_ch') or []:                                # 孔口 45° 坡口(焊轴套)：DXF 孔 d_from 在 top 面扩到 to
+            from OCP.BRepPrimAPI import BRepPrimAPI_MakeCone
+            cs, _ = dxf_circles(f, P.get('raw_xy')); c = min(cs, key=lambda q: abs(q[2] - hc['d_from'])); w = (hc['to'] - c[2]) / 2
+            z0 = P['t'] + 0.01 if hc.get('face', 'top') == 'top' else -0.01; dz = -1 if hc.get('face', 'top') == 'top' else 1
+            s = cut(s, BRepPrimAPI_MakeCone(gp_Ax2(gp_Pnt(c[0], c[1], z0), gp_Dir(0, 0, dz)), hc['to'] / 2 + 0.01, c[2] / 2 - 0.01, w + 0.02).Shape())
         for c in P.get('cuts') or []: s = cut(s, box(*c))                 # 成品加工：减薄、开槽
         for c in P.get('yzcuts') or []: s = cut(s, yz_prism(c['poly'], c['x']))   # 沿 x 的倒角(截面三角形)
+        er = P.get('edge_r')                                             # 外轮廓棱边倒圆(两面)：{"r", "xmin"(只倒 x 大于它的区域), "skip_r"(不倒的圆，如镗孔)}
+        if er:
+            from OCP.BRep import BRep_Tool
+            from OCP.TopExp import TopExp
+            mf = BRepFilletAPI_MakeFillet(s); e = TopExp_Explorer(s, TopAbs_EDGE); n = 0
+            while e.More():
+                ed = TopoDS.Edge_s(e.Current()); v1 = BRep_Tool.Pnt_s(TopExp.FirstVertex_s(ed)); v2 = BRep_Tool.Pnt_s(TopExp.LastVertex_s(ed))
+                c = BRepAdaptor_Curve(ed); mid = c.Value((c.FirstParameter() + c.LastParameter()) / 2)
+                face_z = all(abs(q.Z() - z0) < 1e-3 for q in (v1, v2, mid) for z0 in [round(v1.Z(), 3)]) and round(v1.Z(), 3) in (0.0, round(P['t'], 3))
+                on_skip = any(abs(math.hypot(mid.X() - sk[0], mid.Y() - sk[1]) - sk[2]) < 0.5 for sk in er.get('skip', []))
+                if face_z and not on_skip and min(v1.X(), v2.X(), mid.X()) > er.get('xmin', -1e9): mf.Add(er['r'], ed); n += 1
+                e.Next()
+            try: s = mf.Shape() if n else s
+            except Exception as ex: print('  倒圆失败', no, repr(ex)[:80])
         return unify(s)
     if k == 'box':
         s = plate_box(P)
@@ -277,6 +311,33 @@ def clash(S, items, report, notes, tol=50.0):
                     if '三维干涉' not in notes.get(x, ''): notes[x] = notes.get(x, '') + '；【待确认】三维干涉：与 %s %s 重叠 %.0f mm³，位置或外形待核对' % (y, zh.get(y, ''), v)
     print('  干涉自检 %s：%d 个实体，%d 处干涉' % (S['code'], len(items), n))
 
+def order_params(R, code, no, g):
+    """按本订单图纸修正零件参数：车削件内孔读本订单零件图(同号零件各订单图纸可能不同)，和别的订单不一致记【待确认】"""
+    if g.get('type') == 'pipe':                                 # 车削件内孔按本订单零件图读(同号零件各订单图纸可能不同)
+        bo = drawing_bore('%s/out/drawing/%s/%s.pdf' % (R, code, no))
+        ok = lambda v: v and g['od'] * 0.3 < v < g['od']                   # 读到的内孔要合理(文字块可能被拆开)
+        bo = bo if ok(bo) else None
+        if bo and abs(bo - g['id']) > 0.05: g = dict(g, id=bo, why=re.sub(r'内孔 Ø[\d.]+', '内孔 Ø%g' % bo, g.get('why', '')))
+        others = {}
+        for f in glob.glob('%s/projects/*/out/drawing/*/%s.pdf' % (RKM, no)):
+            oc = f.split('/')[-2]
+            if oc != code: v = drawing_bore(f); others[oc] = v if ok(v) else None
+        diff = {oc: v for oc, v in others.items() if v and bo and abs(v - bo) > 0.05}
+        if diff: g = dict(g, why=g.get('why', '') + '；【待确认】同号零件图纸内孔不一致：本订单 Ø%g，%s' % (round(bo - 0.2, 2), '，'.join('订单 %s 为 Ø%g' % (oc, round(v - 0.2, 2)) for oc, v in diff.items())))
+    return g
+
+def drawing_bore(pdf):
+    """车削件零件图上的内孔(数字后面紧跟 +0.30/+0.10 这种公差) → 中值；读不到返回 None"""
+    try:
+        import fitz
+        sp = [x['text'].strip() for b in fitz.open(pdf)[0].get_text('dict')['blocks'] for l in b.get('lines', []) for x in l['spans']]
+        sp = [x for x in sp if x and x not in ('+', '-')]                 # 公差的正负号是单独的文字块
+    except Exception: return None
+    for i in range(1, len(sp) - 1):
+        if re.fullmatch(r'0\.30?', sp[i]) and re.fullmatch(r'0\.10?', sp[i + 1]) and re.fullmatch(r'\d+(\.\d+)?', sp[i - 1]):
+            return float(sp[i - 1]) + 0.2
+    return None
+
 def solid_of(s):
     """布尔运算结果是 COMPOUND；只有一个实体时取出实体本身(STEP 里名字才挂得上)"""
     e = TopExp_Explorer(s, TopAbs_SOLID); out = []
@@ -320,6 +381,7 @@ def main(code):
             if P is None: report.append('部件 %s 规格里的零件 %s 不在本订单 BOM' % (S['code'], no)); continue
             g = lib.get(no)
             if not g: report.append('零件 %s %s 没有几何参数' % (no, P['zh'])); continue
+            g = order_params(R, code, no, g)
             if no not in cache: cache[no] = make_part(no, g, dxfs)
             insts = it.get('inst') or [it]
             notes[P['path']] = '零件：%s；装配(部件 %s)：%s' % (g.get('why', ''), S['code'], it.get('why', ''))

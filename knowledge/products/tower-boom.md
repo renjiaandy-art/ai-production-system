@@ -90,6 +90,14 @@ Data is kept outside git, in `projects/_cfg`:
   - **Name unnamed parts by function and material** (pivot plate, link tube).
   - **Link-tube ends follow the laser drawing.** A big arc R100/R105 passes through the tube tip, and some ends carry two R10 bumps (centre 44.24 from the pivot, ±40.54). The Ø15 through-holes on the narrow faces are measured from the tube ends (`arcends`, `zholes`).
   - **Use exact DXF extents (`fast=False`).** The fast bounding box overstates arcs by several mm; one plate read 748.2 instead of 745.5.
+- **Project and compare before reporting (`pipe/tb_compare.py`, engineer rule 12-12).** Every modelled part is projected (front, top, side, iso) and placed next to the original drawing, one page per part. Missing lines show up at once. The first full pass found:
+  - a missing groove and R2 edge rounds (pivot plate);
+  - wrong bores and missing 2×45° end chamfers on every bushing;
+  - a Ø64 plug-weld hole in a tube;
+  - a 45° weld bevel on a cylinder-attach plate's hole;
+  - a 5×45° hole chamfer.
+- **Prefer the factory drawing (`…（工厂）.pdf`) over the JLG drawing.** It is the finished part the shop makes, with grooves and edge rounds that the JLG drawing may lack.
+- **Read the same part number per order.** Drawings with the same part number and revision can differ between orders (bushing bore Ø59 in two orders, Ø61 in a third). Bores are read from each order's own drawing (`order_params`), and differences go to the issue list.
 - **Keep DXF coordinates (`raw_xy`) when the DXF origin means something:** an arc centre, a hole centre or the plate centre. Placement then becomes a plain rotation about that point.
 
 ## Open
