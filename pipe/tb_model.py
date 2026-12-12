@@ -218,6 +218,11 @@ def make_part(no, P, dxfs):
             bb = Bnd_Box(); BRepBndLib.Add_s(s, bb); x0, y0, _, x1, y1, _ = bb.Get()
             if abs((x1 - x0) - P['x_len']) > abs((y1 - y0) - P['x_len']): s = place(s, {'pos': [y1 - y0, 0, 0], 'axes': ['+Y', '-X', '+Z']})
         for h in P.get('holes') or []: s = cut(s, cyl((h['x'], h['y'], -1), (0, 0, 1), h['d'] / 2, P['t'] + 2))
+        for hc in P.get('hole_cone') or []:                              # 整孔锥形(工程师 12-12：油缸耳板大孔是通的锥孔)：DXF 毛坯孔补实，再从 d0(底面) 到 d1(顶面) 切锥孔
+            from OCP.BRepPrimAPI import BRepPrimAPI_MakeCone
+            cs, _ = dxf_circles(f, P.get('raw_xy')); c = min(cs, key=lambda q: abs(q[2] - hc['d_from'])); t_ = P['t']
+            s = fuse(s, cyl((c[0], c[1], 0), (0, 0, 1), c[2] / 2 + 0.5, t_)); k_ = (hc['d1'] - hc['d0']) / 2 / t_
+            s = cut(s, BRepPrimAPI_MakeCone(gp_Ax2(gp_Pnt(c[0], c[1], -1), gp_Dir(0, 0, 1)), hc['d0'] / 2 - k_, hc['d1'] / 2 + k_, t_ + 2).Shape())
         for hc in P.get('hole_ch') or []:                                # 孔口 45° 坡口(焊轴套)：DXF 孔 d_from 在 top 面扩到 to
             from OCP.BRepPrimAPI import BRepPrimAPI_MakeCone
             cs, _ = dxf_circles(f, P.get('raw_xy')); c = min(cs, key=lambda q: abs(q[2] - hc['d_from'])); w = (hc['to'] - c[2]) / 2

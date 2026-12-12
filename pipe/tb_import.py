@@ -145,7 +145,7 @@ def cut_sheet(f, out, P, raw, S, code):
     extra = [x for x in (P.get('remark') or '').split('；') if x.startswith(('尺寸不闭合', '板厚按零件图'))]
     if g.get('type') == 'box': note = '小件，用边角料开料：DXF 由系统按零件图 %s 补出%s；切后攻丝' % (P['code'], '(孔为螺纹底孔)' if g.get('holes') else '')
     if g.get('type') == 'sheet': note = '展开料：激光切割，导入 DXF 按 1:1 下料，板厚 %g；切割后按零件图折弯(%s)' % (raw['H'], g.get('bend', ''))
-    elif g.get('bore') or g.get('cuts'): note = '毛坯料：激光/火焰切割，导入 DXF 按 1:1 下料，板厚 %g；成品机加工见零件图' % raw['H']
+    elif g.get('bore') or g.get('cuts') or g.get('hole_cone'): note = '毛坯料：激光/火焰切割，导入 DXF 按 1:1 下料，板厚 %g；成品机加工见零件图' % raw['H']
     base = note or '激光切割，导入 DXF 按 1:1 下料，板厚 %g；外形以 DXF 为准' % raw['H']
     note = '；'.join(['下料尺寸 %s×%g' % ('×'.join('%g' % v for v in ds if v) or raw.get('size', ''), raw['H'])] + extra + [base])
     if sxdraw.available():
@@ -307,7 +307,7 @@ def main(src):
                 shutil.copy(dx['f'], '%s/%s.dxf' % (PD, pn)); cut_sheet(dx['f'], '%s/%s.pdf' % (PD, pn), P, raw, S, code); shutil.copy(dx['f'], '%s/out/dxf/%s' % (R, dx['name'].rsplit('.', 1)[0] + '.DXF'))
                 prod[pn] = {'files': [{'f': pn, 'label': '切割图 %s' % raw['size'], 'qty': P['qty'], 'scale': '', 'size': '', 'cut': True}], 'kind': 'plate', 'notes': ['客户切割 DXF：' + dx['name'] + ('(本订单资料里没有，借用 %s 同零件号的)' % dx['borrowed'] if dx.get('borrowed') else '')], 'warn': [], 'src': dx['name'], 'v': 1}
                 g = LIB.get(P['code'], {})
-                if (g.get('type') == 'sheet' or g.get('bore') or g.get('cuts')) and P['code'] in dwg:   # 折弯件/机加工件：第二页附客户零件图(折弯、镗孔、倒角按原图)
+                if (g.get('type') == 'sheet' or g.get('bore') or g.get('cuts') or g.get('hole_cone')) and P['code'] in dwg:   # 折弯件/机加工件：第二页附客户零件图(折弯、镗孔、倒角按原图)
                     import sxdraw; sxdraw.own_copy(dwg[P['code']], '%s/%s-2.pdf' % (PD, pn), code, S['code'], P['qty'])   # 一项目一号
                     prod[pn]['files'].append({'f': pn + '-2', 'label': ('折弯图' if g.get('type') == 'sheet' else '机加工图') + '(客户零件图)', 'qty': P['qty'], 'scale': '', 'size': '', 'cut': False, 'nodxf': True})
                     prod[pn]['notes'].append(('激光下料后按客户零件图折弯' if g.get('type') == 'sheet' else '下料后按客户零件图机加工(成品尺寸见第二页)'))
