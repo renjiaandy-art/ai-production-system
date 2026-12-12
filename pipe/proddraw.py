@@ -11,7 +11,7 @@ info: name, dno, mat, t, qty, kg, fold{deg}, notes_extra, find(件号)
 - 倒角：n-C 值 引出到倒角；圆角 n-R；斜边两直角边入链，角度加括号作参考
 - 折弯件：展开图上折弯线+“上/下 角度 R”，旁边画折弯图(成形截面)标各边外形尺寸和角度
 """
-import os, sys, json, math, collections
+import os, sys, json, math, collections, re
 import ezdxf
 import numpy as np
 from ezdxf.enums import TextEntityAlignment
@@ -87,7 +87,7 @@ class Sheet:
     def __init__(self, size='A3'):
         self.size = size; self.PW, self.PH = {'A3': (420.0, 297.0), 'A2': (594.0, 420.0), 'A1': (841.0, 594.0), 'A0': (1189.0, 841.0)}[size]; self.TB = (self.PW - 195, 5.0, self.PW - 5, 61.0)
         d = self.doc = ezdxf.new('R2010', setup=True); self.m = d.modelspace(); self.occ = Occ()
-        d.styles.add('CN', font='simhei.ttf')
+        st_ = d.styles.add('CN', font='gbenor.shx'); st_.dxf.bigfont = 'gbcbig.shx'   # 字体(RJ 12-12：要纤细清晰)：DXF 用 CAD 国标细线字体，PDF 渲染用 pipe/fonts/SXThin.ttf(黑体细 + 补 Ø↧ 字形，装在 /Library/Fonts)
         # 国标图线(GB/T 4457.4-2002、GB/T 17450、GB/T 14665-2012)：粗:细 = 2:1；A0/A1 用 0.7/0.35，A2~A4 用 0.5/0.25
         # 粗实线=可见轮廓；细实线=尺寸线/尺寸界线/引出线/剖面线；细虚线=不可见轮廓；细点画线=中心线/对称线/轴线；细双点画线=相邻件/折弯线
         thick, thin = (70, 35) if size in ('A0', 'A1') else (50, 25)
@@ -97,7 +97,7 @@ class Sheet:
         # 图层颜色按 GB/T 14665：粗实线 白(7)，细实线 绿(3)，虚线 黄(2)，点画线 红(1)，双点画线 粉红(6)
         for n, lw, col, lt in (('OUT', thick, 7, 'CONTINUOUS'), ('THIN', thin, 3, 'CONTINUOUS'), ('CENTER', thin, 1, 'GB_CENTER'), ('HIDDEN', thin, 2, 'GB_HIDDEN'),
                                ('DIM', thin, 3, 'CONTINUOUS'), ('FRAME', thick, 7, 'CONTINUOUS'), ('TEXT', thin, 3, 'CONTINUOUS'), ('BEND', thin, 6, 'GB_PHANTOM'),
-                               ('WELD', thick, 7, 'CONTINUOUS'), ('LEAD', 18, 5, 'CONTINUOUS')):     # 引线：比尺寸线还细，蓝色(工程师 12-08)
+                               ('WELD', thick, 7, 'CONTINUOUS'), ('LEAD', 18, 5, 'CONTINUOUS'), ('NODE', thin, 1, 'CONTINUOUS')):   # NODE：节点(局部放大)圈和字母，红色(RJ 12-12)     # 引线：比尺寸线还细，蓝色(工程师 12-08)
             d.layers.add(n, lineweight=lw, color=col, linetype=lt)
         self.tocc = []; self.lsegs = []; self.nogo = []                                # 已放的文字/符号框、已画的引线段(引线不压字、字不压引线)
         d.header['$LTSCALE'] = 1.0; d.header['$CELTSCALE'] = 1.0; d.header['$LWDISPLAY'] = 1
@@ -252,6 +252,27 @@ class Sheet:
                     self.m.add_circle(at, 0.6, dxfattribs={'layer': 'LEAD'})
                     self.circle((cx, cy), r, 'DIM'); self.text(str(n), cx, cy, h=3.5, occ=False); self.lead_commit(pts, box); return (cx, cy)
         return None
+    def node(self, c, r, nm, away=None):
+        """节点(局部放大)标记(RJ 12-12)：红色细实线圆圈住节点，引线从圆上拉出，末端小圆圈里写字母；放大图图名用同一字母、同色"""
+        self.circle(c, r, 'NODE'); rl = 3.2
+        angs = [45, 135, -45, -135, 60, 120, -60, -120, 30, 150, -30, -150, 80, 100, -80, -100]
+        if away: a0 = math.degrees(math.atan2(away[1], away[0])); angs.sort(key=lambda a: min(abs(a - a0) % 360, 360 - abs(a - a0) % 360))
+        for R in (7, 11, 16, 22, 30):
+            for a in angs:
+                ca, sa = math.cos(math.radians(a)), math.sin(math.radians(a))
+                p0 = (c[0] + r * ca, c[1] + r * sa); lc = (c[0] + (r + R + rl) * ca, c[1] + (r + R + rl) * sa)
+                bx = (lc[0] - rl - 0.5, lc[1] - rl - 0.5, lc[0] + rl + 0.5, lc[1] + rl + 0.5)
+                if not (28 < bx[0] and bx[2] < self.PW - 7 and 8 < bx[1] and bx[3] < self.PH - 8) or (bx[2] > self.TB[0] and bx[1] < self.TB[3] + 2): continue
+                p1 = (c[0] + (r + R) * ca, c[1] + (r + R) * sa)
+                if self.occ.hit(*bx, pad=0.6) or not self.lead_ok([p0, p1], bx): continue
+                self.line(p0, p1, 'NODE'); self.circle(lc, rl, 'NODE'); self.text(nm, lc[0], lc[1], h=3.5, layer='NODE', occ=False)
+                self.lead_commit([p0, p1], bx); self.occ.add(*bx); self.tocc.append(bx); return lc
+        lc = (c[0] + r * 0.75 + 4, c[1] + r * 0.75 + 4); self.circle(lc, rl, 'NODE'); self.text(nm, lc[0], lc[1], h=3.5, layer='NODE', occ=False); return lc
+    def node_title(self, nm, rest, x, y, h=3.5):
+        """放大图图名：字母(红，圆圈) + 比例"""
+        w = tw(rest, h) + 7.5; x0 = x - w / 2
+        self.circle((x0 + 3.2, y), 3.2, 'NODE'); self.text(nm, x0 + 3.2, y, h=3.5, layer='NODE', occ=False)
+        self.text(rest, x0 + 7.5, y, h=h, align='MIDDLE_LEFT')
     def wave(self, x, y0, y1, amp=1.2):
         """断裂线(波浪线)"""
         n = 24; pts = [(x + amp * math.sin(i / n * 2 * math.pi * 1.5), y0 + (y1 - y0) * i / n) for i in range(n + 1)]
@@ -314,12 +335,24 @@ class Sheet:
         from ezdxf.addons.drawing.matplotlib import MatplotlibBackend
         from ezdxf.addons.drawing.config import Configuration, BackgroundPolicy, ColorPolicy, LineweightPolicy
         fig = plt.figure(figsize=(self.PW / 25.4, self.PH / 25.4)); ax = fig.add_axes([0, 0, 1, 1]); ax.set_axis_off()
-        for ly in self.doc.layers:                                     # PDF：引线蓝色区分，其余黑色(DXF 里仍是国标颜色)
+        for ly in self.doc.layers:                                     # PDF：引线蓝、尺寸绿、节点红(RJ 12-12：标注用不同颜色)，其余黑色(DXF 里仍是国标颜色)
             ly.color = 5 if ly.dxf.name == 'LEAD' else 7
+            if ly.dxf.name == 'DIM': ly.rgb = (0, 128, 0)
+            if ly.dxf.name == 'NODE': ly.rgb = (215, 0, 0)
+        st_ = self.doc.styles.get('CN'); st_.dxf.font = 'SXThin.ttf'; st_.dxf.bigfont = ''
         cfg = Configuration(background_policy=BackgroundPolicy.WHITE, color_policy=ColorPolicy.COLOR, lineweight_policy=LineweightPolicy.ABSOLUTE, lineweight_scaling=72 / 25.4, min_lineweight=0.3)   # 线宽 mm→pt(之前全画成 0.25，粗实线没体现，RJ 12-09)
         Frontend(RenderContext(self.doc), MatplotlibBackend(ax), config=cfg).draw_layout(self.m, finalize=False)
         ax.set_xlim(0, self.PW); ax.set_ylim(0, self.PH); ax.set_aspect('equal')
         fig.savefig(base + '.pdf'); plt.close(fig)
+
+def pack_cols(ann, AH):
+    """附图(折弯图/放大图/孔位表)竖着排在主视图右边，一列放不下就排第二列(12-12：节点多时不缩主视图比例) → [(dx, dy_top)], 总宽, 最高列高"""
+    pos = []; cols = [[0.0, 0.0, 0.0]]                                   # 每列：起点 x、已用高、列宽
+    for _, aw, ah in ann:
+        c = cols[-1]
+        if c[1] > 0 and c[1] + ah > AH: cols.append([c[0] + c[2], 0.0, 0.0]); c = cols[-1]
+        pos.append((c[0], c[1])); c[1] += ah; c[2] = max(c[2], aw)
+    return pos, sum(c[2] for c in cols), max(c[1] for c in cols)
 
 def notes_h(notes):
     n = sum(1 + int(tw('%d. %s' % (i + 1, s), 2.5) // 170) for i, s in enumerate(notes))
@@ -359,6 +392,10 @@ class DimSet:
     def layout(self, V, W, H):
         """→ 每个尺寸的层号；返回各边占用深度(mm)"""
         depth = dict(b=0.0, t=0.0, l=0.0, r=0.0); lv = collections.defaultdict(list)
+        anc = collections.defaultdict(set)                                # 去重复尺寸(12-12)：两端都已从定位边直接标出的链段是多余尺寸
+        for it in self.items:
+            if it['a'] < 0.05: anc[it['side'] in 'bt'].add(round(it['b'], 1))
+        self.items = [it for it in self.items if not (it['prio'] == 0 and it['a'] > 0.05 and round(it['a'], 1) in anc[it['side'] in 'bt'] and round(it['b'], 1) in anc[it['side'] in 'bt'])]
         for it in sorted(self.items, key=lambda i: (i['prio'], i['b'] - i['a'])):
             s = it['side']; pa = V.u(it['a']) if s in 'bt' else it['a'] / V.S; pb = V.u(it['b']) if s in 'bt' else it['b'] / V.S
             w = tw(it['text']) + 1.6; L = pb - pa
@@ -478,6 +515,11 @@ def pcd_of(pts):
     cx = sum(p[0] for p in pts) / len(pts); cy = sum(p[1] for p in pts) / len(pts)
     rs = [math.hypot(p[0] - cx, p[1] - cy) for p in pts]; R = sum(rs) / len(rs)
     if R < 5 or max(abs(r - R) for r in rs) > max(0.3, 0.004 * R): return None
+    an_ = sorted(math.degrees(math.atan2(p[1] - cy, p[0] - cx)) % 360 for p in pts); gp_ = [b_ - a_ for a_, b_ in zip(an_, an_[1:])] + [360 - an_[-1] + an_[0]]
+    if max(gp_) > 1.6 * 360 / len(pts) or min(gp_) < 0.35 * 360 / len(pts): return None                     # 分布圆上的孔大致均布；挤在一边的(梯形 4 孔也共圆)不是 PCD(12-12：机壳误出 PCD Ø1826)
+    if len(pts) == 3:                                                  # 3 个点总在一个圆上：只有均布(120°)才算 PCD(12-12：机壳 3 个散孔被误判成 PCD Ø1826)
+        an = sorted(math.degrees(math.atan2(p[1] - cy, p[0] - cx)) % 360 for p in pts); gaps = [an[1] - an[0], an[2] - an[1], 360 - an[2] + an[0]]
+        if max(abs(g - 120) for g in gaps) > 3: return None
     if len(pts) == 4:                                                  # 4 孔矩形阵列也在一个圆上：只有正方形才按 PCD
         xs = cluster([p[0] for p in pts], 0.5); ys = cluster([p[1] for p in pts], 0.5)
         if len(xs) == 2 and len(ys) == 2 and abs((xs[1] - xs[0]) - (ys[1] - ys[0])) > 0.5: return None
@@ -508,6 +550,10 @@ def arcs_of(ring, maxseg=30.0):
             if not c or c[2] > 600 or max(abs(math.dist(p, c[:2]) - c[2]) for p in seq) > 0.25: break
             sg = [turn(k) for k in range(i, j - 1)]
             if not (all(x > 0 for x in sg) or all(x < 0 for x in sg)): break
+            def _ang(k):
+                p0, p1, p2 = pts[k % n], pts[(k + 1) % n], pts[(k + 2) % n]
+                a1 = math.atan2(p1[1] - p0[1], p1[0] - p0[0]); a2 = math.atan2(p2[1] - p1[1], p2[0] - p1[0]); return abs((a2 - a1 + math.pi) % (2 * math.pi) - math.pi)
+            if any(_ang(k) > math.radians(50) for k in range(i, j - 1)): break      # 直角拐(矩形缺口四角共圆)不是圆弧(12-12：1.3 侧边 26×6 缺口被当成 R13.5)
             best = (j, c); j += 1
         ok3 = False
         if best and best[0] - i == 2:                                   # 3 点的小圆弧：两段都短，半径是常用值
@@ -717,7 +763,7 @@ def dense_clusters(pts, S, W, H):
         tight = min([b - a for a, b in zip(xs, xs[1:])] + [b - a for a, b in zip(ys, ys[1:])] + [1e9]) / S
         x0, y0, x1, y1 = min(xs), min(ys), max(xs), max(ys)
         if tight > 7 or max(x1 - x0, y1 - y0) / S > 60: continue
-        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2; r = max(math.hypot(x1 - x0, y1 - y0) / 2 * 1.25, 6 * S)
+        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2; r = max(math.hypot(x1 - x0, y1 - y0) / 2 * 1.4, 3 * S)   # 节点圈只圈住缺口本身(12-12：圈太大放大图比例上不去、主图被挤小)
         out.append((grp, cx, cy, r))
     out.sort(key=lambda c: -len(c[0]))
     res = []
@@ -1128,7 +1174,7 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
         elif len(xsg) + len(ysg) > 36:
             st_ = stagger(pts)
             if st_:                                                     # 孔阵(工程师 12-09)：第一排第一个孔到外边 + 相邻孔距 + 第二排首孔相对位置 + 排数/每排个数，不出坐标表
-                feat_pts.append(st_['h1']); arrays.append(st_)
+                st_['box'] = (min(p[0] for p in pts), min(p[1] for p in pts), max(p[0] for p in pts), max(p[1] for p in pts)); feat_pts += [st_['h1'], (st_['box'][0], st_['box'][1])]; arrays.append(st_)
                 notes_extra.append('%d-Ø%s 孔阵：%s共 %d 排，%s；排内孔距 %s，排距 %s；第一排第一个孔位置见尺寸，孔距见放大图' % (
                     n, fmt(d), '交错排列，' if st_['stag'] else '', st_['R'], ('单数排 %d 个、双数排 %d 个' % st_['counts']) if st_['counts'][0] != st_['counts'][1] else ('每排 %d 个' % st_['counts'][0]), fmt(st_['p']), fmt(st_['py'])))
             else: table += [(x, y, d) for x, y in pts]
@@ -1272,12 +1318,25 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
         notes = []; notes_extra = ['本张为展开图(下料用)：只标外形和折弯线位置；孔位、孔径和技术要求见第1张折弯图']
     elif sel == 'A':
         local = [l for l in local if l[0] != 'holes']; pat = []; table = []; arrays = []
-        hole_lab = [(max([p for p in grp_pts.get(l, [at]) if p in flset] or [at], key=lambda p: p[0] + p[1]), d, l) for at, d, l in hole_lab if any(p in flset for p in grp_pts.get(l, []))]
+        hole_lab = [(max([p for p in grp_pts.get(l, [at]) if p in flset] or [at], key=lambda p: p[0] + p[1]), d, re.sub(r'^\d+-', '%d-' % sum(1 for p in grp_pts.get(l, []) if p in flset), l) if sum(1 for p in grp_pts.get(l, []) if p in flset) > 1 else re.sub(r'^\d+-', '', l)) for at, d, l in hole_lab if any(p in flset for p in grp_pts.get(l, []))]   # 第1张只引方孔法兰孔：数量按法兰孔数(12-12：23-Ø10.5 应为 10-Ø10.5)
         notes_extra.append('圆孔位置尺寸见第2张(孔位图)')
     else:
-        local = [l for l in local if l[0] == 'holes']
-        hole_lab = [(max([p for p in grp_pts.get(l, [at]) if p not in flset] or [at], key=lambda p: p[0] + p[1]), d, l) for at, d, l in hole_lab]
-        notes = []; notes_extra = ['本张为孔位图：只标圆孔位置和孔径；外形、开口、折弯尺寸及技术要求见第1张']
+        # 孔位图(RJ 12-12)：选一条定位边(横、竖各一)，孔先标到定位边，其余标孔到孔(链式)，减少重叠；孔径按就近成组分别引出
+        local = []; pat = []
+        hp_ = [(x, y, r) for x, y, r in circles if (x, y) not in flset]
+        cl2 = []
+        for x, y, r in sorted(hp_):
+            hit = [c for c in cl2 if any(math.dist((x, y), (q[0], q[1])) <= Tg for q in c)]
+            cl2 = [c for c in cl2 if c not in hit] + [[(x, y, r)] + [q for c in hit for q in c]]
+        hole_lab = []
+        for c in cl2:
+            byd = collections.defaultdict(list)
+            for x, y, r in c: byd[round(2 * r, 2)].append((x, y))
+            for d, pts in byd.items():
+                tol = STD['hole_tol']['default']; n = len(pts)
+                hole_lab.append((max(pts, key=lambda p: p[0] + p[1]), d, ('%d-Ø%s' % (n, fmt(d)) if n > 1 else 'Ø%s' % fmt(d)) + (' ' + tol if tol else '')))
+        info['_bdatum'] = hp_
+        notes = []; notes_extra = ['本张为孔位图：只标圆孔位置和孔径；孔位从定位边(%s)起标，其余为孔到孔；外形、开口、折弯尺寸及技术要求见第1张']
     keep = feature_xs(poly, circles, bends, ring, arc_pts, chamf)
     side_v = t > 0 and not bent and sel != 'B' and not pj
     R_in = info.get('bend_r') or STD['bend_r'].get(fmt(t)) or (t + 1)   # 折弯内 R 以原图/客户三维为准(工程师 12-09)，没有才按板厚表
@@ -1287,13 +1346,36 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
     symy = mirr(vx_, lambda p: (p[0], H - p[1])) and mirr(cs_, lambda p: (p[0], H - p[1]))
     rh_refs_ = [r_ for k_, r_, _ in local if k_ == 'rect_holes' and r_]
     edge_rect = [e for e in local if e[0] == 'rect' and not any(r_ in e[2] for r_ in rh_refs_)]   # 单独方孔：长宽放进外边尺寸链最里层(工程师 12-09：给 445 留出位置，外面的尺寸往外挪)
-    def build(det_excl):
+    def build(det_excl, det_dims=None):
         D = DimSet(); xs = dict(b={}, t={}); ys = dict(l={}, r={})
         for _, _, cs4 in edge_rect:
             ra0, rb0 = min(q[0] for q in cs4), min(q[1] for q in cs4); ra1, rb1 = max(q[0] for q in cs4), max(q[1] for q in cs4)
             sl = 'l' if ra0 <= W - ra1 else 'r'; sb = 'b' if rb0 <= H - rb1 else 't'
             D.add(sl, rb0, rb1, ra0 if sl == 'l' else ra1, ra0 if sl == 'l' else ra1, prio=-1); D.add(sb, ra0, ra1, rb0 if sb == 'b' else rb1, rb0 if sb == 'b' else rb1, prio=-1)
+        if sel == 'B' and info.get('_bdatum'):                          # 孔位图：定位边链式(见上)
+            hp_ = info['_bdatum']; mx = sorted(p[0] for p in hp_)[len(hp_) // 2]; my = sorted(p[1] for p in hp_)[len(hp_) // 2]
+            sx = 'b' if my < H / 2 else 't'; sy = 'l' if mx < W / 2 else 'r'; x0 = 0.0 if mx < W / 2 else W; y0 = 0.0 if my < H / 2 else H
+            kx = cluster([p[0] for p in hp_], 0.5); ky = cluster([p[1] for p in hp_], 0.5)
+            fx = {k: (min if sx == 'b' else max)((p for p in hp_ if abs(p[0] - k) < 0.6), key=lambda p: p[1])[1] for k in kx}
+            fy = {k: (min if sy == 'l' else max)((p for p in hp_ if abs(p[1] - k) < 0.6), key=lambda p: p[0])[0] for k in ky}
+            fx[x0] = None; fy[y0] = None
+            D.chain(sx, sorted(set([x0] + kx)), fx, W); D.chain(sy, sorted(set([y0] + ky)), fy, H)
+            D.add('b' if sx == 't' else 't', 0, W, 0.0 if sx == 't' else H, 0.0 if sx == 't' else H, prio=3); D.add('l' if sy == 'r' else 'r', 0, H, 0.0 if sy == 'r' else W, 0.0 if sy == 'r' else W, prio=3)
+            info['_bdesc'] = '%s边、%s边' % ('左' if x0 == 0 else '右', '下' if y0 == 0 else '上')
+            return D
         for side, a, b, f, txt in pat: D.add(side, a, b, f, f, txt, prio=1)      # 孔阵 n×p 先占位，链式里同一段不再重复
+        for st_ in (arrays if sel not in ('A', 'U') else []):          # 孔阵开孔范围(RJ 12-12：重标开孔范围)：最外孔心之间的总宽、总高(定位边到首孔见链式尺寸)
+            bx0, by0, bx1, by1 = st_['box']; nx_ = max(st_['counts']) - 1
+            D.add('t', bx0, bx1, by1, by1, '%d×%s=%s' % (nx_, fmt(st_['p']), fmt(round(nx_ * st_['p'], 1))) if abs(nx_ * st_['p'] - (bx1 - bx0)) < 0.6 else None, prio=2)
+            D.add('r', by0, by1, bx1, bx1, '%d×%s=%s' % (st_['R'] - 1, fmt(st_['py']), fmt(round((st_['R'] - 1) * st_['py'], 1))) if abs((st_['R'] - 1) * st_['py'] - (by1 - by0)) < 0.6 else None, prio=2)
+            D.add('l', 0.0, by0, None, bx0, prio=-1); D.add('b', 0.0, bx0, None, by0, prio=-1)     # 定位边(左、下)到首孔
+        for c_ in (det_dims or []):                                     # 侧边缺口(放大图节点)：缺口下沿直接标到下边定位边(RJ 12-12：缺口离定位边的距离)
+            g_ = c_[0]; xs_ = [p[0] for p in g_]; ys_ = [p[1] for p in g_]
+            if (min(xs_) < 0.5 or max(xs_) > W - 0.5) and min(ys_) > 0.5 and max(ys_) < H - 0.5:
+                sd_ = 'l' if min(xs_) < 0.5 else 'r'; D.add(sd_, 0.0, min(ys_), None, 0.0 if sd_ == 'l' else W, prio=-1)
+        if sel not in ('A', 'U'):                                       # 分布圆/大孔圆心：直接标到定位边(左边、下边)(RJ 12-12：Ø850 中心离定位边的距离)
+            for cx_, cy_, R_, d_, pts_ in pcds:
+                D.add('l', 0.0, cy_, None, cx_, prio=-1); D.add('b', 0.0, cx_, None, cy_, prio=-1)
         FP0 = [p for p in out_pts if p not in det_excl]
         if rnd: feat_ok = lambda p: math.hypot(p[0] - rnd[0], p[1] - rnd[1]) > 0.5   # 跟圆心同心的不再标到外边
         else: feat_ok = lambda p: True
@@ -1340,6 +1422,7 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
                 V = View(S, find_breaks(keep, W, max(80 * S, 0.12 * W), S))
                 if V.width(W) > AW - 54: continue
             dets = dense_clusters(out_pts, S, W, H) if len(out_pts) > 4 and sel != 'B' else []
+            if os.environ.get('SXDBG') and S == 10: print('DBG', sel, bool(pj), W, H, sorted(out_pts), [(round(c[1]), round(c[2])) for c in dets], [(round(x,1),round(y,1)) for x,y in list(poly.exterior.coords)][:40])
             for st_ in (arrays if sel != 'A' else []):                  # 孔阵：首孔、相邻孔、第二排首孔 → 放大图标孔距/错位
                 g_ = [st_['h1'], st_['h2'], st_['r2']]; xs_ = [q[0] for q in g_]; ys_ = [q[1] for q in g_]
                 dets.append((g_, (min(xs_) + max(xs_)) / 2, (min(ys_) + max(ys_)) / 2, max(math.hypot(max(xs_) - min(xs_), max(ys_) - min(ys_)) * 0.9, 3 * st_['p'])))
@@ -1352,7 +1435,10 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
                 if ext_ / S < 45 and len(fl_) >= 4: odets.append([e for e in local if e[0] == 'rect' and ref_ in e[2]] + [e_])
             odets_by[S] = odets
             excl = set(p for c in dets for p in c[0] if p not in (min(c[0]), min(c[0], key=lambda q: (q[1], q[0])))) - set(st_['h1'] for st_ in arrays)
-            D = build(excl); dep = D.layout(V, W, H)
+            for c in dets:                                               # 对称处同：另一侧那个缺口的拐点也不进主视图尺寸链(12-12：1316、514.5 这类杂尺寸)
+                if len(c) > 4:
+                    excl |= set(p for p in out_pts if math.dist(p, (W - c[1], c[2])) < c[3] or math.dist(p, (c[1], H - c[2])) < c[3])
+            D = build(excl, dets); dep = D.layout(V, W, H)
             lab_w = max([tw(l) + 10 for _, _, l in hole_lab] or [0])
             vw = dep['l'] + V.width(W) + dep['r'] + max(lab_w * 0.6, 8) + (6 + t / S + 12 if side_v else 0)
             vh = dep['b'] + H / S + dep['t'] + 12
@@ -1365,10 +1451,10 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
             for bw_, bh_ in bsz:
                 ann = []
                 if want_band and bw_: ann.append(('bend', bw_, bh_))
-                for c in dets: ann.append(('det', 72, 74))                      # 放大图之间留空(工程师 12-09：两个放大图挨太近容易读混)
-                for c in odets_by.get(S, []): ann.append(('odet', 105, 100))
+                for c in dets: ann.append(('det', 64, 62))                      # 放大图之间留空(工程师 12-09：两个放大图挨太近容易读混)
+                for c in odets_by.get(S, []): ann.append(('odet', 128, 118))    # 节点放大图格子放大(RJ 12-12：放大一点看得清楚)
                 if table: ann.append(('table', 46 * min(3, (len(table) + 39) // 40), min(200, 12 + 3.4 * min(40, len(table)))))
-                col_w = max([a[1] for a in ann] or [0]); col_h = sum(a[2] for a in ann); vh_ = vh + (0 if bw_ else bh_); band_by[S] = 0 if bw_ else bh_
+                _, col_w, col_h = pack_cols(ann, AH); vh_ = vh + (0 if bw_ else bh_); band_by[S] = 0 if bw_ else bh_
                 if vw + col_w <= AW and vh_ <= AH and col_h <= AH: best = (S, V, D, dep, vw, vh_, dets, ann, 'col'); break
                 row_w = sum(a[1] for a in ann); row_h = max([a[2] for a in ann] or [0])
                 if vw <= AW and vh_ + row_h <= AH and row_w <= AW: best = (S, V, D, dep, vw, vh_, dets, ann, 'row'); break
@@ -1384,7 +1470,7 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
         S = SCALES[-1]; V = View(S, find_breaks(keep, W, 0.1 * W)); D = build(set()); dep = D.layout(V, W, H); best = (S, V, D, dep, 300, 200, [], [], 'col')
     S, V, D, dep, vw, vh, dets, ann, mode = best
     sh = Sheet(size); pw = V.width(W); M = V.M; info['size'] = size
-    col_w = max([a[1] for a in ann] or [0]) if mode == 'col' else 0
+    col_w = pack_cols(ann, AH)[1] if mode == 'col' else 0; cpos = pack_cols(ann, AH)[0]
     row_h = max([a[2] for a in ann] or [0]) if mode == 'row' else 0
     free_w = AW - vw - col_w; free_h = AH - vh - row_h
     V.ox = 29 + dep['l'] + max(0, free_w) * 0.4
@@ -1445,8 +1531,7 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
     for x, y, r in circles:
         if any(a < x < b for a, b in brk): continue
         c = M(x, y); sh.circle(c, r / S)
-        if r / S > 2.2:
-            e = r / S + 1.5; sh.line((c[0] - e, c[1]), (c[0] + e, c[1]), 'CENTER'); sh.line((c[0], c[1] - e), (c[0], c[1] + e), 'CENTER')
+        e = max(r / S + 1.5, 2.0); sh.line((c[0] - e, c[1]), (c[0] + e, c[1]), 'CENTER'); sh.line((c[0], c[1] - e), (c[0], c[1] + e), 'CENTER')   # 每个孔都画中心线(RJ 12-12)
     for D_, pts in taps:
         for x, y in pts:
             if any(a < x < b for a, b in brk): continue
@@ -1533,9 +1618,10 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
     # ---- 附图：折弯图 / 局部放大 / 孔位表 ----
     if mode == 'col': cx0 = V.ox + pw + dep['r'] + (6 + t / S + 14 if side_v else 4) + max(0, free_w) * 0.2; cy = top_y
     else: cx0 = 29; cy = bot_y + row_h
-    names = iter(['I', 'II', 'III', 'IV', 'V', 'VI'])
-    for kind, aw, ah in ann:
-        if mode == 'col': box_ = (cx0, cy - ah, cx0 + aw, cy); cy -= ah
+    names = iter(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'])
+    cx00, cy00 = cx0, cy
+    for ia_, (kind, aw, ah) in enumerate(ann):
+        if mode == 'col': box_ = (cx00 + cpos[ia_][0], cy00 - cpos[ia_][1] - ah, cx00 + cpos[ia_][0] + aw, cy00 - cpos[ia_][1])
         else: box_ = (cx0, cy - ah, cx0 + aw, cy); cx0 += aw
         if kind == 'bend':
             if pj: bend_view(sh, pj['prof']['pos'], pj['prof']['L'], t, pj['prof']['degs'], pj['R'], box_, title='侧视图(截面)', geo3d=pj.get('g3'))
@@ -1552,8 +1638,9 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
                     for j, v in enumerate([str(c_ * per + i + 1), fmt(x), fmt(y), fmt(d)]): sh.text(v, xx + [3, 13, 25, 37][j], y0 - 6.5 - i * 3.4, 2.0)
     # 局部放大图按顺序画到预留格
     slots = []; oslots = []; cx0b = (V.ox + pw + dep['r'] + (6 + t / S + 14 if side_v else 4) + max(0, free_w) * 0.2) if mode == 'col' else 29; cyb = top_y if mode == 'col' else bot_y + row_h
-    for kind, aw, ah in ann:
-        if mode == 'col': bx_ = (cx0b, cyb - ah, cx0b + aw, cyb); cyb -= ah
+    cx0b0, cyb0 = cx0b, cyb
+    for ia_, (kind, aw, ah) in enumerate(ann):
+        if mode == 'col': bx_ = (cx0b0 + cpos[ia_][0], cyb0 - cpos[ia_][1] - ah, cx0b0 + cpos[ia_][0] + aw, cyb0 - cpos[ia_][1])
         else: bx_ = (cx0b, cyb - ah, cx0b + aw, cyb); cx0b += aw
         if kind == 'det': slots.append(bx_)
         if kind == 'odet': oslots.append(bx_)
@@ -1575,6 +1662,7 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
     if table: notes_extra.append('孔位坐标见孔位表(原点=左下角)，以下料图 DXF 为准')
     if rot: notes_extra.append('本图长边水平摆放')
     head = (['板厚 t=%s' % fmt(t)] if not bent else [])
+    if sel == 'B' and info.get('_bdesc'): notes_extra = [n_.replace('定位边(%s)', '定位边(%s)' % info['_bdesc']) for n_ in notes_extra]
     allnotes = head + notes + notes_extra
     try:
         if pj: fill_iso(sh, part_meshes(pj['src'], t, pj['prof']['degs']), notes_h(allnotes))
@@ -1588,14 +1676,11 @@ def opening_detail(sh, poly, circles, ents, nm, bx_, V, S, WH):
     pts = [p for _, _, ps in ents for p in ps]; xs = [p[0] for p in pts]; ys = [p[1] for p in pts]
     cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2; ext = max(max(xs) - min(xs), max(ys) - min(ys))
     r = 0.5 * math.hypot(max(xs) - min(xs), max(ys) - min(ys)) + 0.1 * ext + 6
-    q = V.M(cx, cy); sh.circle(q, r / S, 'THIN'); rr_ = r / S; wl = tw(nm, 3.5) + 1
-    for sx_, sy_ in ((1, 1), (-1, 1), (1, -1), (-1, -1)):                 # 字母放在圆外不压字、不压引线的一角
-        lx = q[0] + sx_ * (rr_ * 0.72 + 1.5) - (wl if sx_ < 0 else 0); ly = q[1] + sy_ * (rr_ * 0.72 + 1.5) - (3.5 if sy_ < 0 else 0); lb = (lx, ly, lx + wl, ly + 3.8)
-        if not any(not (lb[2] < b[0] or lb[0] > b[2] or lb[3] < b[1] or lb[1] > b[3]) for b in sh.tocc) and not any(_seg_box(a, c, lb, 0.3) for a, c in sh.lsegs): break
-    sh.text(nm, lx, ly, h=3.5, align='BOTTOM_LEFT'); sh.tocc.append(lb)
+    q = V.M(cx, cy); sh.node(q, r / S, nm)
     aw = bx_[2] - bx_[0]; ah = bx_[3] - bx_[1]
     Sd = next((s_ for s_ in SCALES if 2 * r / s_ <= min(aw, ah) - 46), SCALES[-1])
     if Sd >= S: Sd = SCALES[max(0, SCALES.index(S) - 1)]
+    while SCALES.index(Sd) > 0 and S / Sd < 2.4 and 2 * r / SCALES[SCALES.index(Sd) - 1] <= min(aw, ah) - 16: Sd = SCALES[SCALES.index(Sd) - 1]   # 节点要真放大(RJ 12-12：放大一点看得清楚)
     Vd = View(Sd); pcx, pcy = (bx_[0] + bx_[2]) / 2, (bx_[1] + bx_[3]) / 2 - 6
     Vd.ox = pcx - cx / Sd; Vd.oy = pcy - cy / Sd
     reg = Point(cx, cy).buffer(r, 64); g = poly.intersection(reg)
@@ -1610,20 +1695,20 @@ def opening_detail(sh, poly, circles, ents, nm, bx_, V, S, WH):
     for x, y, rr in circles:
         if math.dist((x, y), (cx, cy)) < r - rr:
             c_ = Vd.M(x, y); sh.circle(c_, rr / Sd); hin.append((x, y, rr))
-            if rr / Sd > 2.2: e = rr / Sd + 1.5; sh.line((c_[0] - e, c_[1]), (c_[0] + e, c_[1]), 'CENTER'); sh.line((c_[0], c_[1] - e), (c_[0], c_[1] + e), 'CENTER')
+            e = max(rr / Sd + 1.5, 2.0); sh.line((c_[0] - e, c_[1]), (c_[0] + e, c_[1]), 'CENTER'); sh.line((c_[0], c_[1] - e), (c_[0], c_[1] + e), 'CENTER')
     sh.occ.add(Vd.M(cx - r, cy - r)[0], Vd.M(cx - r, cy - r)[1], Vd.M(cx + r, cy + r)[0], Vd.M(cx + r, cy + r)[1])
     for e in ents:
         if e[0] == 'rect':
             c4 = e[2]; a = Vd.M(*c4[0]); b = Vd.M(*c4[3]); sh.nogo.append((min(a[0], b[0]), min(a[1], b[1]), max(a[0], b[0]), max(a[1], b[1])))
     n0 = len(sh.tocc); local_dims(sh, Vd, Sd, ents, (), WH, holes=hin)
     yt = max([b[3] for b in sh.tocc[n0:]] + [Vd.M(cx, cy + r)[1]])          # 放大图名称放在所有尺寸上面
-    sh.text(nm + '  ' + sc_txt(Sd), pcx, yt + 4, h=3)
+    sh.node_title(nm, sc_txt(Sd), pcx, yt + 5)
 
 
 def detail(sh, poly, circles, c, nm, bx_, V, S):
     """局部放大图：主视图上画细实线圆 + 字母，放大图里标这一处的全部尺寸(相对主视图保留的定位点)"""
     grp, cx, cy, r = c[:4]; same = len(c) > 4
-    q = V.M(cx, cy); sh.circle(q, r / S, 'THIN'); sh.text(nm, q[0] + r / S * 0.75 + 2, q[1] + r / S * 0.75 + 2, h=3.5, align='BOTTOM_LEFT')
+    q = V.M(cx, cy); sh.node(q, r / S, nm)
     aw = bx_[2] - bx_[0]; ah = bx_[3] - bx_[1]
     Sd = next((s for s in SCALES if 2 * r / s <= min(aw, ah) - 30), SCALES[0])
     if Sd >= S: Sd = SCALES[max(0, SCALES.index(S) - 1)]
@@ -1638,7 +1723,8 @@ def detail(sh, poly, circles, c, nm, bx_, V, S):
                 if abs(math.dist(p, (cx, cy)) - r) < 0.05 * r and abs(math.dist(q2, (cx, cy)) - r) < 0.05 * r: continue
                 sh.line(Vd.M(*p), Vd.M(*q2))
     for x, y, rr in circles:                                            # 放大图里不画边界圆(工程师 12-09)
-        if math.dist((x, y), (cx, cy)) < r - rr: sh.circle(Vd.M(x, y), rr / Sd)
+        if math.dist((x, y), (cx, cy)) < r - rr:
+            c_ = Vd.M(x, y); sh.circle(c_, rr / Sd); e = max(rr / Sd + 1.5, 2.0); sh.line((c_[0] - e, c_[1]), (c_[0] + e, c_[1]), 'CENTER'); sh.line((c_[0], c_[1] - e), (c_[0], c_[1] + e), 'CENTER')
     sh.occ.add(Vd.M(cx - r, cy - r)[0], Vd.M(cx - r, cy - r)[1], Vd.M(cx + r, cy + r)[0], Vd.M(cx + r, cy + r)[1])
     # 尺寸：x/y 链，起点 = 主视图上保留的定位点
     a0 = grp[0]; xs = sorted(set(cluster([p[0] for p in grp], 0.3))); ys = sorted(set(cluster([p[1] for p in grp], 0.3)))
@@ -1650,7 +1736,7 @@ def detail(sh, poly, circles, c, nm, bx_, V, S):
         D.add('b' if cy > poly.bounds[3] / 2 else 't', grp[0][0], grp[1][0], grp[0][1], grp[1][1], prio=2)
     D.chain('l' if cx > poly.bounds[2] / 2 else 'r', ys, fy, 0)
     dep = D.layout(Vd, 0, 0)
-    sh.text(nm + '  ' + sc_txt(Sd) + ('  (对称处同)' if same else ''), pcx, Vd.M(cx, cy + r)[1] + max(dep['t'] - LV1 + 3, 0) + 5, h=3)
+    sh.node_title(nm, sc_txt(Sd) + ('  (对称处同)' if same else ''), pcx, Vd.M(cx, cy + r)[1] + max(dep['t'] - LV1 + 3, 0) + 6)
     for it in D.items:                                                  # 尺寸线放在放大圆外侧
         s = it['side']; off = LV1 + it['lv'] * LVN
         if s in 'bt':
@@ -1787,14 +1873,13 @@ def bend_view(sh, pos, L, t, degs, R, area, marks=None, title='折弯图', overa
             if l_ < 18:
                 if runs_ and runs_[-1][1] == i - 1: runs_[-1][1] = i
                 else: runs_.append([i, i])
-        names_ = iter(['I', 'II', 'III', 'IV', 'V', 'VI']); seen_ = []
+        names_ = iter(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H']); seen_ = []
         for i0, i1 in runs_:
             vals = [round(outer[k], 1) for k in range(i0, i1 + 1)]
             twin = next((d_ for d_ in seen_ if d_['vals'] == vals[::-1] or d_['vals'] == vals), None)
             nm = twin['nm'] if twin else next(names_)
             vs = Q[i0:i1 + 2]; c_ = (sum(q[0] for q in vs) / len(vs), sum(q[1] for q in vs) / len(vs)); rr = max(math.dist(c_, q) for q in vs) + 5
-            sh.circle(c_, rr, 'THIN'); u_ = ((c_[0] - cen[0]), (c_[1] - cen[1])); ul = math.hypot(*u_) or 1
-            sh.text(nm, c_[0] + u_[0] / ul * (rr + 4), c_[1] + u_[1] / ul * (rr + 4), h=3.5)
+            u_ = ((c_[0] - cen[0]), (c_[1] - cen[1])); sh.node(c_, rr, nm, away=u_)
             skipseg.update(range(i0, i1 + 1)); skipv.update(k for k in range(i0, i1 + 2) if 0 < k < len(Q) - 1)
             if twin: twin['sym'] = True
             else: d_ = dict(i0=i0, i1=i1, nm=nm, vals=vals, sym=False); seen_.append(d_); dets.append(d_)
@@ -1914,13 +1999,10 @@ def profile_drawing(out_base, info):
     if L / S > avail:
         e = min(L * 0.3, max(70 * S, hh * 2.2 + 40 * S, max(abs(math.tan(math.radians(a))) * hh for a in ends) + 50 * S))
         brk = [(e, L - e)]
-    ph0 = info.get('holes') if k == 'flat' else None                     # 有孔：断开处放在首尾孔之间，两端的孔都看得见
+    ph0 = info.get('holes') if k == 'flat' else None                     # 有孔：不断开，所有孔都画出来(RJ 12-12：断开把中间的孔藏了，看着像漏孔)
     if ph0 and L / S > avail:
-        n0, p0 = int(ph0['n']), float(ph0['pitch']); x00 = (L - (n0 - 1) * p0) / 2; mg = min(45.0, p0 / 3)
-        if n0 > 1 and (x00 + mg) * 2 < L - 20:
-            e1, e2 = x00 + mg, L - x00 - mg
-            while (L - (e2 - e1)) / S > avail - 10 and S < 50: S = SCALES[SCALES.index(S) + 1]
-            brk = [(e1, e2)]
+        while L / S > 300 and S < 50: S = SCALES[SCALES.index(S) + 1]
+        brk = []
     V = View(S, brk, gap=6); pw = V.width(L)
     top = k == 'flat'                                                   # 扁钢加俯视图(看厚度/坡口)
     nh = notes_h(list(STD['tech_profile']) + (info.get('notes_extra') or []) + ['x'] * 2)
@@ -1993,7 +2075,15 @@ def profile_drawing(out_base, info):
         hv = info['h']; V2 = View(S, brk, gap=6); V2.ox = V.ox; V2.oy = V.oy - 30 - hv / S
         N = V2.M
         rf = (1.0 if hv <= 5 else 2.5); c = (hv - rf) / 2 if bevel else 0      # K 坡口：端头成锥形(工程师 12-08：之前画成凹槽是反的)
+        vb = bevel == 'V'
+        if vb: c = hv - rf                                              # V 形(单边)坡口：上面一侧 45°，下面留钝边(RJ 12-12：以原图为准，不做 K 形)
         for a, b in segs:
+            if vb:
+                a0 = (a if a else 0) + (c if not a else 0); b0 = b - (c if b == L else 0)
+                sh.line(N(a if a else 0, 0), N(b, 0)); sh.line(N(a0, hv), N(b0, hv))
+                if a == 0: sh.line(N(0, 0), N(0, rf))
+                if b == L: sh.line(N(L, 0), N(L, rf))
+                continue
             a0 = (a if a else 0) + (c if not a else 0); b0 = b - (c if b == L else 0)
             sh.line(N(a0, 0), N(b0, 0)); sh.line(N(a0, hv), N(b0, hv))
             if a == 0: sh.line(N(0, c), N(0, hv - c))
@@ -2007,7 +2097,13 @@ def profile_drawing(out_base, info):
                 sh.line(N(x + sx_ * dd / 2, 0), N(x + sx_ * dd / 2, dr), 'HIDDEN'); sh.line(N(x + sx_ * dM / 2, 0), N(x + sx_ * dM / 2, tr), 'HIDDEN')
                 sh.line(N(x + sx_ * dd / 2, dr), N(x, dr + dd / 2 * 0.6), 'HIDDEN')
         sh.occ.add(V2.ox, V2.oy, V2.ox + pw, V2.oy + hv / S)
-        if bevel:                                                       # K 形坡口：两端在厚度方向两侧各开 45°，中间留钝边 2~3
+        if vb:                                                          # V 形(单边)坡口
+            for x0, sg in ((0, 1), (L, -1)):
+                sh.line(N(x0 + sg * c, hv), N(x0, rf)); sh.line(M(x0 + sg * c, 0), M(x0 + sg * c, hh))
+            for x0_ in (0, L):
+                q = N(x0_ + (c / 2 if x0_ == 0 else -c / 2), (hv + rf) / 2); sh.leader(q, 'V形坡口 45°', pref=[120 if x0_ == 0 else 60, 135 if x0_ == 0 else 45], h=2.5)
+            q = N(L, hv / 2); vdet(sh, hv, (V.ox + pw + 30, V2.oy - 12), mark=((q[0] - 1, q[1]), max(hv / S * 1.3, 5)))
+        elif bevel:                                                     # K 形坡口：两端在厚度方向两侧各开 45°，中间留钝边 2~3
             for x0, sg in ((0, 1), (L, -1)):
                 sh.line(N(x0 + sg * c, 0), N(x0, c)); sh.line(N(x0 + sg * c, hv), N(x0, hv - c))
                 sh.line(M(x0 + sg * c, 0), M(x0 + sg * c, hh))                  # 主视图上坡口与平面的交线
@@ -2050,7 +2146,8 @@ def profile_drawing(out_base, info):
     notes = list(STD['tech_profile']) + (info.get('notes_extra') or [])
     if info.get('ushape'): notes.append('圆钢下料长 %s(展开长)，冷弯成 U 形，内弯半径 R%s；两腿平行、等长' % (fmt(L), fmt(info['ushape'][2])))
     if any(ends): notes[1:2] = ['端头按图示角度斜切，去毛刺']
-    if bevel: notes.append('两端开 K 形坡口(两面各 45°)，中间留钝边 %smm；' % ('1' if info.get('h', 9) <= 5 else '2~3') + '下料长度加 %s(焊接收缩)，焊后总长 %s' % (fmt(STD['bevel_shrink']), fmt(L)))
+    if bevel == 'V': notes.append('两端上面开单边 V 形坡口 45°，下面留钝边 %smm(与相邻扁钢对接成 V 形坡口，见节点 A)；' % ('1' if info.get('h', 9) <= 5 else '2~3') + '下料长度加 %s(焊接收缩)，焊后总长 %s' % (fmt(STD['bevel_shrink']), fmt(L)))
+    elif bevel: notes.append('两端开 K 形坡口(两面各 45°)，中间留钝边 %smm；' % ('1' if info.get('h', 9) <= 5 else '2~3') + '下料长度加 %s(焊接收缩)，焊后总长 %s' % (fmt(STD['bevel_shrink']), fmt(L)))
     try:                                                                # 斜切端的管/型材轴测图生成有问题(工程师 12-09：看不懂)，主视+截面已表达清楚，不画
         if not any(info.get('ends') or []): fill_iso(sh, profile_mesh(info), notes_h(notes), forward=(-1.0, 1.2, -0.9))
     except Exception as e: print('轴测图失败', repr(e)[:120])
@@ -2253,6 +2350,26 @@ def butt_sym(sh, at, t, n=1, proc='135'):
             sh.occ.add(x0 - 1, ey - 4.5, x1 + 1, ey + 4.5); return True
     return False
 
+def vdet(sh, hv, at, mark=None, n=2):
+    """单边 V 形坡口节点放大图(RJ 12-12)：端头上面 45° 斜面，下面钝边"""
+    S = next((s_ for s_ in SCALES if hv / s_ <= 34), 1); x0, y0 = at; land = '1' if hv <= 5 else '2~3'; rf = 1.0 if hv <= 5 else 2.5; c = hv - rf; Lx = hv * 1.6
+    P = lambda x, y: (x0 + x / S, y0 + y / S)
+    sh.pl([(P(Lx, 0)), P(0, 0), P(0, rf), P(c, hv), P(Lx, hv)], layer='OUT')
+    sh.wave(P(Lx, 0)[0], P(0, 0)[1] - 1.5, P(0, hv)[1] + 1.5)
+    xl = P(0, 0)[0] - 7
+    sh.dim(P(0, 0), P(0, rf), (xl, P(0, 0)[1]), 90, land, (xl - 0.7 - TH / 2, P(0, rf)[1] + 2 + tw(land) / 2))
+    sh.dim(P(0, hv), P(c, hv), (P(0, hv)[0], P(0, hv)[1] + 6), 0, fmt(c))
+    sh.dim(P(Lx, 0), P(Lx, hv), (P(Lx, 0)[0] + 6, P(0, 0)[1]), 90, fmt(hv))
+    ra = c * 0.55; s22, c22 = math.sin(math.radians(22.5)), math.cos(math.radians(22.5))
+    sh.line(P(0, rf), P(0, hv + c * 0.15), 'THIN')
+    sh.adim(P(0, rf), P(c, hv), P(0, hv), P(ra * s22, rf + ra * c22), '45°')
+    sh.node_title('A', sc_txt(S), x0 + Lx / S / 2, P(0, hv)[1] + 14)
+    sh.text('V 形坡口(单边)：上面 45°，钝边 %s，%s 端' % (land, '两' if n == 2 else '一'), x0 + Lx / S / 2, P(0, 0)[1] - 8, 2.5)
+    sh.occ.add(xl - 8, P(0, 0)[1] - 11, P(Lx, 0)[0] + 10, P(0, hv)[1] + 18)
+    if mark:
+        (cx, cy), r = mark
+        sh.node((cx, cy), r, 'A')
+
 def kdet(sh, hv, at, mark=None, n=2):
     """K 形坡口局部放大图 I(工程师 12-08：坡口位置直接标注，侧面画出坡口形状)：
     mark=(俯视图上坡口端的中心, 圈半径) → 在视图上画细实线圆 + 引出 "I"，旁边出放大图"""
@@ -2271,13 +2388,12 @@ def kdet(sh, hv, at, mark=None, n=2):
     sh.line(P(0, c + rf), P(0, hv + c * 0.15), 'THIN'); sh.line(P(0, c), P(0, -c * 0.15), 'THIN')
     sh.adim(P(0, c + rf), P(c, hv), P(0, hv), P(ra * s22, c + rf + ra * c22), '45°')
     sh.adim(P(0, c), P(0, 0), P(c, 0), P(ra * s22, c - ra * c22), '45°')
-    sh.text('I  ' + sc_txt(S), x0 + Lx / S / 2, P(0, hv)[1] + 7, 3.5)
+    sh.node_title('A', sc_txt(S), x0 + Lx / S / 2, P(0, hv)[1] + 8)
     sh.text('K 形坡口：两面各 45°，钝边 %s，%s 端' % (land, '两' if n == 2 else '一'), x0 + Lx / S / 2, P(0, 0)[1] - 13, 2.5)
     sh.occ.add(xl - 8, P(0, 0)[1] - 16, P(Lx, 0)[0] + 10, P(0, hv)[1] + 10)
     if mark:
         (cx, cy), r = mark
-        sh.circle((cx, cy), r, 'THIN')
-        sh.leader((cx - r * 0.7, cy - r * 0.7), "I", pref=[235, 215, 135], arrow=False, h=3.5)
+        sh.node((cx, cy), r, 'A')
 
 
 # ======================= 轴测图补空(工程师 12-07 第 3 轮：三视图摆好后，用节点图/轴测图把图面铺满) =======================

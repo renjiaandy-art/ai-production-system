@@ -343,3 +343,20 @@ Each approved change lives as data in the project config, not as hand edits to d
   - Then `redraw.py <code> <parts> --route --asm`.
   - `sxbom.read` honours `drop` on future imports. Changed rows get the remark 【客户批准变更】.
 - **ERP (Heihu):** remove the BOM row with `materials/delete {lastProductCode, nextProductCode}`; it deletes only that child. Update the blank size in `product/update` (productSpecification).
+
+## Owner review 12-12, air cooler L1D31060652 `[applied to 0652; other coolers wait for the owner's check]`
+- **Fonts:** thin and clear. The DXF uses the CAD stroke fonts gbenor.shx + gbcbig.shx; the PDF uses SXThin.ttf (Heiti SC Light plus the ↧ ⌀ glyphs, built by `pipe/mkfont.py`, not in git).
+- **Colours (PDF):** dimensions green, leaders blue, detail nodes red, everything else black.
+- **Every hole gets centre lines**, small ones included.
+- **Hole-position sheet:** pick one datum edge per axis (the edges nearest most holes). The hole nearest the datum is dimensioned to the edge, the rest hole-to-hole (chain). Hole sizes are called out per local cluster (`n-Ød H11` with n counted inside the cluster), not one label for all holes of a size.
+- **Detail nodes:** a red circle around the node, a leader to a circled letter (A, B, …), and the detail titled with the same red letter. Roman numerals read like geometry.
+  - The node circle hugs the feature.
+  - The detail must really enlarge (≥2.4× the main view when it fits).
+  - Details pack into two columns before the main view is allowed to shrink.
+- **Edge notches** (e.g. 26×6 on a perforated plate) become nodes, with their position dimensioned directly from the datum edge.
+- **Hole arrays:** extents written as `n×p=L` (columns and rows), plus the datum-edge distance to the first hole (as on the customer original: 34×37.7=1281.8, 22×25=550, 256).
+- **PCD centre:** the big-hole/bolt-circle centre is dimensioned directly to the left and bottom datum edges.
+- **No redundant dimensions:** a chain segment is dropped when both of its ends are already dimensioned from the datum.
+- **Flat bars with holes are not broken:** every hole stays visible, because a break that hides holes reads as missing holes.
+- **Bevels follow the original:** the 1.12 joint is a single-bevel V (top face 45°, root face 2~3), not a K. Set it in process.json with `bevel: {path: {type: V}}`.
+- **process.json `hole_d`:** `{path: {from, to, src}}` changes a hole size; it flows into the flat, 3D and drawing.

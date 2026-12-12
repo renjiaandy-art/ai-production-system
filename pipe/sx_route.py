@@ -92,7 +92,7 @@ def main(code):
                 if path in (P.get('bevel') or {}):
                     k = next((j for j, x in enumerate(rt) if x in ('SAW', 'LASER', 'PUNCH', 'FLAME', 'TUBE')), -1)
                     if 'BEVEL' not in rt: rt.insert(k + 1, 'BEVEL')
-                    why.append('坡口焊接：打坡口，下料长度 +%d（焊接收缩）%s' % (SHRINK, ('；' + P['bevel'][path]) if P['bevel'][path] else ''))
+                    why.append('坡口焊接：打坡口，下料长度 +%d（焊接收缩）%s' % (SHRINK, ('；' + (P['bevel'][path].get('why', '') if isinstance(P['bevel'][path], dict) else P['bevel'][path])) if P['bevel'][path] else ''))
                     if r.get('dim_l'): r['note'] = (r.get('note') or '') + ' · 坡口焊接下料长 %d(+%d)' % (r['dim_l'] + SHRINK, SHRINK)
                 if path in (P.get('tap') or {}) and 'TAP' not in rt:
                     k = len(rt) - (1 if rt and rt[-1] == 'QC' else 0)

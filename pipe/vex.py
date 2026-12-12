@@ -83,11 +83,33 @@ def main():
             d1, d2 = math.hypot(x1 - cx, y1 - cy), math.hypot(x2 - cx, y2 - cy)
             if (d1 <= r * 1.15) != (d2 <= r * 1.15) and max(d1, d2) > r * 3: return True
         return False
+    def slash(cx, cy, r):                                                  # 形位公差框里的位置度符号“⊕”：圆的正上方和正下方都紧贴一条框线(框格上下边)
+        ab = set()
+        for ww, dsh, p in segs:
+            if len(p) != 2: continue
+            (x1, y1), (x2, y2) = p
+            if abs(y1 - y2) > 0.05 * r or min(x1, x2) > cx or max(x1, x2) < cx: continue
+            d = (y1 + y2) / 2 - cy
+            if 1.05 * r < abs(d) < 2.3 * r: ab.add(d > 0)
+        if len(ab) == 2: return True
+        for ww, dsh, p in segs:                                              # 文字“Ø”：一条直斜线穿过圆心，两端刚出圆(≤2.1r)；PCD 弧线是曲线不算
+            if len(p) != 2: continue
+            (x1, y1), (x2, y2) = p; L_ = math.hypot(x2 - x1, y2 - y1)
+            if not (2.2 * r < L_ < 4.2 * r) or abs(x2 - x1) < 0.2 * L_ or abs(y2 - y1) < 0.2 * L_: continue
+            if max(math.hypot(x1 - cx, y1 - cy), math.hypot(x2 - cx, y2 - cy)) > 2.1 * r: continue
+            if abs((x2 - x1) * (cy - y1) - (y2 - y1) * (cx - x1)) / L_ < 0.2 * r: return True
+        return False
     cen = collections.Counter((round(cx, 1), round(cy, 1)) for _, cx, cy, _ in circ)
+    led = []
     for w, cx, cy, r in circ:
         if cen[(round(cx, 1), round(cy, 1))] >= 3: continue                 # 同心多圈 = 标记符号，不是孔
-        if a.leaders and leader(cx, cy, r): continue                         # 引线末端的圈(只在机壳这类标注密的大图上开)
-        if w >= W0 * 0.7 and inner.contains(Point(cx, cy)) and r * k > 0.5: holes.append((tr(cx, cy), round(r * k, 3)))
+        if not (w >= W0 * 0.7 and inner.contains(Point(cx, cy)) and r * k > 0.5): continue
+        if slash(cx, cy, r): continue                                        # 文字里的“Ø”字形(圆里一条斜线穿过圆心)，不是孔
+        if a.leaders and leader(cx, cy, r): led.append((w, cx, cy, r)); continue   # 引线末端的圈(只在机壳这类标注密的大图上开)
+        holes.append((tr(cx, cy), round(r * k, 3)))
+    ds_ = {round(r_ * 2, 1) for _, r_ in holes}
+    for w, cx, cy, r in led:                                                 # 引线指着的真孔(“4x Ø10.5”引到组里一个孔上)：孔径和别的孔相同就保留(RJ 12-12：0652 机壳漏孔)
+        if round(r * k * 2, 1) in ds_: holes.append((tr(cx, cy), round(r * k, 3)))
     for P in polys[1:]:
         pass
     ls_all = [LineString(snap(p)) for ww, dsh, p in segs if ww >= W0 * 0.7 and not dsh and len(p) > 1]
@@ -101,6 +123,15 @@ def main():
             if inside_bits >= 3 and sides[0] * k < 120: continue            # 小框里有字 = 理论尺寸框/形位公差框（大开口里有标注文字不算）
             c = P.centroid
             if any(abs(c.x - cx) < 0.3 and abs(c.y - cy) < 0.3 for _, cx, cy, _ in circ): continue
+            mr0 = P.envelope                                                    # 开口去毛刺(RJ 12-12：方孔一边把引线箭头当轮廓、孔内 2 个小尖刺)
+            if abs(mr0.area - P.area) < 0.02 * mr0.area:                      # 基本是矩形 → 取正矩形，圆角按原图(四角到轮廓的缺口中位数反算 R)
+                ex0 = mr0.exterior; cs = list(ex0.coords)[:4]
+                gaps = sorted(P.exterior.distance(Point(c_)) for c_ in cs)
+                R_ = (gaps[1] + gaps[2]) / 2 / (math.sqrt(2) - 1) if gaps[2] > 0.05 else 0
+                P = mr0.buffer(-R_, join_style=2).buffer(R_, resolution=4) if R_ > 0.05 else mr0
+            else:
+                P2 = P.buffer(-1.2, join_style=2).buffer(1.2, join_style=2)
+                if P2.geom_type == 'Polygon' and abs(P2.area - P.area) < 0.03 * P.area: P = Polygon(P2.exterior).simplify(0.02)
             slots.append([tr(x, y) for x, y in P.exterior.coords])
     # 折弯线：外形内、两端靠近外形边界的细线/点划线（合并共线虚线段）
     bends = []
@@ -133,6 +164,12 @@ def main():
         thin = [(ww, dsh, p) for ww, dsh, p in segs if (ww < W0 * 0.7 or dsh) and len(p) == 2 and LineString(p).intersects(outer)]
         for ww, dsh, p in sorted(thin, key=lambda t: -LineString(t[2]).length)[:15]: print('thin', ww, dsh, [tuple(round(v * k, 1) for v in tr(*q)) for q in p], round(LineString(p).length * k, 1))
     ext = [tr(x, y) for x, y in outer.exterior.coords]
+    def _sd(r_):                                                          # 孔径归整(矢量测量有 ±0.03 误差：10.52→10.5、27.98→28、21.99→22)
+        d_ = r_ * 2
+        for q_ in (0.5, 0.1):
+            if abs(d_ - round(d_ / q_) * q_) <= 0.031: return round(round(d_ / q_) * q_, 2) / 2
+        return r_
+    holes = [(c, _sd(r)) for c, r in holes]
     if a.snap_d:
         mp = [tuple(map(float, t.split(':'))) for t in a.snap_d.split(',')]
         holes = [(c, next((d2 / 2 for d1, d2 in mp if abs(r * 2 - d1) < 0.1), r)) for c, r in holes]

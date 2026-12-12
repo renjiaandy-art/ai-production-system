@@ -203,11 +203,16 @@ def main(code, hm_file, libroot):
                 if hit and xh.get('clash_shift'):                       # 客户批复：和原有孔重合的那个往里(朝零件中部)移 clash_shift
                     x0_, _, x1_, _ = bbox_of(g); dx_ = xh['clash_shift'] * (1 if x_ < (x0_ + x1_) / 2 else -1)
                     if not any(math.hypot(c[0] - x_ - dx_, c[1] - y_) < rr + xh['d'] / 2 for c, rr in g['circles']):
-                        xnote.append('附加图孔(%g,%g)与原有Ø%g孔重合，按客户批复移%gmm' % (x_, y_, round(hit[1] * 2, 1), xh['clash_shift'])); x_ += dx_; hit = None
+                        flag = (flag + '；' if flag else '') + '附加图孔(%g,%g)与原有Ø%g孔重合，按客户批复移%gmm' % (x_, y_, round(hit[1] * 2, 1), xh['clash_shift']); x_ += dx_; hit = None   # 逐孔明细只进核对清单，生产图上只写一条总说明
                 (skip if hit else add).append((x_, y_, hit))
             g['circles'] = list(g['circles']) + [((x_, y_), xh['d'] / 2) for x_, y_, _ in add]
             xnote.append('%d×Ø%s%s 孔按%s' % (len(add), fmt_n(xh['d']), (' ' + xh['tol']) if xh.get('tol') else '', xh.get('src', '附加图')))
             if skip: flag = (flag + '；' if flag else '') + '附加图 Ø%s 孔 %d 处与原有孔重叠未加：%s' % (fmt_n(xh['d']), len(skip), '、'.join('(%g,%g)碰Ø%g' % (x_, y_, round(h[1] * 2, 1)) for x_, y_, h in skip))
+        hd = (PROC.get('hole_d') or {}).get(path)
+        if hd:                                                          # 孔径更改(审图/客户批复，process.json hole_d)：from→to，三维、下料图、生产图都跟着变
+            nh_ = sum(1 for c, rr in g['circles'] if abs(2 * rr - hd['from']) < 0.05)
+            g['circles'] = [(c, hd['to'] / 2 if abs(2 * rr - hd['from']) < 0.05 else rr) for c, rr in g['circles']]
+            if nh_: xnote.append('%d-Ø%s 孔改为 Ø%s(%s)' % (nh_, fmt_n(hd['from']), fmt_n(hd['to']), hd.get('src', '审图意见')))
         info = dict(name=k['zh'], dno=dno, find=k['find'], t=t, qty=qty, L=L, W=W, dxf=name, flag=flag, src_txt=src_txt)
         title = [name.replace('.DXF', ''), '%s  %s' % (src_txt, flag)]
         write_dxf(g, '%s/out/dxf/%s' % (R, name), title)
@@ -263,7 +268,7 @@ def main(code, hm_file, libroot):
                         F2 = read_flat(fo); kg2 = round((F2['poly'].area - sum(math.pi * r * r for _, _, r in F2['circles'])) * t * 7.85e-6, 2)
                         proddraw.plate_drawing_checked(fo, fo[:-4], dict(pinfo, solid=None, name='%s 第%d块' % (k['zh'], i + 1), dno=h2, kg=kg2,
                                                fold={'deg': [degs[j] for j in idx]} if degs else None,
-                                               notes_extra=pinfo['notes_extra'] + [('超 2m 拆分：从下边往上 2000 处一条拼缝(本图坐标 %s=%s；碰孔时落在两排孔正中)，共 %d 块，开坡口对接焊，焊后磨平、校平' % ('y' if kd == 'h' else 'x', '/'.join('%g' % c for c in cuts), len(pcs))) if flat_split else ('超 2m 拆分：共 %d 块，在折弯线处拼接，拼接处按原折弯角度坡口焊接' % len(pcs))]))
+                                               notes_extra=[n_ for n_ in pinfo['notes_extra'] if not (xh and ('Ø%s' % fmt_n(xh['d'])) in n_ and not any(abs(2 * r_ - xh['d']) < 0.05 for _, _, r_ in F2['circles']))] + [('超 2m 拆分：从下边往上 2000 处一条拼缝(本图坐标 %s=%s；碰孔时落在两排孔正中)，共 %d 块，开坡口对接焊，焊后磨平、校平' % ('y' if kd == 'h' else 'x', '/'.join('%g' % c for c in cuts), len(pcs))) if flat_split else ('超 2m 拆分：共 %d 块，在折弯线处拼接，拼接处按原折弯角度坡口焊接' % len(pcs))]))
                         files.append({'f': '%s_%d' % (pn, i + 1), 'label': '拆分 %d/%d' % (i + 1, len(pcs)), 'qty': qty, 'scale': '', 'size': 'A3', 'cut': True})
         except Exception as e:
             print('生产图纸失败(退回简图)', pn, repr(e)[:200]); write_pdf(g, base + '.pdf', info)
@@ -284,7 +289,7 @@ def main(code, hm_file, libroot):
                 head = sxbom.dxf_name(n, dict(kd, H=0), kd['qty']).split(' - ', 1)[1].split(' ')[0]
                 m = re.match(r'(\d+(?:\.\d+)?)[xX×](\d+(?:\.\d+)?)', sz)
                 inf = dict(L=kd['L'], name=kd['zh'], dno=head, mat=(kd.get('spec') or '').split(',')[-1].strip('_ '), qty=q2, kg=kd.get('uw') or 0,
-                           bevel=('K' if kd['path'] in (PROC.get('bevel') or {}) else None), ends=(PROC.get('profile_ends') or {}).get(kd['path']), notes_extra=[x for x in [(PROC.get('profile_notes') or {}).get(kd['path'])] if x])
+                           bevel=(((PROC['bevel'][kd['path']] or {}).get('type', 'K') if isinstance(PROC['bevel'][kd['path']], dict) else 'K') if kd['path'] in (PROC.get('bevel') or {}) else None), ends=(PROC.get('profile_ends') or {}).get(kd['path']), notes_extra=[x for x in [(PROC.get('profile_notes') or {}).get(kd['path'])] if x])
                 if kd['sec'] == 'flat' and m: inf.update(kind='flat', b=float(m.group(1)), h=float(m.group(2)), holes=(PROC.get('profile_holes') or {}).get(kd['path']))
                 elif kd['sec'] in ('alu', 'pipe') and m: inf.update(kind='tube', od=float(m.group(1)), wall=float(m.group(2)))
                 elif kd['sec'] == 'bar' and re.match(r'^[\d.]+$', sz): inf.update(kind='bar', d=float(sz), ushape=((PROC.get('profile_shape') or {}).get(kd['path']) or {}).get('u'))
