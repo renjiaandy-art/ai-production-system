@@ -342,7 +342,7 @@ def order_params(R, code, no, g):
             oc = f.split('/')[-2]
             if oc != code: v = drawing_bore(f); others[oc] = v if ok(v) else None
         diff = {oc: v for oc, v in others.items() if v and bo and abs(v - bo) > 0.05}
-        if diff: g = dict(g, why=g.get('why', '') + '；【待确认】同号零件图纸内孔不一致：本订单 Ø%g，%s' % (round(bo - 0.2, 2), '，'.join('订单 %s 为 Ø%g' % (oc, round(v - 0.2, 2)) for oc, v in diff.items())))
+        if diff: g = dict(g, why=g.get('why', '') + '；内孔按本订单零件图 Ø%g(%s；工程师 12-12：以各订单图纸尺寸为准)' % (round(bo - 0.2, 2), '，'.join('订单 %s 图纸为 Ø%g' % (oc, round(v - 0.2, 2)) for oc, v in diff.items())))
     return g
 
 def drawing_bore(pdf):
@@ -451,7 +451,7 @@ def main(code):
         for P in S['kids']:
             if P['code'] not in placed: report.append('部件 %s 零件 %s %s 没有放进三维' % (S['code'], P['code'], P['zh']))
         gap += W.get('span_y', 1000) + 400                              # 四个部件分开摆放(各自独立焊接、发货)
-    RAW[code] = raw_blanks(code, root, lib, dxfs)                        # 原材料行：下料毛坯(工程师 12-12：零件图上用文字写的下料，也要做出来)
+    RAW[code] = [] if root.get('fold_raw') else raw_blanks(code, root, lib, dxfs)   # 塔臂：原材料并到零件行，不单独建毛坯(工程师 12-12 更正)
     os.makedirs(R + '/src', exist_ok=True); os.makedirs(R + '/overrides', exist_ok=True)
     stp = '%s/src/%s_三维(按图建模).stp' % (R, code); write_step(items, stp)
     json.dump(mp, open(R + '/overrides/_map.json', 'w'), ensure_ascii=False, indent=0)
@@ -520,6 +520,7 @@ def draw_missing(code, root, cache):
                 else:
                     draw_part(cache[P['code']], '%s/%s.pdf' % (PD, pn), '%s  %s  %s' % (P['code'], P['zh'], P['name']), '%s %s  ×%g件/部件  所属部件 %s %s' % (raw['spec'].split(',')[-1], raw['zh'], P['qty'], S['code'], S['zh'])); lab = '三维投影工程图'
                 n2 += 1
+                if os.path.exists('%s/%s.pdf' % (PD, pn)): shutil.copy('%s/%s.pdf' % (PD, pn), '%s/%s.pdf' % (dw, P['code']))   # 通用件被省略的零件图：补进原图(工程师 12-12)
                 prod[pn] = {'files': [{'f': pn, 'label': lab, 'qty': P['qty'], 'scale': '', 'size': 'A3', 'cut': True, 'nodxf': True}], 'kind': kind, 'notes': ['客户没有提供零件图，按部件图和三维实体出下料图'], 'warn': ['客户没有零件图，此图由系统出，请工程师核对'], 'src': '三维出图', 'v': 1}
     for S in root['kids']:                                             # 焊接部件：生产沿用客户焊接图(后面接焊后机加工图)，不出简易视图
         pn = '%s-%s-%s' % (code, S['code'], S['path'])

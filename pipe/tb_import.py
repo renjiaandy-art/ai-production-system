@@ -202,11 +202,13 @@ def main(src):
     for k, v in lib.items(): en.setdefault(k, v)
     issues = []
     def iss(no, title_, text): issues.append([no, title_, text])
-    if title and code not in title: iss(code, '物料明细表标题和订单号不一致', '明细表标题写的是「%s」，订单是 %s-%s（%s）。按订单号导入，请确认这份明细表就是本订单的。' % (title, code, rev, os.path.basename(bom_f)))
+    root_fix = [['title', title, '%s-%s' % (code, rev), '明细表标题抄自别的订单，按本订单 %s-%s 版(工程师 12-12 确认)' % (code, rev)]] if title and code not in title else []
     # ---- BOM 树 ----
     subs = collections.OrderedDict()
     for r in rows: subs.setdefault(r['sub'], []).append(r)
     root = {'path': '', 'code': code, 'rev': rev, 'name': 'X BOOM %s-%s' % (code, rev), 'zh': '塔臂', 'qty': 1, 'cls': 'drawing', 'dno': code, 'drev': rev, 'kids': []}
+    root['fold_raw'] = True                                            # 工程师 12-12：原材料不单独成行，规格/下料尺寸并到零件行(黑湖 BOM 仍带原材料)
+    if root_fix: root['fix'] = root_fix
     top_list = parts_list(dwg[code]) if code in dwg else {}
     RANK = {'BOOM, LOWER LINK': 0, 'BOOM, UPPER LINK': 1, 'BOOM, LOWER TOWER': 2, 'BOOM, UPPER TOWER': 3}   # 工程师 12-12：各订单统一按 下连杆臂→上连杆臂→下塔臂→上塔臂
     subs = collections.OrderedDict(sorted(subs.items(), key=lambda kv: RANK.get(en.get(kv[0].split('-')[0], ''), 9)))
@@ -272,7 +274,7 @@ def main(src):
             P = {'path': '%d.%d' % (i, j), 'find': r['find'] or str(j), 'mcode': pno, 'code': pno, 'dno': pno, 'rev': prev, 'drev': prev, 'name': pen or r['spec'], 'zh': pzh or SEC_ZH.get(sec, r['spec']),
                  'spec': '', 'qty': r['qty'], 'L': 0, 'W': 0, 'H': 0, 'tw': round(kg * r['qty'], 3), 'uw': round(kg, 3), 'proc': '', 'cls': 'drawing',
                  'remark': '；'.join(note + (['下料长度公差 ' + tol] if tol else [])), 'uom': 'ST', 'route': route, 'kids': [raw]}
-            if pno not in dwg: iss(pno, '零件没有图纸', '资料里没有零件 %s 的图纸。' % r['part'])
+            if pno not in dwg: P.setdefault('fix', []).append(['drawing', '无零件图', '系统补图', '通用件，客户资料省略了零件图，按部件图补出零件图(工程师 12-12)'])
             S['kids'].append(P)
         S['uw'] = round(sum(k['tw'] for k in S['kids']), 2); S['tw'] = round(S['uw'] * S['qty'], 2); root['kids'].append(S)
     root['uw'] = round(sum(k['tw'] for k in root['kids']), 2); root['tw'] = root['uw']

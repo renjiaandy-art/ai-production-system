@@ -8,8 +8,8 @@ from openpyxl.utils import get_column_letter
 W = RKR + '/mes/web/d'
 TR = {'PURCH': '外购', 'OUTS': '外协(按图)', 'SAW': '锯床', 'TUBE': '切管机', 'LASER': '激光', 'FLAME': '火焰切割', 'PLASMA': '等离子', 'BEND': '折弯', 'ROLL': '围弯', 'DRILL': '钻孔', 'TAP': '攻丝', 'TURN': '车削', 'MILL': '铣削', 'QT': '调质', 'HARD': '淬火', 'WELD': '焊接', 'GRIND': '打磨', 'BLAST': '喷砂', 'PAINT': '喷漆', 'GALV': '镀锌', 'OXID': '发黑', 'ASSY': '装配', 'QC': '检验'}
 MS = {'合格': '原图DXF取外形，重量自检合格', '按下料尺寸': '按BOM下料尺寸建毛坯', '按下料尺寸(外形待核)': '按下料尺寸建，外形待核', '型材(BOM重量差)': '型材，重量与BOM有差', '车削毛坯': '按车削毛坯建'}
-FX = {'rev': '版本', 'L': '长', 'W': '宽', 'H': '厚', 'size': '规格', 'uw': '单重'}
-FXC = {'rev': 3, 'L': 11, 'W': 12, 'H': 13, 'size': 4, 'uw': 14}   # 字段 → Excel 列
+FX = {'rev': '版本', 'L': '长', 'W': '宽', 'H': '厚', 'size': '规格', 'uw': '单重', 'title': '明细表标题', 'drawing': '零件图'}
+FXC = {'rev': 3, 'L': 11, 'W': 12, 'H': 13, 'size': 10, 'uw': 14, 'title': 4, 'drawing': 18}   # 字段 → Excel 列
 def kind(o):
     if o.get('k') == 'assembly' or (not o.get('k') and o.get('kids') and o['c'] == 'drawing'): return '焊接件' if 'WELD' in (o.get('rt') or []) else '部件'
     if o.get('k') == 'standard' or o['c'] == 'std': return '标准件'

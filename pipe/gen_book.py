@@ -48,6 +48,7 @@ def build(code):
             out.append(s2)
         geo[pn] = out; return True
     # ---- BOM 树 ----
+    FOLD = bool(root.get('fold_raw'))
     def walk(n, par, mult):
         p = n['path']; r = rows.get(p); tq = mult * (n.get('qty') or 1)
         o = {'p': p, 'n': n.get('zh') or n['name'], 'en': re.sub(r'\s*[一-鿿].*$', '', n['name']).strip(), 'c': n['cls'], 'q': n.get('qty') or 1, 'tq': round(tq, 3)}
@@ -79,7 +80,17 @@ def build(code):
         if n.get('fix'): o['fix'] = n['fix']     # 明细表按图纸修正过的项：[字段, 原值, 新值, 原因]，BOM 和 Excel 里做标记
         if n.get('rev'): o['rv'] = n['rev']
         o['par'] = par['p'] if par else None
-        nodes[p] = o; o['kids'] = [walk(k, o, tq) for k in n.get('kids', [])]
+        ks = n.get('kids', [])
+        if FOLD and n.get('cls') == 'drawing' and len(ks) == 1 and ks[0].get('cls') == 'raw':   # 原材料不单独成行：规格、下料尺寸、修正标记并到零件行(工程师 12-12)
+            rw = ks[0]; ks = []
+            if rw.get('size'): o['sz'] = rw['size']
+            o['sp'] = rw.get('zh') or rw.get('name') or ''                     # 规格栏写具体的料(圆管Ø90×15 / 钢板 t10 / 矩形管…)
+            if not o.get('material') and ',' in (rw.get('spec') or ''): o['material'] = rw['spec'].split(',')[-1]
+            for k in ('L', 'W', 'H'):
+                if rw.get(k): o[k] = rw[k]
+            o['stock'] = rw.get('zh') or rw.get('name'); o['cut'] = o.get('cut') or ('下料 %s' % '×'.join('%g' % rw[k] for k in ('L', 'W') if rw.get(k)))
+            if rw.get('fix'): o['fix'] = (o.get('fix') or []) + rw['fix']
+        nodes[p] = o; o['kids'] = [walk(k, o, tq) for k in ks]
         if not o['kids']: del o['kids']
         return o
     tree = walk(root, None, 1)
