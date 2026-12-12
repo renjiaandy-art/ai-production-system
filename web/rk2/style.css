@@ -171,3 +171,11 @@ body.print .sheet{width:100%;height:auto;aspect-ratio:297/210}body.print .pcard{
 .c3tab th{background:rgba(127,127,127,.08);position:sticky;top:0}.c3tab tr[data-p],.c3tab tr[data-c]{cursor:pointer}
 .c3tab tr.bad td{background:rgba(224,102,47,.10)}.c3tab tr.on td{outline:2px solid #e0662f;outline-offset:-2px}
 .c3t h4{margin:10px 0 4px}
+
+.iss{cursor:pointer;transition:box-shadow .12s}.iss:hover{box-shadow:0 2px 10px rgba(0,0,0,.12)}.iss .btn{cursor:pointer}
+#revbar{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:900;max-width:min(1100px,94vw);display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:#1f2a37;color:#fff;border-radius:10px;padding:8px 12px;box-shadow:0 6px 24px rgba(0,0,0,.35);font-size:13px}
+#revbar .rn{background:#e0564f;border-radius:5px;padding:1px 7px;font-weight:600}#revbar .rt{font-size:11.5px;opacity:.85;border:1px solid rgba(255,255,255,.35);border-radius:4px;padding:0 5px}
+#revbar b{max-width:420px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#revbar i{font-style:normal;opacity:.7;font-family:ui-monospace,Menlo,monospace;font-size:12px}
+#revbar button{background:#334155;color:#fff;border:0;border-radius:6px;padding:4px 10px;cursor:pointer;font-size:12.5px}#revbar button:hover{background:#475569}#revbar button:disabled{opacity:.35;cursor:default}
+#revbar button.g{background:#2f9e5b}#revbar .ok{color:#7ee2a5}#revbar .rx{flex-basis:100%;font-size:12px;opacity:.85;line-height:1.5;max-height:3.2em;overflow:auto}
+@media (max-width:700px){#revbar b{max-width:60vw}}

@@ -35,13 +35,17 @@
     const draw = () => {
       const L = c.items.filter((x) => (filt.s === 'all' || (filt.s === 'open') === (x.st.status !== 'done')) && (!filt.t || x.type === filt.t));
       const cnt = (t, s) => c.items.filter((x) => (!t || x.type === t) && (s === 'all' || (s === 'open') === (x.st.status !== 'done'))).length;
-      main.innerHTML = `<div class="page"><h2>问题清单<small>${esc(b.name)} · 图纸里要和设计师沟通的问题、三维还要完善的地方；处理完点「已解决」立即生效</small></h2>
+      main.innerHTML = `<div class="page"><h2>问题清单<small>${esc(b.name)} · 点问题卡片直接跳到 BOM 里对应的零件/部件审图(底部有上一个/下一个)；处理完点「已解决」立即生效</small></h2>
         ${c.err ? '<div class="warn">状态服务读不到，只能看不能改</div>' : ''}
         <div class="kpis"><div><b class="red">${cnt('', 'open')}</b><span>未解决</span></div><div><b class="green">${cnt('', 'done')}</b><span>已解决</span></div>${TYPES.map((t) => `<div><b>${cnt(t, 'open')}</b><span>${t}（未解决）</span></div>`).join('')}</div>
         <div class="tabs2"><a data-s="open" class="${filt.s === 'open' ? 'on' : ''}">未解决</a><a data-s="done" class="${filt.s === 'done' ? 'on' : ''}">已解决</a><a data-s="all" class="${filt.s === 'all' ? 'on' : ''}">全部</a><span style="width:14px"></span>${['', ...TYPES].map((t) => `<a data-t="${t}" class="${filt.t === t ? 'on' : ''}">${t || '全部类型'}</a>`).join('')}<span class="grow"></span><button class="btn sm" id="iadd">＋ 新增问题</button><button class="btn sm ghost" id="iprn">打印</button></div>
         <div id="ilist">${TYPES.filter((t) => L.some((x) => x.type === t)).map((t) => `<h3 class="ig">${t}（${L.filter((x) => x.type === t).length}）</h3>` + L.filter((x) => x.type === t).map((x) => card(code, x)).join('')).join('') || '<div class="em">没有符合条件的问题。</div>'}</div><div id="dlg"></div></div>`;
       main.querySelector('.tabs2').onclick = (e) => { const a = e.target.closest('a'); if (!a) return; if (a.dataset.s) filt.s = a.dataset.s; if (a.dataset.t != null) filt.t = a.dataset.t; draw(); };
-      main.querySelector('#ilist').onclick = (e) => act(code, main, e, c, draw);
+      main.querySelector('#ilist').onclick = (e) => {
+        if (e.target.closest('[data-a]')) return act(code, main, e, c, draw);
+        const cd = e.target.closest('.iss'); if (!cd || e.target.closest('a')) { if (cd) review(b, L, cd.dataset.id, e.target.closest('a').textContent); return; }
+        e.preventDefault(); review(b, L, cd.dataset.id);
+      };
       main.querySelector('#iprn').onclick = () => RKDOC.printHtml(`<h2>${esc(b.name)} · 问题清单（${filt.s === 'open' ? '未解决' : filt.s === 'done' ? '已解决' : '全部'}）</h2>` + main.querySelector('#ilist').innerHTML.replace(/<button[^>]*>[^<]*<\/button>/g, ''), 'portrait');
       main.querySelector('#iadd').onclick = () => {
         const d = main.querySelector('#dlg'); d.innerHTML = `<div class="mask"><div class="box"><h3>新增问题</h3><label>BOM序号<input id="ap" placeholder="如 1.1.1.12（可不填）"></label><label>标题<input id="at" placeholder="一句话说清是什么问题"></label><label>说明<input id="ax" placeholder="哪里不对、正确应该是什么"></label><div class="row"><span class="grow"></span><button class="btn sm ghost" id="dx">取消</button><button class="btn sm" id="dok">保存</button></div></div></div>`;
@@ -57,5 +61,55 @@
     const re = () => { el.innerHTML = `<h4 class="ig">相关问题（未解决 ${L.filter((x) => x.st.status !== 'done').length} / 共 ${L.length}）</h4>` + L.slice(0, 40).map((x) => card(code, x)).join(''); };
     re(); el.onclick = (e) => act(code, el, e, c, re);
   }
+  // ---------- 审图跳转：点问题 → BOM 对应位置；底部浮条 上一个/下一个/已解决/返回清单 ----------
+  const tabFor = (it) => (it.type === '建模待完善' ? '建模说明' : '原图');
+  function target(b, it, p) {                                           // 问题 → BOM 序号：优先问题里记的序号，其次按图号在 BOM 里找
+    if (p != null) return p;
+    if (it.paths && it.paths.length) return it.paths[0];
+    const o = it.no && b.order.find((x) => x.no === it.no || x.dwr === it.no); return o ? o.p : null;
+  }
+  const RK = 'rkrev';
+  const getRev = () => { try { return JSON.parse(sessionStorage.getItem(RK) || 'null'); } catch (e) { return null; } };
+  const setRev = (v) => { try { v ? sessionStorage.setItem(RK, JSON.stringify(v)) : sessionStorage.removeItem(RK); } catch (e) {} };
+  function review(b, L, id, p) {
+    const list = L.map((x) => ({ id: x.id, p: target(b, x, x.id === id ? p : null), tab: tabFor(x), type: x.type, title: x.title, no: x.no || '' }));
+    const i = list.findIndex((x) => x.id === id); if (i < 0) return;
+    if (list[i].p == null) return alert('这个问题没有对应的 BOM 位置（整单性的问题），请在清单里直接处理。');
+    setRev({ code: b.code, list, i }); go();
+  }
+  function go() {
+    const r = getRev(); if (!r) return; const x = r.list[r.i];
+    location.hash = `#/n/${r.code}/${x.p}?tab=${encodeURIComponent(x.tab)}`; bar();
+  }
+  function step(d) {
+    const r = getRev(); if (!r) return; let i = r.i;
+    do { i += d; } while (i >= 0 && i < r.list.length && r.list[i].p == null);
+    if (i < 0 || i >= r.list.length) return; r.i = i; setRev(r); go();
+  }
+  async function bar() {
+    let el = document.getElementById('revbar'); const r = getRev();
+    const on = r && location.hash.startsWith('#/n/' + r.code + '/');
+    if (!on) { if (el) el.remove(); return; }
+    if (!el) { el = document.createElement('div'); el.id = 'revbar'; document.body.appendChild(el); el.onclick = onBar; }
+    const { esc } = U(); const x = r.list[r.i]; const c = await load(r.code); const it = c.items.find((q) => q.id === x.id); const done = it && it.st.status === 'done';
+    el.innerHTML = `<span class="rn">审图 ${r.i + 1}/${r.list.length}</span><span class="rt t${TYPES.indexOf(x.type)}">${esc(x.type)}</span><b title="${esc(it ? it.text : '')}">${esc(x.title)}</b>${x.no ? `<i>${esc(x.no)}</i>` : ''}<i>BOM ${esc(x.p || '总装')}</i>
+      <button data-b="prev" ${r.i ? '' : 'disabled'}>‹ 上一个</button><button data-b="next" ${r.i < r.list.length - 1 ? '' : 'disabled'}>下一个 ›</button>
+      ${done ? '<span class="ok">✓ 已解决</span>' : '<button data-b="done" class="g">✓ 已解决</button>'}<button data-b="list">返回清单</button><button data-b="x" title="关闭审图条">×</button>
+      ${it && it.text ? `<div class="rx">${esc(it.text)}</div>` : ''}`;
+  }
+  async function onBar(e) {
+    const b = e.target.closest('[data-b]'); if (!b) return; const r = getRev(); if (!r) return; const a = b.dataset.b;
+    if (a === 'prev') step(-1); else if (a === 'next') step(1);
+    else if (a === 'list') { location.hash = `#/iss/${r.code}/`; }
+    else if (a === 'x') { setRev(null); bar(); }
+    else if (a === 'done') {
+      const c = await load(r.code); const it = c.items.find((q) => q.id === r.list[r.i].id); if (!it) return;
+      const note = prompt('处理意见（可不填，例如：按图纸为准 / 已改 BOM / 正确值是…）', ''); if (note === null) return;
+      try { await setStatus(r.code, it, 'done', note); } catch (er) { return alert('保存失败：' + er.message); }
+      if (r.i < r.list.length - 1) step(1); else bar();
+    }
+  }
+  addEventListener('hashchange', bar); setTimeout(bar, 800);
+  addEventListener('keydown', (e) => { if (!getRev() || !document.getElementById('revbar') || /INPUT|TEXTAREA|SELECT/.test((e.target.tagName || ''))) return; if (e.altKey && e.key === 'ArrowRight') step(1); if (e.altKey && e.key === 'ArrowLeft') step(-1); });
   window.RKISS = { load, page, badge, nodeList };
 })();
