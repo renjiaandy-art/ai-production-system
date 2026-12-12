@@ -655,7 +655,12 @@ def prep_plate(dxf_in, info):
     F = read_flat(dxf_in)
     poly = Polygon([(snap(x), snap(y)) for x, y in F['poly'].exterior.coords], [[(snap(x), snap(y)) for x, y in i.coords] for i in F['poly'].interiors]).buffer(0)
     if poly.geom_type == 'MultiPolygon': poly = max(poly.geoms, key=lambda g: g.area)
-    circles = [(snap(x), snap(y), r) for x, y, r in F['circles']]
+    def _sd(r_):                                                        # 孔径归整(矢量/DXF 有 ±0.03 误差：10.51→10.5)，不然同一孔径分成两组
+        d_ = 2 * r_
+        for q_ in (0.5, 0.1):
+            if abs(d_ - round(d_ / q_) * q_) <= 0.031: return round(round(d_ / q_) * q_, 2) / 2
+        return r_
+    circles = [(snap(x), snap(y), _sd(r)) for x, y, r in F['circles']]
     degs = ((info.get('fold') or {}).get('deg')) or []
     bs = sorted(F['bends'], key=lambda b: b[1]); bends = [(k, snap(p), degs[i] if i < len(degs) else None) for i, (k, p) in enumerate(bs)]
     x0, y0, x1, y1 = poly.bounds; W, H = x1 - x0, y1 - y0
@@ -1319,15 +1324,20 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
     elif sel == 'A':
         local = [l for l in local if l[0] != 'holes']; pat = []; table = []; arrays = []
         hole_lab = [(max([p for p in grp_pts.get(l, [at]) if p in flset] or [at], key=lambda p: p[0] + p[1]), d, re.sub(r'^\d+-', '%d-' % sum(1 for p in grp_pts.get(l, []) if p in flset), l) if sum(1 for p in grp_pts.get(l, []) if p in flset) > 1 else re.sub(r'^\d+-', '', l)) for at, d, l in hole_lab if any(p in flset for p in grp_pts.get(l, []))]   # 第1张只引方孔法兰孔：数量按法兰孔数(12-12：23-Ø10.5 应为 10-Ø10.5)
-        notes_extra.append('圆孔位置尺寸见第2张(孔位图)')
+        notes_extra.append('其余圆孔的位置尺寸、孔径见第2张(孔位图)'); info['_holes_rest'] = sum(1 for x_, y_, r_ in circles if (x_, y_) not in flset)
     else:
         # 孔位图(RJ 12-12)：选一条定位边(横、竖各一)，孔先标到定位边，其余标孔到孔(链式)，减少重叠；孔径按就近成组分别引出
         local = []; pat = []
         hp_ = [(x, y, r) for x, y, r in circles if (x, y) not in flset]
         cl2 = []
-        for x, y, r in sorted(hp_):
-            hit = [c for c in cl2 if any(math.dist((x, y), (q[0], q[1])) <= Tg for q in c)]
-            cl2 = [c for c in cl2 if c not in hit] + [[(x, y, r)] + [q for c in hit for q in c]]
+        for d0 in sorted(set(round(2 * r, 2) for _, _, r in hp_)):        # 同孔径就近成组；成组距离随孔间距放大(12-12：孔距 166 的一圈孔不要每个孔单独引一次)
+            hd_ = [h for h in hp_ if abs(2 * h[2] - d0) < 0.01]
+            nn_ = sorted(min(math.dist(h[:2], q[:2]) for q in hd_ if q is not h) for h in hd_) if len(hd_) > 1 else [0]
+            Tl = max(Tg, 2.2 * nn_[len(nn_) // 2]); cd_ = []
+            for x, y, r in sorted(hd_):
+                hit = [c for c in cd_ if any(math.dist((x, y), (q[0], q[1])) <= Tl for q in c)]
+                cd_ = [c for c in cd_ if c not in hit] + [[(x, y, r)] + [q for c in hit for q in c]]
+            cl2 += cd_
         hole_lab = []
         for c in cl2:
             byd = collections.defaultdict(list)
@@ -1668,6 +1678,8 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
         if pj: fill_iso(sh, part_meshes(pj['src'], t, pj['prof']['degs']), notes_h(allnotes))
         elif sel not in ('B', 'U'): fill_iso(sh, part_meshes(dxf_in, t, [d for _, _, d in bends] if bent and all(d is not None for _, _, d in bends) else None), notes_h(allnotes))
     except Exception as e: print('轴测图失败', repr(e)[:120])
+    if sel == 'A' and info.get('_holes_rest'):                         # 第1张主视图下方红字提示：其余孔见孔位图(RJ 12-12：以为只标了法兰孔)
+        sh.text('其余 %d 个圆孔的位置、孔径见第2张孔位图' % info['_holes_rest'], V.ox, V.oy - dep['b'] - 8, h=3.5, align='MIDDLE_LEFT', layer='NODE', occ=False)
     sh.frame(dict(info, S=S, notes=allnotes)); sh.save(out_base)
     return S
 

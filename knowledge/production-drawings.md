@@ -360,3 +360,6 @@ Each approved change lives as data in the project config, not as hand edits to d
 - **Flat bars with holes are not broken:** every hole stays visible, because a break that hides holes reads as missing holes.
 - **Bevels follow the original:** the 1.12 joint is a single-bevel V (top face 45°, root face 2~3), not a K. Set it in process.json with `bevel: {path: {type: V}}`.
 - **process.json `hole_d`:** `{path: {from, to, src}}` changes a hole size; it flows into the flat, 3D and drawing.
+- **Hole sheet as its own drawing (owner 12-12, "only flange holes dimensioned"):** when the dimensions are split into an outline sheet and a hole sheet, the hole sheet is listed as a separate file (`<part>_孔位`, "孔位图(全部圆孔位置、孔径)"), not hidden as page 2. Sheet 1 says in red under the main view: "其余 n 个圆孔的位置、孔径见第2张孔位图". Every machining hole needs position, size and centre lines.
+- **Hole-size labels:** grouped by diameter, nearest-neighbour clustering with a radius of max(80, 2.2 × typical hole spacing), so a ring of holes at 166 pitch gets one "14-Ø10.5 H11". Diameters are snapped within ±0.03 (10.51 → 10.5).
+- **Exact bend lines:** a customer flat with dimensioned bend positions is re-extracted with `--bends-x`, using the drawing values. Auto-detected lines were off by up to 0.5 mm.

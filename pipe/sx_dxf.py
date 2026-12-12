@@ -270,6 +270,19 @@ def main(code, hm_file, libroot):
                                                fold={'deg': [degs[j] for j in idx]} if degs else None,
                                                notes_extra=[n_ for n_ in pinfo['notes_extra'] if not (xh and ('Ø%s' % fmt_n(xh['d'])) in n_ and not any(abs(2 * r_ - xh['d']) < 0.05 for _, _, r_ in F2['circles']))] + [('超 2m 拆分：从下边往上 2000 处一条拼缝(本图坐标 %s=%s；碰孔时落在两排孔正中)，共 %d 块，开坡口对接焊，焊后磨平、校平' % ('y' if kd == 'h' else 'x', '/'.join('%g' % c for c in cuts), len(pcs))) if flat_split else ('超 2m 拆分：共 %d 块，在折弯线处拼接，拼接处按原折弯角度坡口焊接' % len(pcs))]))
                         files.append({'f': '%s_%d' % (pn, i + 1), 'label': '拆分 %d/%d' % (i + 1, len(pcs)), 'qty': qty, 'scale': '', 'size': 'A3', 'cut': True})
+            files2 = []                                                   # 孔位图单独列一张(RJ 12-12：孔位藏在第 2 页看不到，像漏标)
+            for fe_ in files:
+                files2.append(fe_); fb_ = '%s/out/prod/%s/%s' % (R, code, fe_['f'])
+                if os.path.exists(fb_ + '_孔位_图.dxf') and os.path.exists(fb_ + '.pdf'):
+                    import fitz
+                    d_ = fitz.open(fb_ + '.pdf')
+                    if d_.page_count >= 2:
+                        d2_ = fitz.open(); d2_.insert_pdf(d_, from_page=d_.page_count - 1, to_page=d_.page_count - 1); d2_.save(fb_ + '_孔位.pdf'); d2_.close()
+                        d1_ = fitz.open(); d1_.insert_pdf(d_, from_page=0, to_page=d_.page_count - 2); d_.close(); d1_.save(fb_ + '.tmp.pdf'); d1_.close(); os.replace(fb_ + '.tmp.pdf', fb_ + '.pdf')
+                        fe_['label'] = ((fe_['label'] + ' ') if fe_['label'] else '') + '外形'
+                        files2.append(dict(fe_, f=fe_['f'] + '_孔位', label=fe_['label'][:-2] + '孔位图(全部圆孔位置、孔径)', cut=False))
+                    else: d_.close()
+            files = files2
         except Exception as e:
             print('生产图纸失败(退回简图)', pn, repr(e)[:200]); write_pdf(g, base + '.pdf', info)
         outer, inner = loops(g); x0, y0, x1, y1 = bbox_of(g)
