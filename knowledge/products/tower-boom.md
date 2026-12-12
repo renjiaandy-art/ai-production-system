@@ -74,6 +74,15 @@ Data is kept outside git, in `projects/_cfg`:
 
 - **Detail and section views sit anywhere on the sheet.** Search the whole sheet (C-C, D-D, DETAIL A) before placing a small part. The bulkhead plate hangs from a hose-guide rod and is tilted 10° (C-C plus B-B 80°±2°).
 - **Locate arc parts by the arc centre.** The switch cam's centre is the pivot axis; its end faces lie on the radial lines that B-B dimensions.
+- **Interference self-check runs on every model build (`clash()` in tb_model).** Every pair of solids in a weldment is intersected, and overlaps over 50 mm³ go to the report and the issue list. The first run found 4 real errors that looking had missed:
+  - a doubler mirrored the wrong way, with its R54 notch facing away from the bushing it should hug;
+  - a cam placed for a 4 mm wall in a 6 mm-wall tube;
+  - a 0.8 mm hinge-pitch shift (the shop drawing's +0.8);
+  - a missing R25 tube-end round.
+  Never report a model with clashes.
+- **Ignore inspection-gauge DXFs** (验具/检具/工装). A wire-cut gauge for the switch cam is the negative of the part. Pin `dxf` in tb_parts.json for parts placed by DXF coordinates.
+- **Bent parts carry their bend radius** (`r` = inner radius; outer = r + t, same centre). Corner dimensions still go to the intersection points.
+- **Every hole on a welded plate has a job.** If the plate is welded, its holes are not for fixing it, so they are for something mounted on it (manifold bolts, hoses). Keep them clear of the tube.
 - **Keep DXF coordinates (`raw_xy`) when the DXF origin means something:** an arc centre, a hole centre or the plate centre. Placement then becomes a plain rotation about that point.
 
 ## Open

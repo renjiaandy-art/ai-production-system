@@ -88,20 +88,44 @@ def pipe(P):
     return unify(s)
 
 def sheet(P):
-    """折弯件：path = 板一侧表面的折线 [[x,z],…](侧视，弯角按尖角)，t 板厚向 side(+1/-1) 一侧偏，W 宽度沿局部 y(居中)；
+    """折弯件：path = 板一侧表面的折线 [[x,z],…](侧视，折弯点按两面延长线交点，跟图纸"尺寸到交点"一致)，
+    t 板厚向 side(+1/-1) 一侧偏，W 宽度沿局部 y(居中)；r = 折弯内半径(数字或每个弯一个)，外侧半径 = r + t，同心；
     cuts: [[x0,y0,z0,x1,y1,z1],…] 方切口；cyls: [{"p":[x,y,z],"d":[dx,dy,dz],"r":半径,"h":长}] 圆孔/圆角切除"""
-    pts = [np.array(q, float) for q in P['path']]; t = P['t'] * P.get('side', 1)
-    segs = [(pts[i], pts[i + 1]) for i in range(len(pts) - 1)]
+    pts = [np.array(q, float) for q in P['path']]; t = P['t'] * P.get('side', 1); n = len(pts)
+    segs = [(pts[i], pts[i + 1]) for i in range(n - 1)]
     nrm = []
     for a, b in segs:
         d = (b - a) / np.linalg.norm(b - a); nrm.append(np.array([d[1], -d[0]]))
     off = [pts[0] + t * nrm[0]]
-    for i in range(1, len(segs)):                                       # 相邻两段偏移线求交 = 内侧折弯点
+    for i in range(1, len(segs)):                                       # 相邻两段偏移线求交 = 另一面的折弯交点
         a1 = segs[i - 1][0] + t * nrm[i - 1]; d1 = segs[i - 1][1] - segs[i - 1][0]
         a2 = segs[i][0] + t * nrm[i]; d2 = segs[i][1] - segs[i][0]
         k = np.linalg.solve(np.array([d1, -d2]).T, a2 - a1); off.append(a1 + k[0] * d1)
     off.append(pts[-1] + t * nrm[-1])
-    s = xz_prism([tuple(q) for q in pts + off[::-1]], P['W'] / 2)
+    rr = P.get('r', 0); rr = rr if isinstance(rr, list) else [rr] * (n - 2)
+    def fillet(poly, radii):
+        out = [poly[0]]
+        for i in range(1, len(poly) - 1):
+            Q = poly[i]; R_ = radii[i - 1]
+            d1 = (Q - poly[i - 1]) / np.linalg.norm(Q - poly[i - 1]); d2 = (poly[i + 1] - Q) / np.linalg.norm(poly[i + 1] - Q)
+            if R_ <= 0: out.append(Q); continue
+            phi = math.acos(max(-1, min(1, float(np.dot(-d1, d2))))); td = R_ / math.tan(phi / 2)
+            z = d1[0] * d2[1] - d1[1] * d2[0]; nn = np.array([-d1[1], d1[0]]) if z > 0 else np.array([d1[1], -d1[0]])
+            T1 = Q - d1 * td; T2 = Q + d2 * td; Cc = T1 + nn * R_
+            a1 = math.atan2(*(T1 - Cc)[::-1]); a2 = math.atan2(*(T2 - Cc)[::-1]); sw = a2 - a1
+            while sw > math.pi: sw -= 2 * math.pi
+            while sw < -math.pi: sw += 2 * math.pi
+            m = max(4, int(abs(sw) / math.radians(7.5)))
+            out += [Cc + R_ * np.array([math.cos(a1 + sw * j / m), math.sin(a1 + sw * j / m)]) for j in range(m + 1)]
+        out.append(poly[-1]); return out
+    ro, ri = [], []                                                    # 每个弯：材料在弯的内侧 → 参考面是外侧(R+t)
+    for i in range(1, n - 1):
+        d1 = pts[i] - pts[i - 1]; d2 = pts[i + 1] - pts[i]; z = d1[0] * d2[1] - d1[1] * d2[0]
+        nn = np.array([-d1[1], d1[0]]) if z > 0 else np.array([d1[1], -d1[0]])
+        inside = np.dot(nn, t * nrm[i - 1]) > 0; r = rr[i - 1]
+        ro.append(r + abs(t) if inside and r else r); ri.append(r if inside else (r + abs(t) if r else 0))
+    A = fillet(pts, ro); B = fillet(off, ri)
+    s = xz_prism([tuple(q) for q in A + B[::-1]], P['W'] / 2)
     for c in P.get('cuts') or []: s = cut(s, box(*c))
     for c in P.get('cyls') or []: s = cut(s, cyl(tuple(c['p']), tuple(c['d']), c['r'], c['h']))
     return unify(s)
@@ -195,7 +219,7 @@ def place(s, pl):
 def dxf_circles(f, raw=False):
     """DXF 里的整圆孔：[(x, y, 直径)]，坐标同 plate_from_dxf(包围盒左下角为原点)"""
     from ezdxf import recover, bbox
-    doc, _ = recover.readfile(f); msp = doc.modelspace(); ext = bbox.extents(msp, fast=True); x0, y0 = (0, 0) if raw else (ext.extmin.x, ext.extmin.y)
+    doc, _ = recover.readfile(f); msp = doc.modelspace(); ext = bbox.extents(msp, fast=False); x0, y0 = (0, 0) if raw else (ext.extmin.x, ext.extmin.y)
     return [(e.dxf.center.x - x0, e.dxf.center.y - y0, 2 * e.dxf.radius) for e in msp if e.dxftype() == 'CIRCLE'], (ext.size.x, ext.size.y)
 
 def anchor_place(f, pl):
@@ -226,6 +250,24 @@ def anchor_place(f, pl):
     o = off + t2[0] * U + t2[1] * V
     return {'pos': o.tolist(), 'axes': [c.tolist() for c in cols]}, err
 
+def clash(S, items, report, notes, tol=50.0):
+    """干涉自检：同一部件里实体两两求交(先比包围盒)，重叠体积 > tol mm³ 的报出来。焊接贴合(面接触)体积为 0；<50 mm³ 是圆角/焊缝级的贴合误差，不算"""
+    from OCP.Bnd import Bnd_Box; from OCP.BRepBndLib import BRepBndLib
+    zh = {P['path']: P['zh'] for P in S['kids']}; bb = []
+    for nm, sh in items:
+        b = Bnd_Box(); BRepBndLib.Add_s(sh, b); bb.append(b)
+    n = 0
+    for i in range(len(items)):
+        for j in range(i + 1, len(items)):
+            if bb[i].IsOut(bb[j]): continue
+            v = volume(common(items[i][1], items[j][1]))
+            if v > tol:
+                a, b = items[i][0].split('~')[0], items[j][0].split('~')[0]; n += 1
+                report.append('部件 %s 三维干涉：%s %s × %s %s 重叠 %.0f mm³' % (S['code'], a, zh.get(a, ''), b, zh.get(b, ''), v))
+                for x, y in ((a, b), (b, a)):
+                    if '三维干涉' not in notes.get(x, ''): notes[x] = notes.get(x, '') + '；【待确认】三维干涉：与 %s %s 重叠 %.0f mm³，位置或外形待核对' % (y, zh.get(y, ''), v)
+    print('  干涉自检 %s：%d 个实体，%d 处干涉' % (S['code'], len(items), n))
+
 def solid_of(s):
     """布尔运算结果是 COMPOUND；只有一个实体时取出实体本身(STEP 里名字才挂得上)"""
     e = TopExp_Explorer(s, TopAbs_SOLID); out = []
@@ -253,6 +295,7 @@ def main(code):
     lib = json.load(open(CFG + '/tb_parts.json'))
     src = next(d for d in glob.glob(RKM + '/projects/_src/*') if code in os.path.basename(d))
     dxfs = sorted(glob.glob(RKM + '/projects/_src/塔臂 */**/*.dxf', recursive=True) + glob.glob(RKM + '/projects/_src/塔臂 */**/*.DXF', recursive=True))
+    dxfs = [f for f in dxfs if not any(k in os.path.basename(f) for k in ('验具', '检具', '工装'))]   # 检具(线切割验具)不是零件
     dxfs.sort(key=lambda f: (src not in f, f))                          # 本订单的 DXF 优先，没有再用别的订单同零件号的
     items, report, cache, mp, prod3d = [], [], {}, {}, {}
     notes = {}                                                          # BOM 序号 → 建模依据(零件图 + 部件图)，显示在“建模说明”，【待确认】进问题清单
@@ -279,6 +322,7 @@ def main(code):
                 s = place(cache[no], pl)
                 s = BRepBuilderAPI_Transform(s, gp_Trsf(), True).Shape().Moved(trsf_loc(*off))
                 nm = '%s~%d' % (P['path'], k); items.append((nm, s)); mp[nm] = P['path']; placed.add(no)
+        clash(S, [(nm, sh) for nm, sh in items if nm.split('~')[0].rsplit('.', 1)[0] == S['path']], report, notes)
         for P in S['kids']:
             if P['code'] not in placed: report.append('部件 %s 零件 %s %s 没有放进三维' % (S['code'], P['code'], P['zh']))
         gap += W.get('span_y', 1000) + 400                              # 四个部件分开摆放(各自独立焊接、发货)

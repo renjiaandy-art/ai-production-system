@@ -118,7 +118,7 @@ def dxf_index(src):
     out = {}
     for f in sorted(glob.glob(src + '/**/*.dxf', recursive=True) + glob.glob(src + '/**/*.DXF', recursive=True)):
         b = os.path.basename(f); m = re.match(r'^(100\d{7})', b)
-        if not m or m.group(1) in out: continue
+        if not m or m.group(1) in out or any(k in b for k in ('验具', '检具', '工装')): continue   # 检具 DXF 不是零件下料图
         mt = re.search(r'(Q\d{3}[A-E]?)', b); tt = re.search(r'T=\s*(\d+(?:\.\d+)?)', b, re.I)
         try:
             doc, _ = recover.readfile(f); ents = [e for e in doc.modelspace() if e.dxftype() in ('LINE', 'ARC', 'CIRCLE', 'LWPOLYLINE', 'POLYLINE', 'SPLINE', 'ELLIPSE')]
