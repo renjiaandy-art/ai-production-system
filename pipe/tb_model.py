@@ -489,7 +489,12 @@ def publish(code, items):
         parts[nm] = [vo * 3, len(P), io_ * 3, len(I)]
         P = [(x, z, -y) for x, y, z in P]                                 # Z 朝上 → 查看器 Y 朝上
         pos_all.append(np.array(P, np.float32).ravel()); idx_all.append(np.array(I, np.uint32).ravel()); vo += len(P); io_ += len(I)
-        geo[nm] = [{'type': 'mesh', 'm': nm, 'profile': [[0, 0], [1, 0], [1, 1]], 'depth': 1, 'mat': 'steel', 'pos': [0, 0, 0], 'rot': [0, 0, 0]}]
+        # 精确实体：每个实体单独写 STEP(查看器坐标 Y 朝上)，网页「导出 STEP/IGES」用它拼装配(可在 SolidWorks 等 CAD 里编辑)，不用显示网格
+        os.makedirs(D + '/stp', exist_ok=True); os.makedirs(W + '/stp', exist_ok=True)
+        T_ = gp_Trsf(); T_.SetValues(1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0)
+        o_ = nodes.get(path) or {}; sf = 'stp/%s.step' % nm.replace('~', '_')
+        write_step([('%s %s %s' % (path, o_.get('no') or '', o_.get('n') or ''), BRepBuilderAPI_Transform(s, T_, True).Shape())], '%s/%s' % (D, sf)); shutil.copy('%s/%s' % (D, sf), '%s/%s' % (W, sf))
+        geo[nm] = [{'type': 'mesh', 'm': nm, 'step': '%s/%s' % (code, sf), 'profile': [[0, 0], [1, 0], [1, 1]], 'depth': 1, 'mat': 'steel', 'pos': [0, 0, 0], 'rot': [0, 0, 0]}]
         seg = path.split('.'); occ = '|'.join('%s#0' % '.'.join(seg[:j + 1]) for j in range(len(seg) - 1)) + ('|' if len(seg) > 1 else '') + '%s#%s' % (path, nm.split('~')[1])
         inst.append([nm, path, occ, [0, 0, 0], [0, 0, 0]])
         if path in nodes: nodes[path]['g'] = 1

@@ -98,6 +98,7 @@ Data is kept outside git, in `projects/_cfg`:
   - a 5×45° hole chamfer.
 - **Prefer the factory drawing (`…（工厂）.pdf`) over the JLG drawing.** It is the finished part the shop makes, with grooves and edge rounds that the JLG drawing may lack.
 - **Read the same part number per order.** Drawings with the same part number and revision can differ between orders (bushing bore Ø59 in two orders, Ø61 in a third). Bores are read from each order's own drawing (`order_params`), and differences go to the issue list.
+- **Web STEP/IGES export must carry exact solids.** The viewer only needs meshes, but `gen_cad` builds the CAD export from geo.json. `tb_model.publish` now writes one exact STEP per solid (`web/d/<code>/stp/*.step`, viewer coordinates) and points geo entries at it. Before this, the export held placeholder triangles that no CAD system could edit.
 - **Keep DXF coordinates (`raw_xy`) when the DXF origin means something:** an arc centre, a hole centre or the plate centre. Placement then becomes a plain rotation about that point.
 
 ## Open
