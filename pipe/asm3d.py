@@ -46,6 +46,10 @@ def read_flat(dxf):
         L = e.dxf.layer.upper(); ty = e.dxftype()
         if L == 'CUT' and ty == 'LINE': ls.append(LineString([(round(e.dxf.start.x, 3), round(e.dxf.start.y, 3)), (round(e.dxf.end.x, 3), round(e.dxf.end.y, 3))]))
         elif L == 'CUT' and ty == 'CIRCLE': circ.append((e.dxf.center.x, e.dxf.center.y, e.dxf.radius))
+        elif L == 'CUT' and ty == 'ARC':
+            # Discretize only for polygonization. Keep arcs in the cutter DXF.
+            pts = [(round(v.x, 3), round(v.y, 3)) for v in e.flattening(0.002)]
+            ls.extend(LineString([a, b]) for a, b in zip(pts, pts[1:]) if a != b)
         elif L == 'CUT' and ty == 'LWPOLYLINE':
             p = [(round(x, 3), round(y, 3)) for x, y, *_ in e.get_points()]
             if e.closed: p.append(p[0])
@@ -210,10 +214,28 @@ def main(code, D=None):
             if sh['type'] == 'extrude':
                 sh['pos'] = [round(v, 3) for v in Q @ np.array(sh['pos'], float)]; sh['rot'] = euler_xyz(Q @ rot_from_euler(sh['rot']))
     mesh_parts = {k: ((p @ Q.T).astype(np.float32), i) for k, (p, i) in mesh_parts.items()}
+    # Retain the flat geometry for bend datums, but render and export the checked solid.
+    formed = {}
+    for path, sp in S['parts'].items():
+        if 'formed_brep' not in sp:
+            continue
+        import formed_brep
+        keys = [row[0] for row in inst if row[1] == path]
+        if len(keys) != 1:
+            raise ValueError(f'{path}: formed_brep requires exactly one placed occurrence')
+        formed[path] = (keys[0], formed_brep.load(R0, path, sp['formed_brep']))
+    for path, (key, solid) in formed.items():
+        item, mesh = formed_brep.export(solid, D, code, path)
+        mesh_parts[item['m']] = mesh
+        geo[key] = [item]
+        geo[key.rsplit('~a', 1)[0]] = [item]
     # 合成网格写进 mesh.bin（premesh.py 之后还会追加多孔板网格）
     if mesh_parts: write_mesh(D, mesh_parts)
     # 包围盒
     allp = []
+    for path in formed:
+        points, _ = mesh_parts['formed:' + path]
+        allp.extend([points.min(axis=0), points.max(axis=0)])
     for row in inst:
         for s in geo[row[0]]:
             if s['type'] == 'extrude':
@@ -313,7 +335,7 @@ def write_mesh(D, parts):
         mj = json.load(open(mf)); buf = open(D + '/mesh.bin', 'rb').read(); pb = mj['posBytes']
         A = np.frombuffer(buf[:pb], np.float32); B = np.frombuffer(buf[pb:], np.uint32)
         for k, (po, nv, io, nt) in mj['parts'].items():
-            if k.startswith('tb:') or k.startswith('pm:'): continue
+            if k in parts or k.startswith(('tb:', 'pm:', 'formed:')): continue
             pos_l.append(A[po:po + nv * 3]); idx_l.append(B[io:io + nt * 3]); ix[k] = None
     op = oi = 0; keys = list(ix)
     for k, p, i in zip(keys, pos_l, idx_l): ix[k] = [op, len(p) // 3, oi, len(i) // 3]; op += len(p); oi += len(i)

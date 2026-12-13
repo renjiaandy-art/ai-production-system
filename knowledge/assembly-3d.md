@@ -94,3 +94,9 @@ Parts with no geometry or no spec are left **unplaced** and listed in `note` —
 - Known, accepted: tubes × middle support plate (holes 5.0 mm higher, customer design, being confirmed);
   plate corners vs. shell bend radius ≤ 1.5 mm.
 
+
+## One-piece bends
+
+Section the exported corner before treating a folded DXF preview as a finished plate. For a
+single placed occurrence with verified solid geometry, follow the
+[formed plate checks](formed-plates.md) to configure `formed_brep` and verify neighbouring parts.

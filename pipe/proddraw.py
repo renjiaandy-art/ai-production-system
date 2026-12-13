@@ -268,6 +268,10 @@ class Sheet:
                 self.line(p0, p1, 'NODE'); self.circle(lc, rl, 'NODE'); self.text(nm, lc[0], lc[1], h=3.5, layer='NODE', occ=False)
                 self.lead_commit([p0, p1], bx); self.occ.add(*bx); self.tocc.append(bx); return lc
         lc = (c[0] + r * 0.75 + 4, c[1] + r * 0.75 + 4); self.circle(lc, rl, 'NODE'); self.text(nm, lc[0], lc[1], h=3.5, layer='NODE', occ=False); return lc
+    def detail_ring(self, c, r):
+        # 避让完成后再画边界，给标题、尺寸数字留出间隙。
+        self.detail_rings=getattr(self,'detail_rings',[])+[(c,r)]
+        self.keepout=getattr(self,'keepout',[])+[(c[0]-r,c[1]-r,c[0]+r,c[1]+r)]
     def node_title(self, nm, rest, x, y, h=3.5):
         """放大图图名：字母(红，圆圈) + 比例"""
         w = tw(rest, h) + 7.5; x0 = x - w / 2
@@ -326,19 +330,34 @@ class Sheet:
             T('技术要求', 30, y + 5, 3.5, align='MIDDLE_LEFT')
             for i, s in enumerate(lines): T(s, 30, y - i * 4.2, 2.5, align='MIDDLE_LEFT')
     def save(self, base):
+        if not getattr(self,'layout_fixed',False):
+            import section_detail as SD
+            for items,S,R,t,zoom in getattr(self,'section_jobs',()):
+                SD.snap_radius(self,items,S,R)
+                if zoom: SD.place(self,items,S,R,t,getattr(self,'keepout',()))
+            if hasattr(self,'blank_job'):
+                SD.blank_iso(self,*self.blank_job,getattr(self,'keepout',()))
         try:                                                            # 出图最后一步：被压/被线穿的尺寸数字沿尺寸线自动挪到空位(自检驱动，所有图通用)
             from relax import relax; relax(self.m)
         except Exception as e: print('数字避让失败', repr(e)[:100])
+        from finish_drawing import ink, enlarge, ring, collect
+        if getattr(self,'detail_rings',None):
+            boxes=collect(self.m)['texts']
+            for center,radius in self.detail_rings:
+                ring(self,center,radius,boxes)
+
+        if not getattr(self,'layout_fixed',False): enlarge(self,getattr(self,'keepout',()))
+        ink(self)
+        self.doc.units = 4
+        self.doc.header['$MEASUREMENT'] = 1
         self.doc.saveas(base + '_图.dxf')
         import matplotlib; matplotlib.use('Agg'); import matplotlib.pyplot as plt
         from ezdxf.addons.drawing import RenderContext, Frontend
         from ezdxf.addons.drawing.matplotlib import MatplotlibBackend
         from ezdxf.addons.drawing.config import Configuration, BackgroundPolicy, ColorPolicy, LineweightPolicy
         fig = plt.figure(figsize=(self.PW / 25.4, self.PH / 25.4)); ax = fig.add_axes([0, 0, 1, 1]); ax.set_axis_off()
-        for ly in self.doc.layers:                                     # PDF：引线蓝、尺寸绿、节点红(RJ 12-12：标注用不同颜色)，其余黑色(DXF 里仍是国标颜色)
+        for ly in self.doc.layers:                                     # PDF 和制图 DXF 共用标注真彩色。轮廓和文字按白底黑线输出。
             ly.color = 5 if ly.dxf.name == 'LEAD' else 7
-            if ly.dxf.name == 'DIM': ly.rgb = (0, 128, 0)
-            if ly.dxf.name == 'NODE': ly.rgb = (215, 0, 0)
         st_ = self.doc.styles.get('CN'); st_.dxf.font = 'SXThin.ttf'; st_.dxf.bigfont = ''
         cfg = Configuration(background_policy=BackgroundPolicy.WHITE, color_policy=ColorPolicy.COLOR, lineweight_policy=LineweightPolicy.ABSOLUTE, lineweight_scaling=72 / 25.4, min_lineweight=0.3)   # 线宽 mm→pt(之前全画成 0.25，粗实线没体现，RJ 12-09)
         Frontend(RenderContext(self.doc), MatplotlibBackend(ax), config=cfg).draw_layout(self.m, finalize=False)
@@ -1128,7 +1147,6 @@ def formed_proj(poly, circles, bends, t, R_in, degs):
     for x, y, r in circles:
         if cs[seg(x if ax == 0 else y)] < 0.5: return None
     def mpt(p): return (mp(p[0]), p[1]) if ax == 0 else (p[0], mp(p[1]))
-    from shapely.ops import unary_union
     def mring(rg): return [mpt(p) for p in list(rg.coords)[:-1]]
     try:
         g = Polygon(mring(poly.exterior), [mring(r) for r in poly.interiors]).buffer(0)
@@ -1693,6 +1711,7 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
     except Exception as e: print('轴测图失败', repr(e)[:120])
     if sel == 'A' and info.get('_holes_rest'):                         # 第1张主视图下方红字提示：其余孔见孔位图(RJ 12-12：以为只标了法兰孔)
         sh.text('其余 %d 个圆孔的位置、孔径见第2张孔位图、第3张孔位坐标图' % info['_holes_rest'], V.ox, V.oy - dep['b'] - 8, h=3.5, align='MIDDLE_LEFT', layer='NODE', occ=False)
+    if sel=='U' and out_base.endswith('_展开'):sh.blank_job=(dxf_in,t)
     sh.frame(dict(info, S=S, notes=allnotes)); sh.save(out_base)
     return S
 
@@ -1820,7 +1839,7 @@ def opening_detail(sh, poly, circles, ents, nm, bx_, V, S, WH):
             for p, q2 in zip(cs, cs[1:]):
                 if abs(math.dist(p, (cx, cy)) - r) < 0.05 * r and abs(math.dist(q2, (cx, cy)) - r) < 0.05 * r: continue
                 sh.line(Vd.M(*p), Vd.M(*q2))
-    hin = []                                                            # 放大图里不画边界圆(工程师 12-09)
+    hin = []
     for x, y, rr in circles:
         if math.dist((x, y), (cx, cy)) < r - rr:
             c_ = Vd.M(x, y); sh.circle(c_, rr / Sd); hin.append((x, y, rr))
@@ -1831,6 +1850,7 @@ def opening_detail(sh, poly, circles, ents, nm, bx_, V, S, WH):
             c4 = e[2]; a = Vd.M(*c4[0]); b = Vd.M(*c4[3]); sh.nogo.append((min(a[0], b[0]), min(a[1], b[1]), max(a[0], b[0]), max(a[1], b[1])))
     n0 = len(sh.tocc); local_dims(sh, Vd, Sd, ents, (), WH, holes=hin)
     yt = max([b[3] for b in sh.tocc[n0:]] + [Vd.M(cx, cy + r)[1]])          # 放大图名称放在所有尺寸上面
+    sh.detail_ring((pcx,pcy),r/Sd)
     sh.node_title(nm, sc_txt(Sd), pcx, yt + 5)
 
 
@@ -1851,7 +1871,7 @@ def detail(sh, poly, circles, c, nm, bx_, V, S):
             for p, q2 in zip(cs, cs[1:]):
                 if abs(math.dist(p, (cx, cy)) - r) < 0.05 * r and abs(math.dist(q2, (cx, cy)) - r) < 0.05 * r: continue
                 sh.line(Vd.M(*p), Vd.M(*q2))
-    for x, y, rr in circles:                                            # 放大图里不画边界圆(工程师 12-09)
+    for x, y, rr in circles:
         if math.dist((x, y), (cx, cy)) < r - rr:
             c_ = Vd.M(x, y); sh.circle(c_, rr / Sd); e = max(rr / Sd + 1.5, 2.0); sh.line((c_[0] - e, c_[1]), (c_[0] + e, c_[1]), 'CENTER'); sh.line((c_[0], c_[1] - e), (c_[0], c_[1] + e), 'CENTER')
     sh.occ.add(Vd.M(cx - r, cy - r)[0], Vd.M(cx - r, cy - r)[1], Vd.M(cx + r, cy + r)[0], Vd.M(cx + r, cy + r)[1])
@@ -1865,6 +1885,7 @@ def detail(sh, poly, circles, c, nm, bx_, V, S):
         D.add('b' if cy > poly.bounds[3] / 2 else 't', grp[0][0], grp[1][0], grp[0][1], grp[1][1], prio=2)
     D.chain('l' if cx > poly.bounds[2] / 2 else 'r', ys, fy, 0)
     dep = D.layout(Vd, 0, 0)
+    sh.detail_ring((pcx,pcy),r/Sd)
     sh.node_title(nm, sc_txt(Sd) + ('  (对称处同)' if same else ''), pcx, Vd.M(cx, cy + r)[1] + max(dep['t'] - LV1 + 3, 0) + 6)
     for it in D.items:                                                  # 尺寸线放在放大圆外侧
         s = it['side']; off = LV1 + it['lv'] * LVN
@@ -1948,6 +1969,7 @@ def bend_view(sh, pos, L, t, degs, R, area, marks=None, title='折弯图', overa
         wd = wd or (tt + 3)
         return _Pg([(m[0] - u[0] * e - n[0] * wd, m[1] - u[1] * e - n[1] * wd), (m[0] + u[0] * e - n[0] * wd, m[1] + u[1] * e - n[1] * wd),
                     (m[0] + u[0] * e + n[0] * wd, m[1] + u[1] * e + n[1] * wd), (m[0] - u[0] * e + n[0] * wd, m[1] - u[1] * e + n[1] * wd)])
+    section_start=len(sh.m)
     if geo3d:                                                           # 截面线条直接用三维消隐投影(真实 R 弧、板厚)，按虚拟尖角对齐到尺寸框架
         ch0 = [np.array(q_, float) for q_ in geo3d['chain']]; nseg = len(ch0) - 1
         Ls0 = [np.linalg.norm(ch0[k_ + 1] - ch0[k_]) or 1 for k_ in range(nseg)]; us0 = [(ch0[k_ + 1] - ch0[k_]) / Ls0[k_] for k_ in range(nseg)]
@@ -1973,18 +1995,21 @@ def bend_view(sh, pos, L, t, degs, R, area, marks=None, title='折弯图', overa
             for p_ in pl_ + [None]:
                 w_ = warp(p_) if p_ is not None else None
                 if w_ is None:
-                    if len(run_) > 1: sh.pl([T3(q_) for q_ in run_], layer='OUT')
+                    if len(run_) > 1:
+                        import section_detail, bend_section
+                        v = np.array([T3(q_) for q_ in run_])
+                        fit = section_detail.fit(v)
+                        if fit and min(abs(fit[1]*S2-z_) for z_ in (R,R+t))<.01:
+                            bend_section.arc(sh,v[0],v[-1],fit[0])
+                        else: sh.pl(v.tolist(),layer='OUT')
                     run_ = []
                 else: run_.append(w_)
-    elif tt >= 0.7:
-        g = LineString(Q).buffer(tt, single_sided=True, join_style=2)
-        for m, u, n in gaps: g = g.difference(gap_poly(m, u, n))
-        for gg in getattr(g, 'geoms', [g]):
-            if gg.geom_type == 'Polygon': sh.pl(list(gg.exterior.coords), True)
     else:
-        g = LineString(Q)
-        for m, u, n in gaps: g = g.difference(gap_poly(m, u, n))
-        for gg in getattr(g, 'geoms', [g]): sh.pl(list(gg.coords), layer='OUT', const_width=max(tt, 0.5))
+        import bend_section
+        bend_section.draw(sh,Q,S2,t,R,disp,cut)
+    if not nodim:
+        job=(list(sh.m)[section_start:],S2,R,t,not sub and not overall)
+        sh.section_jobs=getattr(sh,'section_jobs',[])+[job]
     for m, u, n in gaps:
         for sg in (-1, 1):
             e = (m[0] + u[0] * 1.6 * sg, m[1] + u[1] * 1.6 * sg); tk = max(tt, 0.5)
@@ -2078,6 +2103,9 @@ def bend_view(sh, pos, L, t, degs, R, area, marks=None, title='折弯图', overa
         a0 = math.degrees(math.atan2(nv[1], nv[0])); sh.leader(at_, tx_, pref=[a0, a0 + 25, a0 - 25, a0 + 50, a0 - 50], arrow=False, dot=False, layer='DIM')
     for at_, ab, sd in rlab:                                              # 半径标注(同原图)：从弯的内侧沿角平分线引一条细线，箭头顶在内角，R 字沿线写在内侧
         u_ = (math.cos(math.radians(ab)), math.sin(math.radians(ab))); txt = 'R%s' % fmt(R); hR = 2.5; wR = tw(txt, hR)
+        if len(rlab)>=4:
+            sh.leader(at_,txt,pref=[ab,ab+20,ab-20],h=hR)
+            continue
         Lr = wR + 4.5; e_ = (at_[0] + u_[0] * Lr, at_[1] + u_[1] * Lr)
         sh.line(at_, e_, 'DIM'); sh.arrow(at_, e_, layer='DIM')
         rot = ab if -90 < ab <= 90 else ab - 180; nrm = (-math.sin(math.radians(rot)), math.cos(math.radians(rot)))
@@ -2110,6 +2138,9 @@ def bend_view(sh, pos, L, t, degs, R, area, marks=None, title='折弯图', overa
                 for q in pts_:
                     if xs_t[0] - 20 < q[0] < xs_t[1] + 20: ytop = max(ytop, q[1])
         except Exception: pass
+    if sub:
+        ctr=((min(x for x,y in Q)+max(x for x,y in Q))/2,(min(y for x,y in Q)+max(y for x,y in Q))/2)
+        sh.detail_ring(ctr,max(math.dist(p,ctr) for p in Q)+tt+1)
     sh.text(ttl[0], ttl[1], min(max(ttl[2], ytop + 3), sh.PH - 9), h=3.5)
     return dict(S=S2, Q=Q, marks=out, dets=dets, outer=outer, degs=list(degs), rot=rotd[0])
 
