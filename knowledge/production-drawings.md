@@ -377,3 +377,14 @@ Each approved change lives as data in the project config, not as hand edits to d
 - The self-check (`drawcheck.py`) and the issue shots (`checkshot.py`) read sheets through `fullscale.read_sheet()`, which scales back to paper mm so the thresholds stay valid. Self-check results were identical before and after.
 - Batch conversion of old files: `cadenv/bin/python3 pipe/fullscale.py projects/*/out/prod/*/*_图.dxf` (safe to re-run).
 - Known: a few dimensions measure differently on purpose: dimensions across a break in long profiles, and the 2~3 root gap in weld symbol details. Their text overrides keep them right.
+
+## Frame plates cut from one sheet, mesh shown as a sketch (owner 12-13) `[applied to 5560 1.18/1.19]`
+- The customer drawing of the inlet/outlet frames (5560 1.18, 1.19) draws 4 welded strips, but notes "Alternative manufacturing method. Cut out from one sheet". The owner chose one piece: no strip splitting.
+  - `frame_split` was removed from process.json; the old values are kept under `frame_split_off` with the reason.
+  - Route: LASER → DRILL → TAP → QC.
+  - Earlier we had the strips the wrong way round: in the customer drawing the vertical strips run full length.
+- The opening is later welded with a stainless mesh. New process.json key `mesh {path: {note}}`:
+  - the plate drawing draws a cross-hatch patch in the free middle of the largest opening, avoiding dims;
+  - a 45° leader labels it "不锈钢网(示意)" (it must not be steep, or self-check L1 pushes the sheet to a smaller scale);
+  - the note goes into the technical requirements (`pipe/proddraw.py` `mesh_patch`).
+- Debug aid: `PD_DEBUG=1` prints each try's scale and self-check score in `plate_drawing_checked`.

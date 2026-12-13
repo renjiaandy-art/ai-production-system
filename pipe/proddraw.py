@@ -1538,6 +1538,11 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
     sh.occ.add(V.ox, V.oy, V.ox + pw, V.oy + H / S); sh.occ.soft.add(len(sh.occ.r) - 1)    # 板内空白可放引出标注(不压图形时)
     for it_ in poly.interiors:
         a0, b0, a1, b1 = Polygon(it_).bounds; q0, q1 = M(a0, b0), M(a1, b1); sh.nogo.append((min(q0[0], q1[0]), min(q0[1], q1[1]), max(q0[0], q1[0]), max(q0[1], q1[1])))
+    if info.get('mesh') and sel in (None, 'A') and not brk:          # 开口焊不锈钢网(RJ 12-13)：尺寸、孔标都放好后，在开口中间空白画一块网格示意 + 引出说明
+        rg_ = max(poly.interiors, key=lambda r_: Polygon(r_).area, default=None)
+        if rg_ is not None and Polygon(rg_).area > 0.05 * W * H:
+            a0, b0, a1, b1 = Polygon(rg_).bounds; q0, q1 = M(a0, b0), M(a1, b1)
+            info['_mesh_box'] = (min(q0[0], q1[0]), min(q0[1], q1[1]), max(q0[0], q1[0]), max(q0[1], q1[1]))
     for s_, d_ in dep.items():                                          # 尺寸区整块占住，引出标注放到尺寸外面
         if s_ == 'b': sh.occ.add(V.ox, V.oy - d_, V.ox + pw, V.oy)
         if s_ == 't': sh.occ.add(V.ox, V.oy + H / S, V.ox + pw, V.oy + H / S + d_)
@@ -1678,6 +1683,9 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
     if rot: notes_extra.append('本图长边水平摆放')
     head = (['板厚 t=%s' % fmt(t)] if not bent else [])
     if sel == 'B' and info.get('_bdesc'): notes_extra = [n_.replace('定位边(%s)', '定位边(%s)' % info['_bdesc']) for n_ in notes_extra]
+    if info.get('_mesh_box'):
+        try: mesh_patch(sh, info.pop('_mesh_box'))
+        except Exception as e_: print('网格示意失败', repr(e_)[:100])
     allnotes = head + notes + notes_extra
     try:
         if pj: fill_iso(sh, part_meshes(pj['src'], t, pj['prof']['degs']), notes_h(allnotes))
@@ -1687,6 +1695,37 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
         sh.text('其余 %d 个圆孔的位置、孔径见第2张孔位图、第3张孔位坐标图' % info['_holes_rest'], V.ox, V.oy - dep['b'] - 8, h=3.5, align='MIDDLE_LEFT', layer='NODE', occ=False)
     sh.frame(dict(info, S=S, notes=allnotes)); sh.save(out_base)
     return S
+
+def mesh_patch(sh, ob, label='不锈钢网(示意)'):
+    """开口里画一块网格(示意，RJ 12-13)：避开开口里的尺寸线/数字；说明字放网格上方空白，斜引线指到网格"""
+    X0, Y0, X1, Y1 = ob; w, h = X1 - X0, Y1 - Y0; dsegs, dboxes = sh._dimgeo()
+    lsegs = [((e.dxf.start.x, e.dxf.start.y), (e.dxf.end.x, e.dxf.end.y), e.dxf.layer) for e in sh.m.query('LINE')] + [(p, q, 'DIM') for p, q in dsegs]
+    def free(bx, pad=1.0, cl=True):                                    # cl：说明字也不压中心线；网格可以盖住中心线
+        if any(not (bx[2] + pad < b[0] or bx[0] - pad > b[2] or bx[3] + pad < b[1] or bx[1] - pad > b[3]) for b in list(dboxes) + list(sh.tocc)): return False
+        return not any(_seg_box(p, q, bx, pad) for p, q, ly in lsegs if cl or ly != 'CENTER')
+    pb = None
+    for f in (0.25, 0.3, 0.35):
+        for g in ((0.18, 0.6), (0.22, 0.58), (0.3, 0.62), (0.4, 0.75)):
+            bx = (X0 + f * w, Y0 + g[0] * h, X1 - f * w, Y0 + g[1] * h)
+            if free(bx, 0.5, cl=False): pb = bx; break
+        if pb: break
+    if not pb: return False
+    ht = sh.m.add_hatch(dxfattribs={'layer': 'THIN'}); ht.set_pattern_fill('ANSI37', scale=1.0)
+    ht.paths.add_polyline_path([(pb[0], pb[1]), (pb[2], pb[1]), (pb[2], pb[3]), (pb[0], pb[3])], is_closed=True)
+    for a, b in (((pb[0], pb[1]), (pb[2], pb[1])), ((pb[2], pb[1]), (pb[2], pb[3])), ((pb[2], pb[3]), (pb[0], pb[3])), ((pb[0], pb[3]), (pb[0], pb[1]))):
+        sh.line(a, b, 'THIN')
+    tw_ = tw(label) + 1.0
+    for fx in (0.58, 0.62, 0.66, 0.54, 0.7):
+        for dy in (6, 9, 12, 4):
+            tx, ty = X0 + fx * w, pb[3] + dy
+            bx = (tx, ty, tx + tw_, ty + TH + 0.8)
+            if bx[2] > X1 - 1 or bx[3] > Y1 - 1 or not free(bx): continue
+            tip = (tx - (ty - 0.6 - (pb[3] - 3)), pb[3] - 3)                  # 45° 斜引线(不能接近水平/竖直)
+            if not (pb[0] + 2 < tip[0] < pb[2] - 2): continue
+            sh.m.add_lwpolyline([tip, (tx, ty - 0.6), (tx + tw_, ty - 0.6)], dxfattribs={'layer': 'LEAD'})
+            sh.m.add_circle(tip, 0.5, dxfattribs={'layer': 'LEAD'})
+            sh.text(label, tx + 0.5, ty, align='BOTTOM_LEFT', layer='DIM'); return True
+    sh.text(label, (pb[0] + pb[2]) / 2, pb[3] + 3, align='BOTTOM_CENTER', layer='DIM'); return True
 
 def coord_sheet(poly, circles, W, H, info, out_base):
     """孔位坐标图(RJ 12-12：孔多时尺寸避免不了交叉叠压，用圆心坐标定位)：
@@ -2571,6 +2610,7 @@ def plate_drawing_checked(dxf_in, out_base, info):
             if k == 0: raise
             continue
         sc, det = _sheet_score(out_base)
+        if os.environ.get('PD_DEBUG'): print('  try', k, opt, 'S', S, 'score', sc, [(i['code'], i['msg'][:60]) for i in det][:6])
         if info.get('solid') and info.get('fold') and opt.get('bend_sheets') is False: sc += 6   # 有三维：优先三维投影的折弯两张式(旧版式折弯处画成直角)
         if best is None or sc < best[0] - 0.01:
             if os.path.isdir(bak): shutil.rmtree(bak)

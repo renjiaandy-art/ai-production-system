@@ -223,8 +223,8 @@ def main(code, hm_file, libroot):
             from asm3d import read_flat
             F = read_flat(base + '.dxf'); kg = round((F['poly'].area - sum(math.pi * r * r for _, _, r in F['circles'])) * t * 7.85e-6, 2)
             head = name.split(' - ', 1)[1].split(' ')[0]; fd = fold_of(path)
-            pinfo = dict(solid=(code, path), name=k['zh'], dno=head, mat=(k.get('spec') or 'EN,S235JR').split(',')[-1].strip('_ '), t=t, qty=qty, kg=kg, fold=fd, tap=(PROC.get('tap') or {}).get(path), bend_r=(PROC.get('bend_r') or {}).get(path), flange_ext=fe,
-                         notes_extra=xnote)              # 待核信息只进核对清单，不上生产图(工程师 12-08：零件图不能出现待核/见原图)
+            pinfo = dict(solid=(code, path), name=k['zh'], dno=head, mat=(k.get('spec') or 'EN,S235JR').split(',')[-1].strip('_ '), t=t, qty=qty, kg=kg, fold=fd, tap=(PROC.get('tap') or {}).get(path), bend_r=(PROC.get('bend_r') or {}).get(path), flange_ext=fe, mesh=(PROC.get('mesh') or {}).get(path),
+                         notes_extra=xnote + ([PROC['mesh'][path]['note']] if path in (PROC.get('mesh') or {}) else []))              # 待核信息只进核对清单，不上生产图(工程师 12-08：零件图不能出现待核/见原图)
             proddraw.plate_drawing_checked(base + '.dxf', base, pinfo)   # 出图后自检，有问题自动换方案重出
             if pinfo.get('size'): files[0]['size'] = pinfo['size']
             bx0, by0, bx1, by1 = F['poly'].bounds; kd = None; cuts = None; flat_split = False
