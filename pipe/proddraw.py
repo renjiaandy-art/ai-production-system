@@ -344,6 +344,9 @@ class Sheet:
         Frontend(RenderContext(self.doc), MatplotlibBackend(ax), config=cfg).draw_layout(self.m, finalize=False)
         ax.set_xlim(0, self.PW); ax.set_ylim(0, self.PH); ax.set_aspect('equal')
         fig.savefig(base + '.pdf'); plt.close(fig)
+        try:                                                            # CAD 文件 1:1(RJ 12-13)：零件线条真实尺寸，图框/文字按比例放大；PDF 仍按图纸比例
+            import fullscale; fullscale.convert(base + '_图.dxf')
+        except Exception as e: print('DXF 1:1 转换失败', repr(e)[:100])
 
 def pack_cols(ann, AH):
     """附图(折弯图/放大图/孔位表)竖着排在主视图右边，一列放不下就排第二列(12-12：节点多时不缩主视图比例) → [(dx, dy_top)], 总宽, 最高列高"""

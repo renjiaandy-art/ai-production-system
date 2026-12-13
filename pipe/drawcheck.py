@@ -111,7 +111,7 @@ def scale_of(texts):
     return None
 
 def check_sheet(f):
-    d = ezdxf.readfile(f); out = dict(texts=[], segs=[], dims=[], circles=[], solids=[])
+    from fullscale import read_sheet; d = read_sheet(f); out = dict(texts=[], segs=[], dims=[], circles=[], solids=[])
     collect(list(d.modelspace()), out)
     xs = [p[0] for a, b, L, _ in out['segs'] if L == 'FRAME' for p in (a, b)]; ys = [p[1] for a, b, L, _ in out['segs'] if L == 'FRAME' for p in (a, b)]
     PW = max(xs) if xs else 420.0; PH = max(ys) if ys else 297.0

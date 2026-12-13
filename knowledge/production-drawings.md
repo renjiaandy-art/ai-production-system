@@ -368,3 +368,12 @@ Each approved change lives as data in the project config, not as hand edits to d
   - every hole numbered in blue, row by row from the datum corner; a number goes on a short diagonal leader when there is no room next to the hole;
   - a coordinate table in the free space: hole number, X (to the X datum), Y (to the Y datum), Ø.
   - It is drawn by `proddraw.coord_sheet`, and is skipped above 156 holes; arrays use the n×p rule instead.
+
+## CAD drawing files are 1:1 (owner 12-13) `[applied to all 6 air-cooler projects]`
+- Owner: "A5E02547104A-AD 的 CAD 图纸为什么不是 1:1 的比例". The engine draws each sheet in paper millimetres (part scaled by 1/S into the A3/A2 frame). The PDF is right, but the `_图.dxf` measured wrong in CAD (a 240 edge measured 160 at 1:1.5). 223 of 247 drawing DXFs were affected.
+- Fix: `pipe/fullscale.py`, called at the end of `Sheet.save` after the PDF is rendered. It scales the whole model space by the title-block scale S. The main view becomes true size; frame, text and arrows grow by S (the normal CAD convention).
+  - Views at another scale (enlarged details, sections) get a per-dimension DIMLFAC, so a measured or regenerated dimension still shows the true value. Angular dimensions are left alone.
+  - `$DIMSCALE` and `$LTSCALE` are set to S, and the header var `AIPS_SCALE` marks the file as converted (no double conversion).
+- The self-check (`drawcheck.py`) and the issue shots (`checkshot.py`) read sheets through `fullscale.read_sheet()`, which scales back to paper mm so the thresholds stay valid. Self-check results were identical before and after.
+- Batch conversion of old files: `cadenv/bin/python3 pipe/fullscale.py projects/*/out/prod/*/*_图.dxf` (safe to re-run).
+- Known: a few dimensions measure differently on purpose: dimensions across a break in long profiles, and the 2~3 root gap in weld symbol details. Their text overrides keep them right.

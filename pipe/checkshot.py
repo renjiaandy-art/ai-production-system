@@ -15,7 +15,7 @@ def shot(code, sheet, iss, out, crop=False, dpi=110):
     from ezdxf.addons.drawing.config import Configuration
     f = '%s/projects/%s/out/prod/%s/%s' % (RKM, code, code, sheet)
     if not os.path.exists(f): return None
-    d = ezdxf.readfile(f); m = d.modelspace()
+    sys.path.insert(0, HERE); from fullscale import read_sheet; d = read_sheet(f); m = d.modelspace()
     xs = [p for e in m.query('LWPOLYLINE') if e.dxf.layer == 'FRAME' for p in e.get_points('xy')]
     PW = max([p[0] for p in xs] or [420]); PH = max([p[1] for p in xs] or [297])
     fig = plt.figure(figsize=(PW / 25.4, PH / 25.4)); ax = fig.add_axes([0, 0, 1, 1]); ax.set_axis_off()
