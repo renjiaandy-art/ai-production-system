@@ -3,7 +3,7 @@
 - 标注规则(从工厂车间图学来的)：每张图只标这道工序要用的尺寸
   · 激光下料图：外形总长/总宽(排版用)、孔径(n-Øx通孔)、孔位(从外形左边/下边起)、圆角(n-Rx)、板厚视图；外形以 DXF 为准
   · 型材下料图：截面(宽/高/壁厚)、下料长度、孔位孔径；右上角轴测图帮工人认件
-- 尺寸灰色细线、数字 2 位以内小数；参考尺寸加括号
+- 尺寸蓝绿色细线、数字 2 位以内小数；参考尺寸加括号
 用法(被 tb_import / tb_model 调用)：plate_sheet(dxf, out, meta) / tube_sheet(params, solid, out, meta)
 meta: {dno, name, mat, qty, used, note, scale(可选)}"""
 import os, math, json, re
@@ -14,7 +14,7 @@ FRAME = RKM + '/projects/_cfg/sx_frame_A3.pdf'
 FONT = next((f for f in ['/Library/Fonts/Arial Unicode.ttf', '/System/Library/Fonts/Supplemental/Arial Unicode.ttf'] if os.path.exists(f)), None)
 MM = 72 / 25.4                                   # 1 mm 图纸 = 2.835 pt
 AREA = fitz.Rect(40, 60, 1140, 690)              # 图面可用区(标题栏上方)
-GRAY = (0.45, 0.45, 0.45)
+GRAY = (0, 111 / 255, 136 / 255)
 SCALES = [5, 4, 2.5, 2, 1.5, 1, 1 / 1.5, 1 / 2, 1 / 2.5, 1 / 4, 1 / 5, 1 / 10]
 
 def available(): return os.path.exists(FRAME) and FONT is not None
@@ -59,17 +59,17 @@ class Sheet:
         g = 3 if y > max(yref1, yref2) else -3
         self.line((x1, yref1 + g), (x1, y + g * 1.5), 0.45, c); self.line((x2, yref2 + g), (x2, y + g * 1.5), 0.45, c)
         self.line((x1, y), (x2, y), 0.45, c); self.arrow((x1, y), (x2, y), c); self.arrow((x2, y), (x1, y), c)
-        self.text((x1 + x2) / 2, y - 6, txt, 10, (0.2, 0.2, 0.2))
+        self.text((x1 + x2) / 2, y - 6, txt, 10, GRAY)
     def vdim(self, y1, y2, xref1, xref2, x, txt, c=GRAY):
         g = 3 if x > max(xref1, xref2) else -3
         self.line((xref1 + g, y1), (x + g * 1.5, y1), 0.45, c); self.line((xref2 + g, y2), (x + g * 1.5, y2), 0.45, c)
         self.line((x, y1), (x, y2), 0.45, c); self.arrow((x, y1), (x, y2), c); self.arrow((x, y2), (x, y1), c)
-        self.text(x - 6, (y1 + y2) / 2, txt, 10, (0.2, 0.2, 0.2), rot=90)
+        self.text(x - 6, (y1 + y2) / 2, txt, 10, GRAY, rot=90)
     def leader(self, tip, ang, L, txt, size=10.6):
         a = math.radians(ang); e = (tip[0] + L * math.cos(a), tip[1] - L * math.sin(a))
         w = self.F.text_length(txt, size) + 4; s = 1 if math.cos(a) >= 0 else -1
         self.line(tip, e, 0.45, GRAY); self.line(e, (e[0] + s * w, e[1]), 0.45, GRAY); self.arrow(tip, e)
-        self.text(e[0] + s * w / 2, e[1] - 6, txt, size, (0.2, 0.2, 0.2))
+        self.text(e[0] + s * w / 2, e[1] - 6, txt, size, GRAY)
     # ---- 标题栏 ----
     def title(self, dno, mat, qty, scale, used, note=None):
         self.text(920, 763, dno, 9.5, ha='c'); self.text(920, 803, mat, 10.6, ha='c'); self.text(1069, 771, fmt(qty), 10.6)
@@ -239,6 +239,22 @@ def stock_sheet(kind, d, solid, out, meta):
 
 # ================= 客户零件图做生产图纸：一项目一号(工程师 12-12) =================
 USE_RE = re.compile(r'^\s*(100\d{7})\s*(组件|塔臂|中)')
+def repair_form_resources(doc):
+    # Some source drawings use the page graphics state in a Form with a private resource dictionary.
+    changed=False
+    for page in doc:
+        kind,ref=doc.xref_get_key(page.xref,'Resources/ExtGState/GS1')
+        if kind!='xref' or doc.xref_get_key(int(ref.split()[0]),'Type')[1]!='/ExtGState': continue
+        for x,_,parent,_ in page.get_xobjects():
+            if parent or b'/GS1 gs' not in (doc.xref_stream(x) or b''): continue
+            typ,res=doc.xref_get_key(x,'Resources')
+            if typ!='xref':continue
+            rx=int(res.split()[0])
+            if doc.xref_get_key(rx,'ExtGState')[0]=='null':
+                doc.xref_set_key(rx,'ExtGState','<</GS1 '+ref+'>>')
+                changed=True
+    return changed
+
 def own_copy(src, dst, code, weld, qty):
     """客户/工厂零件图上写了几个项目的用量(“1001256099组件1001256100用2件 / 1001227993组件…”)：
     生产图纸只留本项目本部件一行“<订单>塔臂<部件>子件用 N件”，台件栏也改成本部件用量；没有这类文字的图原样复制"""
@@ -261,5 +277,6 @@ def own_copy(src, dst, code, weld, qty):
         fsz = min(size, size * wmax / max(fitz.Font(fontfile=FONT).text_length(txt, size), 1))
         pg.insert_text(org, txt, fontname='au', fontsize=fsz)
         if qv: pg.insert_text(qv['origin'], fmt(qty), fontname='au', fontsize=qv['size'])
+    repair_form_resources(doc)
     doc.save(dst, garbage=3, deflate=True) if changed else doc.save(dst)
     return changed

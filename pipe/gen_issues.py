@@ -63,6 +63,11 @@ def build(code):
     bf = RKR + '/bom_fix.json'
     for path, fx in (json.load(open(bf)) if os.path.exists(bf) else {}).items():
         out.append({'id': hid(code, 'bomfix', path), 'type': '图纸/BOM待确认', 'title': '客户BOM错误：%s' % path, 'text': fx.get('note', '') + '（已按正确值生产，需通知客户改 BOM）', 'no': '', 'paths': [path], 'src': '工程师确认'})
+    review_file = os.path.join(RKR, 'issues', 'review.json')
+    if os.path.isfile(review_file):
+        present = {item['id'] for item in out}
+        with open(review_file) as rf:
+            out.extend(item for item in json.load(rf) if item['id'] not in present)
     json.dump(out, open('%s/%s/issues.json' % (W, code), 'w'), ensure_ascii=False, separators=(',', ':'))
     c = collections.Counter(x['type'] for x in out); print(code, len(out), dict(c))
 if __name__ == '__main__':

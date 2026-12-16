@@ -7,7 +7,7 @@
 流程: 明细表 → BOM 树(塔臂 → 部件 → 零件 → 原材料) → 名称取图纸明细栏 → 原图挂到每个节点 → 工艺路线(工厂生产流程图)
       → 车间清单 → 系统数据(book) → 钢板 DXF 进生产图纸 → 问题清单 → 黑湖 BOM → 导入系统
 所有尺寸、材质、数量都取自客户资料；资料之间对不上的地方写进问题清单，不自己改。"""
-import math, os, sys, re, json, glob, shutil, math, subprocess, collections
+import math, os, sys, re, json, glob, shutil, subprocess, collections
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 RKM = os.path.dirname(HERE); PY = sys.executable
 import fitz
@@ -47,11 +47,12 @@ def spec_of(sp, length):
         return 'tube', '%g×%g×%g' % (a, b, t), L, max(a, b), t, (2 * t * (a + b) - 4 * t * t) * L * RHO
     return 'other', s, num(ln), 0, 0, 0
 
-def bom_rows(src):
+def bom_rows(src, sheet_only=False):
     """物料明细表：[(部件号-版, 序号, 零件号(-版), 数量, 规格, 材质, 下料长度)]，PDF 用表格识别，没有 PDF 用 xlsx"""
     pdfs = [f for f in glob.glob(src + '/*.pdf') if re.search(r'物料(明细表|BOM)', os.path.basename(f))]
-    out = []; title = ''
-    if pdfs:
+    out = []; title = ''; H = None
+    if len(pdfs)>1: raise ValueError('多份塔臂物料明细 PDF，请确认本批版次')
+    if pdfs and not sheet_only:
         for pg in fitz.open(pdfs[0]):
             title = title or next((l for l in pg.get_text().split('\n') if '物料明细' in l), '')
             for tb in pg.find_tables().tables:
@@ -59,12 +60,13 @@ def bom_rows(src):
                 hdr = next((r for r in rows if '零件号' in r), None)
                 if hdr: H = hdr
                 for r in rows:
-                    if r is hdr or len(r) != len(H): continue
+                    if not H or r is hdr or len(r) != len(H): continue
                     out.append(dict(zip(H[:4] + ['p' + h for h in H[4:]], r)))
         src_f = pdfs[0]
     else:
         import openpyxl
         xs = [f for f in glob.glob(src + '/*.xlsx') if '物料' in os.path.basename(f)]
+        if len(xs) != 1: raise ValueError('请提供唯一的塔臂物料清单')
         ws = openpyxl.load_workbook(xs[0], data_only=True).worksheets[0]; H = None; src_f = xs[0]
         for r in ws.iter_rows(values_only=True):
             r = ['' if v is None else str(v).strip() for v in r]
@@ -78,6 +80,15 @@ def bom_rows(src):
         if not cur or not re.match(r'100\d{7}', pn): continue
         sp = d.get('p原材料规格') or d.get('p规格') or ''
         rows.append(dict(sub=cur, sub_qty=num(d.get('数量')) or 1, find=d.get('p序号'), part=pn, qty=num(d.get('p数量')), spec=sp, mat=d.get('p材质', ''), length=d.get('p下料长度', '')))
+    if not rows: raise ValueError('塔臂物料表未读到零件，请检查部件号、零件号和表头')
+    for r in rows:
+        if r['qty'] <= 0: raise ValueError('塔臂零件 %s 缺有效数量' % r['part'])
+    if pdfs and not sheet_only and any('物料' in os.path.basename(x) for x in glob.glob(src+'/*.xlsx')):
+        other,_,_ = bom_rows(src,sheet_only=True)
+        def vals(data):
+            return collections.Counter((r['sub'],r['part'],r['qty'],r['sub_qty'],str(r['find'])) for r in data)
+        if vals(rows)!=vals(other):
+            raise ValueError('塔臂 PDF 与 Excel 部件、序号或数量不同，请先核对本批物料表')
     return rows, title, src_f
 
 def parts_list(f):
@@ -94,7 +105,7 @@ def parts_list(f):
                 out[t] = re.sub(r'^X ', '', re.sub(r'\s+', ' ', ' '.join(desc)).replace(' ,', ',').strip(' ,'))
     return out
 
-def drawing_index(src):
+def drawing_index(src, conflicts=None):
     """零件号 → 原图(优先客户原版 <号>_<版>.pdf；没有才用车间加尺/工厂版)；部件号 → 焊后机加工图；激光切管(车间加尺)图"""
     best, post, tube = {}, collections.defaultdict(list), {}
     for f in sorted(glob.glob(src + '/**/*', recursive=True)):
@@ -108,7 +119,22 @@ def drawing_index(src):
             continue
         if '加尺' in b: tube.setdefault(no, f)
         rank = 0 if re.match(r'^100\d{7}[_-][A-Z](_1_1_\d+)?\.pdf$', b, re.I) else 1 if '工厂' in b else 2 if '加尺' in b else 3
-        if no not in best or rank < best[no][0]: best[no] = (rank, f)
+        if no in best and rank == best[no][0] == 0:
+            import filecmp
+            other=best[no][1]
+            if not filecmp.cmp(f,other,shallow=False):
+                def rev(path):
+                    m=re.match(r'^100\d{7}[_-]([A-Z])(?:_1_1_(\d+))?',os.path.basename(path),re.I)
+                    return m[1].upper(),m[2]
+                aa,ea=rev(f)
+                ab,eb=rev(other)
+                if aa!=ab or (ea and eb and ea!=eb) or conflicts is None:
+                    raise ValueError('同一塔臂图号有多份原图，请核版：'+os.path.relpath(other,src)+'、'+os.path.relpath(f,src))
+                conflicts.append('同名原图内容不同，请对照两份工艺资料核实 '+os.path.relpath(other,src)+' 和 '+os.path.relpath(f,src))
+        # 同名同版也可能有车间加尺副本。仅供准备区预览，优先使用全套图目录的版本。
+        def priority(path):
+            return (0 if re.search('全套图纸|PDF图纸',os.path.dirname(path)) else 1, path)
+        if no not in best or (rank,priority(f)) < (best[no][0],priority(best[no][1])): best[no]=(rank,f)
     return {k: v[1] for k, v in best.items()}, post, tube
 
 def dxf_index(src):
@@ -172,11 +198,22 @@ def render_dxf(f, out, title):
 LIB = json.load(open(os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + '/projects/_cfg/tb_parts.json')) if os.path.exists(os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + '/projects/_cfg/tb_parts.json') else {}
 
 def main(src):
-    src = os.path.abspath(src); m = re.search(r'(100\d{7})-([A-Z])', os.path.basename(src)); code, rev = m.group(1), m.group(2)
+    import import_check
+    import_check.start()
+    src = os.path.abspath(src)
+    m = re.search(r'(100\d{7})-([A-Z])', os.path.basename(src))
+    if not m: raise ValueError('塔臂目录名应包含项目代号和版次，例如 1000000001-G')
+    code, rev = m.group(1), m.group(2)
+    if os.environ.get('RK_STAGE_ONLY') != '1':
+        import rkpipe
+        return rkpipe.local(src,code,rev=rev)
     R = '%s/projects/%s' % (RKM, code); env = {'RK_ROOT': R, 'MPLBACKEND': 'Agg'}
     for sub in ('work', 'out/drawing/' + code, 'out/prod/' + code, 'out/dxf', 'mes/web/d/' + code, 'issues', 'asm', 'src'): os.makedirs('%s/%s' % (R, sub), exist_ok=True)
     rows, title, bom_f = bom_rows(src)
-    dwg, post, tube_dw = drawing_index(src); dxfs = dxf_index(src)
+    conflicts=[]
+    dwg, post, tube_dw = drawing_index(src,conflicts); dxfs = dxf_index(src)
+    if conflicts:
+        with open(R+'/source-review.json','w') as out: json.dump(conflicts,out,ensure_ascii=False)
     for o in sorted(glob.glob(os.path.join(os.path.dirname(os.path.abspath(src)), '塔臂 *'))):   # 本订单缺的切割 DXF：借用别的订单同零件号的
         if os.path.abspath(o) == os.path.abspath(src): continue
         for k, v in dxf_index(o).items(): dxfs.setdefault(k, dict(v, borrowed=os.path.basename(o)))
@@ -184,7 +221,7 @@ def main(src):
         if pno_ in dxfs or g_.get('type') != 'box': continue
         f_ = '%s/projects/_cfg/tb_dxf/%s--T=%gMM(系统按零件图补).dxf' % (RKM, pno_, g_['t'])
         if not os.path.exists(f_):
-            import ezdxf; os.makedirs(os.path.dirname(f_), exist_ok=True); d_ = ezdxf.new(); m_ = d_.modelspace()
+            import ezdxf; os.makedirs(os.path.dirname(f_), exist_ok=True); d_ = ezdxf.new(units=4); m_ = d_.modelspace()
             m_.add_lwpolyline([(0, 0), (g_['L'], 0), (g_['L'], g_['W']), (0, g_['W'])], close=True)
             for h_ in g_.get('holes') or []: m_.add_circle((h_['x'], h_['y']), h_['d'] / 2)
             d_.saveas(f_)
@@ -202,7 +239,12 @@ def main(src):
     for k, v in lib.items(): en.setdefault(k, v)
     issues = []
     def iss(no, title_, text): issues.append([no, title_, text])
-    root_fix = [['title', title, '%s-%s' % (code, rev), '明细表标题抄自别的订单，按本订单 %s-%s 版(工程师 12-12 确认)' % (code, rev)]] if title and code not in title else []
+    root_fix = []
+    marker = re.search(r'(100\d{7})[-_]([A-Z])', title)
+    if marker and marker.groups()!=(code,rev):
+        reason = '按本批目录登记，请对照客户总图确认清单对应的订单和版次'
+        root_fix = [['title',title,code+'-'+rev,reason]]
+        iss(code,'物料表标题和订单版次不一致',title+' / '+code+'-'+rev+'，'+reason)
     # ---- BOM 树 ----
     subs = collections.OrderedDict()
     for r in rows: subs.setdefault(r['sub'], []).append(r)
@@ -222,7 +264,7 @@ def main(src):
         sen = en.get(sno, ''); szh = ZH.get(sen, sen or sno)
         S = {'path': str(i), 'find': str(i), 'mcode': sno, 'code': sno, 'dno': sno, 'rev': srev, 'drev': srev, 'name': sen or sno, 'zh': szh, 'spec': '', 'qty': prs[0]['sub_qty'],
              'L': 0, 'W': 0, 'H': 0, 'proc': '', 'cls': 'drawing', 'remark': '', 'uom': 'ST', 'kids': [],
-             'route': ['WELD', 'GRIND', 'BLAST'] + (['BORE', 'BLAST'] if post.get(sno) else []) + ['PAINT', 'QC']}
+             'route': ['WELD', 'GRIND', 'BLAST'] + (['BORE', 'CLEAN'] if post.get(sno) else []) + ['PAINT', 'QC']}
         if sfix: S['fix'] = sfix
         sub_list = parts_list(dwg[sno]) if sno in dwg else {}
         for j, r in enumerate(prs, 1):
@@ -324,7 +366,7 @@ def main(src):
     try: stp, items = tb_model.main(code)
     except Exception as e: print('三维建模失败', repr(e)[:200])
     sh([PY, 'to_mes.py', code]); sh([PY, 'gen_book.py', code])
-    if items: tb_model.publish(code, items)
+    if items: tb_model.publish(code, items, live=False)
     for s in ('gen_issues.py', 'gen_bomxls.py'):
         try: sh([PY, s, code])
         except SystemExit as e: print('跳过', s, e)
@@ -339,8 +381,6 @@ def main(src):
         for f in sorted(glob.glob(R + '/out/dxf/*.DXF')): z.write(f, os.path.basename(f))
     try: sh([PY, 'export_all.py', code])
     except SystemExit as e: print('跳过 一键导出', e)
-    import sx_import
-    sx_import.install(R, code, name)
-    c = collections.Counter(P['kids'][0]['sec'] for S in root['kids'] for P in S['kids'])
-    print('完成', code, name, '部件', len(root['kids']), '零件', sum(len(S['kids']) for S in root['kids']), dict(c), '整机 %.1f kg' % root['uw'], '问题', len(issues))
+    print('准备区生成完成',code,name)
+
 if __name__ == '__main__': main(*sys.argv[1:])

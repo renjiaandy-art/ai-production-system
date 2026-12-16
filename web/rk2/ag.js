@@ -286,12 +286,12 @@
   // ---------- 标准件库 / 外购件库 ----------
   async function lib(main, kind) {
     kind = kind || 'std';
-    main.innerHTML = `<div class="page"><h2>${kind === 'std' ? '标准件库' : '外购件库'} <small>1:1 模型；常用国标紧固件按国标尺寸自动建模入库，其它的帮手建好后上传或从网盘导入</small></h2>
+    main.innerHTML = `<div class="page"><h2>${kind === 'std' ? '标准件库' : '外购件库'} <small>按物料号和规格查找。标为简化参考的模型供装配核对，制造前请核对原图。</small></h2>
       <div class="agtabs"><a href="#/lib/${(window.RK && RK.code) || ''}/std" class="${kind === 'std' ? 'on' : ''}">标准件</a><a href="#/lib/${(window.RK && RK.code) || ''}/buy" class="${kind === 'buy' ? 'on' : ''}">外购件</a></div>
-      <div class="row" style="margin:8px 0"><input id="lq" placeholder="搜索 名称/规格" style="flex:1;max-width:320px">${can('edit_model') ? `<button class="btn sm" id="lscan">扫描当前项目 ${(window.RK && RK.code) || ''} 自动入库</button><button class="btn sm ghost" id="lup">上传模型</button><button class="btn sm ghost" id="ldir">从网盘文件夹导入</button>` : ''}</div><div id="lres"></div></div>`;
+      <div class="row" style="margin:8px 0"><input id="lq" placeholder="搜索名称、规格或物料号" style="flex:1;max-width:320px">${can('edit_model') ? `<button class="btn sm" id="lscan">扫描当前项目 ${(window.RK && RK.code) || ''} 自动入库</button><button class="btn sm ghost" id="lup">上传模型</button><button class="btn sm ghost" id="ldir">从网盘文件夹导入</button>` : ''}</div><div id="lres"></div></div>`;
     const draw = async () => {
       const { items } = await api('/lib?kind=' + kind + '&q=' + encodeURIComponent($('#lq').value)); const ok = items.filter((e) => e.status === 'ok').length;
-      $('#lres').innerHTML = `<div class="sm" style="margin-bottom:6px">共 ${items.length} 项，已建模 ${ok}，待建模 ${items.length - ok}</div><table class="agt"><tr><th>名称</th><th>规格</th><th>标准</th><th>状态</th><th>来源</th><th>用在</th><th></th></tr>${items.map((e) => `<tr data-id="${esc(e.id)}"><td><b>${esc(e.name)}</b><div class="sm mono">${esc(e.id)}</div></td><td>${esc(e.spec || '')}</td><td>${esc(e.std || '')}</td>
+      $('#lres').innerHTML = `<div class="sm" style="margin-bottom:6px">共 ${items.length} 项，已建模 ${ok}，待建模 ${items.length - ok}</div><table class="agt"><tr><th>名称</th><th>规格</th><th>标准</th><th>状态</th><th>来源</th><th>用在</th><th></th></tr>${items.map((e) => `<tr data-id="${esc(e.id)}"><td><b>${esc(e.name)}</b><div class="sm mono">${esc(e.partNo || e.id)}</div></td><td>${esc(e.spec || '')}<div class="sm">${esc(e.material || '')}</div></td><td>${esc(e.std || '')}</td>
         <td>${e.status === 'ok' ? '<span class="chip ok">✓ 已建模</span>' : '<span class="chip">待建模</span>'}</td><td class="sm">${esc(e.src || '')}</td><td class="sm">${(e.used || []).slice(0, 3).map(esc).join('<br>')}${(e.used || []).length > 3 ? '<br>…共 ' + e.used.length : ''}</td>
         <td>${e.status === 'ok' ? `<a data-a="view">预览</a> · <a href="/api/ag/lib/file?id=${encodeURIComponent(e.id)}&f=model.step" download>STEP</a>` : can('edit_model') ? '<a data-a="up">上传模型</a>' : ''}</td></tr>`).join('')}</table>`;
     };

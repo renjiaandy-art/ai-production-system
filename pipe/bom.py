@@ -30,30 +30,72 @@ def zh(name):
 def spec_txt(name):
     m = re.search(r'(\d+(?:\.\d+)?\s*mm thick|[φΦ]?\d+(?:\.\d+)?[Xx×]\d+(?:\.\d+)?(?:[Xx×]\d+(?:\.\d+)?)?|φ\d+(?:\.\d+)?mm|\d+(?:\.\d+)?\s*槽钢)', name)
     return m.group(0).replace(' mm thick', '').replace('mm thick', '') if m else ''
-def read(code):
-    pname, pat = SRC[code]; f = glob.glob(os.path.join(X, pat))[0]; b = xlrd.open_workbook(f); s = b.sheet_by_index(0)
-    hdr = [str(c.value).strip() for c in s.row(6)]; col = {h: i for i, h in enumerate(hdr) if h}
+def read(code, file=None, name=None):
+    from import_source import table, ERP, headers, text, positive, component
+    if file is None:
+        name, pat = SRC[code]
+        file = sorted(glob.glob(os.path.join(X, pat)))[0]
+    rows, h, other = table(file, ERP)
+    titles = [text(v) for v in rows[h]]
+    col = {k: i for i,k in enumerate(titles) if k}
+    def val(row, key):
+        j = col.get(key)
+        return row[j] if j is not None and j < len(row) else ''
     proc = {}
-    if b.nsheets > 1 and '工艺' in [str(c.value) for c in b.sheet_by_index(1).row(6)]:
-        s2 = b.sheet_by_index(1); pi = [str(c.value) for c in s2.row(6)].index('工艺')
-        for r in range(7, s2.nrows): proc[str(s2.cell_value(r, 0)).strip()] = str(s2.cell_value(r, pi)).strip()
-    r1 = [str(c.value).strip() for c in s.row(1)]; rc = next(v for v in r1 if v.startswith('DOTHE.')); rn = r1[r1.index(rc) + 1]
-    root = {'path': '', 'code': rc.split('.', 1)[1], 'name': rn, 'zh': zh(rn), 'qty': 1, 'cls': 'drawing', 'kids': []}
-    stack = {'': root}
-    for r in range(7, s.nrows):
-        lv = str(s.cell_value(r, col['层次'])).strip()
+    for sheet in other:
+        i = headers(sheet, {'工艺'})
+        if i is None:
+            continue
+        hdr = list(map(text,sheet[i]))
+        pi, li = hdr.index('工艺'), hdr.index('层次') if '层次' in hdr else 0
+        for row in sheet[i+1:]:
+            if len(row) > max(li,pi) and text(row[pi]):
+                lvl = text(row[li])
+                if lvl in proc and proc[lvl] != text(row[pi]):
+                    raise ValueError('层次 %s 对应多套工艺，请确认' % lvl)
+                proc[lvl] = text(row[pi])
+    roots = [(text(v)[6:],text(row[j+1]) if j+1<len(row) else '') for row in rows[:h]
+             for j,v in enumerate(row) if text(v).startswith('DOTHE.')]
+    if len(set(roots)) != 1:
+        raise ValueError('BOM 表头上方应有唯一的 DOTHE. 总装图号，请核对原表')
+    no, rn = roots[0]
+    root = dict(path='', code=component(no,'总图号'), name=rn or name or code,
+                zh=zh(rn or name or code), qty=1, cls='drawing', kids=[])
+    stack = {'':root}
+    for i,row in enumerate(rows[h+1:],h+2):
+        lv = text(val(row,'层次'))
+        mc = text(val(row,'物料代码'))
+        if not lv and not mc:
+            continue
+        if not re.fullmatch(r'\d+(?:\.\d+)*',lv) or lv in stack:
+            raise ValueError('第 %d 行层次非法或重复：%s' % (i,lv))
+        if isinstance(val(row,'层次'),float) and not val(row,'层次').is_integer():
+            raise ValueError('第 %d 行层次为小数，无法区分 1.1 与 1.10，请用文本保存层次' % i)
+        nm = text(val(row,'物料名称'))
+        if not mc or not nm:
+            raise ValueError('第 %d 行缺物料代码或名称' % i)
+        n = dict(path=lv, find=lv.split(".")[-1], mcode=mc, name=nm, zh=zh(nm), spec=text(val(row,'规格型号')),
+                 qty=positive(val(row,'件数'),'第 %d 行件数'%i), proc=proc.get(lv,''), cls=cls(mc,nm), kids=[])
+        for key,label in [('L','长度'),('W','宽度'),('H','高度'),('tw','总重量'),('uw','单重')]:
+            n[key] = num(val(row,label))
+        if 'BOM备注' in col:
+            n['remark'] = text(val(row,'BOM备注'))
+        if n['cls'] in ('drawing','sp'):
+            n['code'] = component(mc.split('.',1)[1], '图号')
+        if n['cls']=='raw':
+            n.update(sec=section(mc,nm),size=spec_txt(nm))
+        stack[lv] = n
+    for lv,n in stack.items():
         if not lv: continue
-        mc = str(s.cell_value(r, col['物料代码'])).strip(); nm = str(s.cell_value(r, col['物料名称'])).strip()
-        n = {'path': lv, 'mcode': mc, 'name': nm, 'zh': zh(nm), 'spec': str(s.cell_value(r, col['规格型号'])).strip(), 'qty': num(s.cell_value(r, col['件数'])),
-             'L': num(s.cell_value(r, col['长度'])), 'W': num(s.cell_value(r, col['宽度'])), 'H': num(s.cell_value(r, col['高度'])),
-             'tw': num(s.cell_value(r, col['总重量'])), 'uw': num(s.cell_value(r, col['单重'])), 'proc': proc.get(lv, ''), 'cls': cls(mc, nm), 'kids': []}
-        if 'BOM备注' in col: n['remark'] = str(s.cell_value(r, col['BOM备注'])).strip()
-        if n['cls'] == 'drawing': n['code'] = mc.split('.', 1)[1]
-        if n['cls'] == 'sp': n['code'] = mc.split('.', 1)[1]
-        if n['cls'] == 'raw': n['sec'] = section(mc, nm); n['size'] = spec_txt(nm)
-        par = lv.rsplit('.', 1)[0] if '.' in lv else ''
-        stack.get(par, root)['kids'].append(n); stack[lv] = n
-    return pname, root
+        parent = lv.rpartition('.')[0]
+        if parent not in stack:
+            raise ValueError('层次 %s 缺少上级 %s，请核对 BOM' % (lv,parent))
+        stack[parent]['kids'].append(n)
+    if not root['kids']:
+        raise ValueError('BOM 没有零件明细')
+    return name or rn, root
+
+
 if __name__ == '__main__':
     os.makedirs(RKR + '/work', exist_ok=True)
     for code in SRC:

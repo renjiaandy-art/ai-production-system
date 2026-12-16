@@ -26,6 +26,7 @@ def build(code):
         c = ws.cell(row=2, column=i); c.font = Font(bold=True, color='FFFFFF'); c.fill = PatternFill('solid', fgColor='1F3A5F' if i < 21 else 'C0392B'); c.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
     def rec(o, dep):
         k = kind(o); note = []
+        if str(o.get('uom','')).upper()=='KG': note.append('用量单位 kg（公斤）')
         if o.get('up'): note.append('三维未按图装配')
         if o.get('tray'): note.append('无装配数据，三维为陈列')
         if o.get('iss'): note.append('装配有 %d 条待核说明(见系统「建模说明」)' % len(o['iss']))

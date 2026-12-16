@@ -20,11 +20,14 @@ for code in (sys.argv[1:] or ['CAB210', 'CAB360']):
                         yy, xx = y + dy, x + dx
                         if 0 <= yy < g.shape[0] and 0 <= xx < g.shape[1] and g[yy, xx] and not lab[yy, xx]: lab[yy, xx] = n; st.append((yy, xx))
             sizes[n] = tot
+        if not sizes: continue
         big = max(sizes.values()); keep = [k for k, v in sizes.items() if v >= max(big * 0.02, 30)]   # 去掉离群的零星图元
+        if not keep: continue
         m = np.isin(lab, keep); ys, xs = np.nonzero(m); ys = np.concatenate([ys * B, ys * B + B - 1]); xs = np.concatenate([xs * B, xs * B + B - 1])
         W, H = p.rect.width, p.rect.height; m = 6
         box = [max(0, xs.min() / z - m), max(0, ys.min() / z - m), min(W, (xs.max() + 1) / z + m), min(H, (ys.max() + 1) / z + m)]
         out[os.path.basename(f)[:-4]] = [round(v, 1) for v in box] + [round(W, 1), round(H, 1), p.rotation]
     json.dump(out, open(RKR + '/mes/web/d/%s/dwbox.json' % code, 'w'))
     fr = [ (b[2]-b[0])*(b[3]-b[1])/(b[4]*b[5]) for b in out.values()]
+    if not fr: print(code, '本批无可识别的原图页面'); continue
     print(code, len(out), '平均有效面积占比 %.0f%%' % (100 * sum(fr) / len(fr)), '最小 %.0f%%' % (100*min(fr)))

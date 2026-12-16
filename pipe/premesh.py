@@ -35,6 +35,14 @@ def extrude(shape):
         P.append(quad); I.append(np.concatenate([np.c_[k, k + 1, k + 2], np.c_[k, k + 2, k + 3]])); base += 4 * m
     return np.concatenate(P).astype(np.float32), (np.concatenate(I).astype(np.uint32), base)
 def main(D):
+    # Run after the assembly exporter so existing CAD instances take priority.
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if root not in sys.path:
+        sys.path.insert(0, root)
+    from ag.core.partrefs import attach
+    count = attach(D)
+    if count:
+        print('标准件库匹配', count, '项')
     geo = json.load(open(D + '/geo.json'))
     pos_l, idx_l, parts = [], [], {}
     if os.path.exists(D + '/mesh.json'):                         # 保留 STEP 网格，去掉上次的 pm: 网格

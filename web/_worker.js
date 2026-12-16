@@ -404,7 +404,7 @@ async function projectsList(env) {
 }
 
 // ---------- BOM 导入（技术员/后端 agent 共用）----------
-async function importBom(env, who, b) {
+async function importBom(env, who, b, validateOnly=false) {
   if (!b.project || !b.project.code || !Array.isArray(b.parts)) return bad('格式不对：需要 project.code 和 parts[]');
   const trades = new Set((await env.DB.prepare('SELECT code FROM trades').all()).results.map((t) => t.code));
   for (const pt of b.parts) {
@@ -412,6 +412,7 @@ async function importBom(env, who, b) {
     if (!pt.part_no || !pt.name) return bad('零件缺 part_no 或 name：' + JSON.stringify(pt).slice(0, 80));
     for (const t of pt.route || []) if (!trades.has(t)) return bad(`零件 ${pt.part_no} 的工序 ${t} 不在工种表里`);
   }
+  if (validateOnly) return null;
   const P = b.project;
   await env.DB.prepare(`INSERT INTO projects(code,name,customer,due,created) VALUES(?,?,?,?,?) ON CONFLICT(code) DO UPDATE SET name=CASE WHEN excluded.name=excluded.code THEN projects.name ELSE excluded.name END, customer=COALESCE(excluded.customer,customer), due=COALESCE(excluded.due,due)`).bind(P.code, P.name || P.code, P.customer || null, P.due || null, now()).run();
   const pid = (await env.DB.prepare('SELECT id FROM projects WHERE code=?').bind(P.code).first()).id;
@@ -423,7 +424,10 @@ async function importBom(env, who, b) {
   }
   let added = 0, updated = 0;
   for (const pt of b.parts) {
-    const qty = Math.max(1, Math.round((+pt.qty || 1) * (pt.qty_is_total ? 1 : sets)));
+    const amount = (+pt.qty || 1) * (pt.qty_is_total ? 1 : sets);
+    // 按重量计的外购物料保留 BOM 小数。按件加工的数量仍按原规则计算。
+    const qty = pt.kind === 'purchased' && String(pt.uom).toUpperCase() === 'KG' && amount > 0
+      ? Number(amount.toFixed(9)) : Math.max(1, Math.round(amount));
     const route = pt.route || [];
     const ex = await env.DB.prepare('SELECT id FROM parts WHERE part_no=?').bind(pt.part_no).first();
     if (ex) {
@@ -755,6 +759,17 @@ async function nodeApi(req, env, url, p, n) {
     if (asmQ && kind === 'drawing') { const [pc, ac] = asmQ.split('/'); await env.DB.prepare('UPDATE assemblies SET drawing_key=? WHERE code=? AND project_id=(SELECT id FROM projects WHERE code=?)').bind(key, ac, pc).run(); }
     if (part && (kind === 'dxf' || kind === 'laser_dxf')) await env.DB.prepare('UPDATE parts SET dxf_key=? WHERE id=?').bind(key, part.id).run();
     return J({ ok: true, key });
+  }
+  if (p === '/api/node/import-check' && M === 'POST') {
+    const {code, replace, payloads} = await req.json();
+    if (!code || !Array.isArray(payloads) || !payloads.length) return bad('加工清单为空');
+    if (!replace && await env.DB.prepare('SELECT id FROM projects WHERE code=?').bind(code).first()) return bad('工单中已有同代号项目，请核对后处理');
+    for (const batch of payloads) {
+      if (batch.project?.code !== code) return bad('项目与加工清单不一致');
+      const error = await importBom(env, null, batch, true);
+      if (error) return error;
+    }
+    return J({ok:true});
   }
   if (p === '/api/node/import' && M === 'POST') return importBom(env, null, await req.json());
   if (p === '/api/node/model' && M === 'POST') {          // 保存/更新 AI 生成的三维模型（spec JSON）

@@ -94,11 +94,17 @@ def scan_book(code, job=None):
         for k in o.get('kids') or []:
             walk(k)
     walk(b['tree'])
+    from .partrefs import resolve
     ix = load(); by = {e['id']: e for e in ix}; made = todo = 0
     for i, o in enumerate(items):
         kind = 'std' if (o.get('c') == 'std' or o.get('k') == 'standard') else 'buy'
-        p = parse(o.get('n'), o.get('sp'))
-        if p:
+        ref = resolve(o, ix, LIB)
+        # A coded variant must not silently fall back to another grade or standard.
+        known = any(x.get('partNo') and x['partNo'] in (o.get('mc'), o.get('no'), o.get('material_code')) for x in ix)
+        p = None if ref or known else parse(o.get('n'), o.get('sp'))
+        if ref:
+            eid = ref['id']
+        elif p:
             eid = key_of(p)
         else:
             eid = kind + '_' + re.sub(r'[^\w一-鿿×*.-]+', '_', ('%s_%s' % (o.get('n', ''), o.get('sp', '')))).strip('_')[:60]

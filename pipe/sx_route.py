@@ -6,7 +6,7 @@
 通用规则（零件类型）：
 - 有折弯线的板 → 下料后加 BEND
 - 板厚 ≤5 且孔 ≥ PUNCH_HOLES 的密集孔板 → 数控转塔冲 PUNCH（激光热变形大）
-- 铝管 → 切管 TUBE；扁钢/圆钢 → 锯床 SAW
+- 铝管 → 切管 TUBE；圆钢 → 锯床 SAW。空冷器、冷却器扁钢走钢带激光下料，进风罩单独核对
 项目规则 process.json：
   {"late_weld": {"parts": ["1.5","1.9"], "why": "..."},     # 机壳焊接时后焊的件（先穿管胀管、喷漆，再补焊）
    "bevel": {"1.12": "说明"},                              # 坡口焊接件：加 BEVEL，下料长度 +2（焊接收缩）
@@ -105,6 +105,8 @@ def main(code):
                 for x in ((r.get('route_why') or '').split('；') + [y for w_ in why for y in w_.split('；')]):   # 重跑不重复累加
                     if x and x not in ws: ws.append(x)
                 r['route'] = rt; r['route_why'] = '；'.join(ws); n += 1
+    import product_rules
+    product_rules.update(json.load(open('%s/work/%s.json' % (R, code)))['root'],pays)
     json.dump(pays, open(pf, 'w'), ensure_ascii=False, indent=0)
     print(code, '工艺路线细化', n, '件')
 

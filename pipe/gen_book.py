@@ -1,4 +1,4 @@
-"""荣凯 v2 数据底座：按客户 BOM 树(层次=序号)生成 web/d/<项目>/book.json(树+每件信息) 与 geo.json(零件实体) + inst.json(整机实例，带 BOM 路径)。
+"""AI生产系统 v2 数据底座：按客户 BOM 树(层次=序号)生成 web/d/<项目>/book.json(树+每件信息) 与 geo.json(零件实体) + inst.json(整机实例，带 BOM 路径)。
 用法: python3 gen_book.py [项目...]"""
 import json, os, re, sys, glob, math, hashlib, collections
 import os as _os; RKR = _os.environ.get('RK_ROOT', '/root/rk')
@@ -6,10 +6,22 @@ import numpy as np
 sys.argv_bak = sys.argv; from asm_to_spec import R, euler
 RK = RKR + ''; OUT = RK + '/mes/web/d'
 TR = {'LEAK': '气密性试验', 'SEAL': '打密封胶', 'PURCH': '外购/到货', 'OUTS': '外协/外购(按图)', 'PUNCH': '数控转塔冲', 'BEVEL': '开坡口', 'EXPAND': '穿管胀管', 'PREP': '去漆打磨', 'WELD2': '补焊(后焊件)', 'GRIND2': '补焊打磨', 'PAINT2': '补漆', 'SAW': '锯床下料', 'TUBE': '切管机', 'LASER': '激光切割', 'FLAME': '火焰切割', 'PLASMA': '等离子切割', 'BEND': '折弯', 'ROLL': '围弯/卷圆',
-      'DRILL': '钻孔/锪孔', 'TAP': '攻丝', 'TURN': '车削', 'BORE': '焊后镗孔', 'MILL': '铣削', 'QT': '调质', 'HARD': '淬火', 'WELD': '焊接', 'GRIND': '打磨', 'BLAST': '喷砂', 'PAINT': '喷漆', 'GALV': '镀锌', 'OXID': '发黑/氧化', 'ASSY': '装配', 'QC': '检验'}
+      'DRILL': '钻孔/锪孔', 'TAP': '攻丝', 'TURN': '车削', 'BORE': '焊后镗孔', 'CLEAN': '清洗/孔口防护', 'MILL': '铣削', 'QT': '调质', 'HARD': '淬火', 'WELD': '焊接', 'GRIND': '打磨', 'BLAST': '喷砂', 'PAINT': '喷漆', 'GALV': '镀锌', 'OXID': '发黑/氧化', 'ASSY': '装配', 'QC': '检验'}
 def r3(v): return [round(float(x), 2) for x in v]
 def build(code):
     T = json.load(open('%s/work/%s.json' % (RK, code))); root = T['root']
+    # Reuse a verified, prebuilt solid assembly only for the identical import.
+    import shutil
+    snapshot = os.path.join(RK,'knowledge','fabrication',code,'verified')
+    stamp = os.path.join(snapshot,'inputs.json')
+    if os.path.isfile(stamp):
+        with open(stamp) as f: signatures = json.load(f)
+        if all(os.path.isfile(os.path.join(RK,k)) and hashlib.sha256(open(os.path.join(RK,k),'rb').read()).hexdigest()==v for k,v in signatures.items()):
+            dest=os.path.join(OUT,code)
+            os.makedirs(dest,exist_ok=True)
+            shutil.copytree(os.path.join(snapshot,'d'),dest,dirs_exist_ok=True)
+            print(code,'使用同批已校验实体、展开图和工艺数据')
+            return
     rows = {}
     for p in json.load(open('%s/work/%s_payloads.json' % (RK, code))):
         for r in p['parts']:
@@ -44,21 +56,21 @@ def build(code):
             s2 = {kk: vv for kk, vv in s.items() if kk in ('type', 'profile', 'depth', 'holes', 'mat', 'm', 'step')}
             if k == 0 and ob.get('frame') != 'abs': s2['pos'], s2['rot'] = [0, 0, 0], [0, 0, 0]
             else: s2['pos'] = r3(R0.T @ (np.array(s.get('pos') or [0, 0, 0], float) - p0)); s2['rot'] = euler(R0.T @ R(s.get('rot')))
-            s2['profile'] = [r3(q) for q in s['profile']]
+            if s.get('profile'): s2['profile'] = [r3(q) for q in s['profile']]
             out.append(s2)
         geo[pn] = out; return True
     # ---- BOM 树 ----
     FOLD = bool(root.get('fold_raw'))
     def walk(n, par, mult):
         p = n['path']; r = rows.get(p); tq = mult * (n.get('qty') or 1)
-        o = {'p': p, 'n': n.get('zh') or n['name'], 'en': re.sub(r'\s*[一-鿿].*$', '', n['name']).strip(), 'c': n['cls'], 'q': n.get('qty') or 1, 'tq': round(tq, 3)}
+        o = {'p': p, 'n': n.get('zh') or n['name'], 'en': re.sub(r'\s*[一-鿿].*$', '', n['name']).strip(), 'c': n['cls'], 'q': n.get('qty') or 1, 'tq': round(tq, 9)}
         if n.get('code'): o['no'] = n['code']
-        for k, kk in (('mcode', 'mc'), ('spec', 'sp'), ('proc', 'pr'), ('remark', 'rm'), ('sec', 'sec'), ('size', 'sz')):
+        for k, kk in (('uom','uom'), ('mcode', 'mc'), ('spec', 'sp'), ('proc', 'pr'), ('remark', 'rm'), ('sec', 'sec'), ('size', 'sz')):
             if n.get(k): o[kk] = n[k]
         for k in ('L', 'W', 'H', 'uw', 'tw'):
             if n.get(k): o[k] = n[k]
         if r:
-            o.update({'pn': r['part_no'], 'k': r['kind'], 'cat': r.get('category'), 'rt': r.get('route') or [], 'mes': r['mes']})
+            o.update({'pn': r['part_no'], 'k': r['kind'], 'cat': r.get('category'), 'rt': r.get('route') or r.get('draft_route') or [], 'mes': r['mes']})
             for k in ('material', 'thickness', 'dim_l', 'dim_w', 'dim_h', 'blank_l', 'blank_w'):
                 if r.get(k) is not None: o[k] = r[k]
             if r.get('spec') and r['spec'] != n.get('spec'): o['sp2'] = r['spec']
@@ -190,9 +202,14 @@ def build(code):
     json.dump({'v': 1, 'mode': root_mode, 'bbox': [r3(lo), r3(hi)], 'inst': insts, 'loc': loc}, open('%s/%s/inst.json' % (OUT, code), 'w'), ensure_ascii=False, separators=(',', ':'))
     json.dump(geo, open('%s/%s/geo.json' % (OUT, code), 'w'), ensure_ascii=False, separators=(',', ':'))
     book = {'code': code, 'name': T['name'], 'root_no': tree.get('no'), 'trades': TR, 'tree': tree}
+    if code+'-ALL' in PROD: tree['prod']=PROD[code+'-ALL']
+    if any(t.get('draft_route') and not t.get('route') for t in rows.values()): book['draft']=True
     def strip(o): o.pop('par', None); [strip(k) for k in o.get('kids', [])]
     strip(tree)
     json.dump(book, open('%s/%s/book.json' % (OUT, code), 'w'), ensure_ascii=False, separators=(',', ':'))
     print(code, '节点', len(nodes), '实例', len(insts), '实体种类', len(geo), '未装配', len(unplaced), '整机', root_mode, '外形', r3(hi - lo))
 if __name__ == '__main__':
+    import import_check
+    import_check.start()
+    print('若单独更新目录，完成资料上传后运行 pipe/import_check.py 项目代号。')
     for c in (sys.argv[1:] or ['CAB210', 'CAB360']): build(c)

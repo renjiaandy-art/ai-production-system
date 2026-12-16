@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>图纸 PDF</title>
+<style>
+  * { box-sizing:border-box }
+  body { margin:0; background:#e3eaf0; color:#203449; font:14px system-ui }
+  header { position:sticky; top:0; background:white; border-bottom:1px solid #becad5; padding:10px; display:flex; align-items:center; gap:8px; flex-wrap:wrap }
+  button,a { font:inherit; padding:8px 12px; border:1px solid #afbfce; border-radius:6px; background:white; color:inherit; cursor:pointer }
+  a { margin-left:auto; text-decoration:none; color:white; background:#185ea9; border-color:#185ea9 }
+  button:disabled { opacity:.48; cursor:default }
+  canvas { display:block; max-width:100%; height:auto; margin:12px auto; background:white; box-shadow:0 3px 12px #15253626 }
+  [hidden] { display:none }
+</style>
+<header><button id="prev" disabled>上一页</button><span role="status">读取中…</span><button id="next" disabled>下一页</button><a hidden download>下载 PDF</a></header>
+<canvas hidden></canvas>
+<script src="/lib/pdfjs/pdf.min.js"></script>
+<script src="project-pdf.js"></script>
+</html>

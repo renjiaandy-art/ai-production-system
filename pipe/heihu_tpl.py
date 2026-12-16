@@ -4,6 +4,7 @@
 import sys, json, copy, openpyxl, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import sxbom
 def proc(n, top=False):
+    if n.get('laser_strip'): return '激光下料'
     if top: return '组装，喷漆，质检'
     c, sec = n['cls'], n.get('sec')
     if c in ('std', 'buy'): return '外购'

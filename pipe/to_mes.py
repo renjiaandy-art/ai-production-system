@@ -29,9 +29,10 @@ def build(code):
         return out.setdefault(acode, {'project': {'code': code, 'name': d['name']}, 'assembly': {'code': acode, 'name': aname}, 'sets': sets, 'parts': [], 'prune': True})
     def add(P, n, tq, parent, pzh=''):
         pn = '%s-%s-%s' % (code, P['assembly']['code'], n['path']); c = n['cls']; zh = n['zh'] or n['name']
-        row = {'part_no': pn, 'name': zh, 'qty': max(1, round(tq)), 'qty_is_total': False, 'parent_no': parent, 'unit_weight': n['uw'] or None,
+        row = {'part_no': pn, 'name': zh, 'qty': tq if str(n.get('uom','')).upper() == 'KG' else max(1, round(tq)), 'qty_is_total': False, 'parent_no': parent, 'unit_weight': n['uw'] or None,
                'note': (n['name'] + (' · ' + n['spec'] if n['spec'] and n['spec'] not in ('X',) else '') + (' · 工艺:' + n['proc'] if n['proc'] else '') + (' · ' + n['remark'] if n.get('remark') and n['remark'] != '0.0' else ''))[:300]}
         if c == 'skip': return
+        if n.get('uom'): row['uom'] = n['uom']
         if c in ('std', 'buy'):
             row.update(kind='standard' if c == 'std' else 'purchased', category='标准件' if c == 'std' else '外购件', route=['PURCH'], spec=n['spec'], drawing_no=None,
                        name=zh + (' ' + spec_of(n) if spec_of(n) else ''))
@@ -45,8 +46,8 @@ def build(code):
                        route=steps(n['proc'], sec, t, st) + ['QC'])
             sfx = ('t%g' % t) if sec == 'plate' else n.get('size', '')
             row['name'] = ('' if n.get('role') or not pzh else pzh + '·') + zh + ((' ' + sfx) if sfx and sfx not in zh else '')   # 有部位名时不再加上级名(工程师 12-07)
-            if sec == 'plate' and n['L']: row.update(dim_l=int(max(n['L'], n['W'])), dim_w=int(min(n['L'], n['W'])), dim_h=int(t or 0), blank_l=int(max(n['L'], n['W'])), blank_w=int(min(n['L'], n['W'])))
-            elif n['L']: row.update(dim_l=int(n['L']))
+            if sec == 'plate' and n['L']: row.update(dim_l=max(n['L'], n['W']), dim_w=min(n['L'], n['W']), dim_h=(t or 0), blank_l=max(n['L'], n['W']), blank_w=min(n['L'], n['W']))
+            elif n['L']: row.update(dim_l=n['L'])
             P['parts'].append(row); return
         # 有图号的节点
         kids = [k for k in n['kids'] if k['cls'] != 'skip']; raws = [k for k in kids if k['cls'] == 'raw']
@@ -55,11 +56,12 @@ def build(code):
             row.update(kind='part', category='自制件', drawing_no=n['code'], material=mat(k['spec']) + ('(不锈钢)' if st else ''), thickness=t,
                        spec='%s %s' % (CN.get(sec, ''), ('t%g' % t) if sec == 'plate' else k.get('size', '')),
                        route=steps(k['proc'], sec, t, st) + (['TURN'] if re.search(r'轴|链轮|齿轮|轮|辊|螺杆|螺栓|螺母|套', zh) and sec in ('bar', 'pipe', 'cast', 'plate') and 'TURN' not in steps(k['proc'], sec, t, st) else []) + (['PAINT'] if not st else []) + ['QC'],
-                       note=row['note'] + ' · 下料:%s %s×%s%s 共%g件/件' % (k['zh'], int(k['L']), int(k['W']), (' t%g' % t) if t else '', k['qty']))
+                       note=row['note'] + ' · 下料:%s %s×%s%s 共%g件/件' % (k['zh'], k['L'], k['W'], (' t%g' % t) if t else '', k['qty']))
             if n.get('route'): row['route'] = list(n['route'])                 # 导入时已按工厂流程定好的工艺路线(塔臂等)
-            if sec == 'plate' and k['L']: row.update(dim_l=int(max(k['L'], k['W'])), dim_w=int(min(k['L'], k['W'])), dim_h=int(t or 0), blank_l=int(max(k['L'], k['W'])), blank_w=int(min(k['L'], k['W'])))
-            elif k['L']: row.update(dim_l=int(k['L']))
-            P['parts'].append(row); return
+            if sec == 'plate' and k['L']: row.update(dim_l=max(k['L'], k['W']), dim_w=min(k['L'], k['W']), dim_h=(t or 0), blank_l=max(k['L'], k['W']), blank_w=min(k['L'], k['W']))
+            elif k['L']: row.update(dim_l=k['L'])
+            P['parts'].append(row)
+            return
         nd = len([k for k in kids if k['cls'] in ('drawing', 'sp')]); welded = bool(raws) and len(raws) >= nd; allst = raws and all(k['mcode'].startswith('S.27.15') for k in raws)
         row.update(kind='assembly', category='部件', drawing_no=n['code'], route=list(n['route']) if n.get('route') else (['WELD', 'GRIND'] + ([] if allst else ['PAINT']) + ['QC']) if welded else ['ASSY', 'QC'])
         P['parts'].append(row)
@@ -71,6 +73,8 @@ def build(code):
         else:
             if loose is None: loose = asm_payload(root['code'], root['zh'] + '·总装件')
             add(loose, k, k['qty'], root['code'])
+    import product_rules
+    product_rules.update(root,list(out.values()))
     return list(out.values())
 def spec_of(n):
     m = re.search(r'(M\d+[Xx×]?\d*|\d+(?:\.\d+)?)(?=\s*[一-鿿])', n['name']); return (m.group(1) if m else '')

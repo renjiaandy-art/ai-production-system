@@ -121,10 +121,10 @@
   function occCut(p) { const ws = S.ws; if (!ws || !ws.occ) return ''; const e = ws.occ.split('|'); const i = e.findIndex((x) => x.split('#')[0] === p); return i >= 0 ? '?o=' + encodeURIComponent(e.slice(0, i + 1).join('|')) : ''; }
   async function buildWs(code) {
     const b = await book(code);
-    $('#mn').innerHTML = `<div class="ws"><aside class="tree"><div class="th"><b>BOM 明细</b><small>${esc(b.name)}</small><label><input type="checkbox" id="hstd">隐藏标准件</label><button id="xall" title="全部展开/收起">⇕</button><a class="btn sm ghost" id="bomx" href="/d/${code}/BOM_${code}.xlsx" download="${code}_BOM.xlsx" title="导出 BOM Excel（带核对栏）">导出Excel</a><a class="btn sm" id="allx" href="/d/${code}/${code}_全部资料.zip" download="${code}_全部资料.zip" title="一键导出整个项目全部资料：客户原图、生产图纸(PDF/DXF)、下料图 DXF、BOM、工艺路线、核对问题清单">一键导出</a><a class="btn sm" id="pdfx" href="/d/${code}/${code}_全部图纸.pdf" download="${code}_全部图纸.pdf" title="全部生产图纸合并成一个 PDF：按 BOM 顺序，首页目录 + 书签，直接打印">图纸PDF</a></div>
+    $('#mn').innerHTML = `<div class="ws"><aside class="tree"><div class="th"><b>BOM 明细</b><small>${esc(b.name)}</small><label><input type="checkbox" id="hstd">隐藏标准件</label><button id="xall" title="全部展开/收起">⇕</button><a class="btn sm ghost" id="bomx" href="/d/${code}/BOM_${code}.xlsx" download="${code}_BOM.xlsx" title="导出 BOM Excel（带核对栏）">导出Excel</a><a class="btn sm" id="allx" href="/d/${code}/${code}_全部资料.zip" download="${code}_全部资料.zip" title="一键导出整个项目全部资料：客户原图、生产图纸(PDF/DXF)、下料图 DXF、BOM、工艺路线、核对问题清单">一键导出</a><a class="btn sm" id="pdfx" target="_blank" rel="noopener" href="/rk2/project-pdf.html?code=${encodeURIComponent(code)}" title="全部生产图纸合并成一个 PDF：按 BOM 顺序，首页目录 + 书签，直接打印">图纸PDF</a></div>
       <div class="tcol"><span>序号</span><span>名称</span><span>图号</span><span>数量</span></div><div class="tb"></div></aside>
       <section class="main"><div class="crumb"></div><div class="head"></div><div class="split">
-        <div class="v3"><div class="cv"></div><div class="tb3"><button data-v="iso">轴测</button><button data-v="front">主视</button><button data-v="top">俯视</button><button data-v="side">侧视</button><span class="sep"></span><span>爆炸</span><select id="exm" title="分层：先按总成炸开，再在各自的移动线上炸开下一层，最后到单个零件"><option value="tree">分层</option><option value="all">整体</option></select><input type="range" id="ex" min="0" max="100" value="0"><span class="sep"></span><select id="clr"><option value="part">按部件着色</option><option value="trade">按工艺着色</option><option value="prog">按进度着色</option><option value="raw">材质原色</option></select><select id="bstd" title="标准件、外购件（轴承、电机、链条、螺栓等）的显示方式"><option value="semi">外购件半透明</option><option value="solid">外购件实体</option><option value="hide">外购件隐藏</option></select><button id="fs3" title="放大三维">⛶</button><span class="sep"></span><button id="exp3" class="hot">导出 ▾</button><button id="imp3">导入替换</button><input type="file" id="impf" accept=".step,.stp,.igs,.iges,.stl,.obj,.glb" style="display:none"></div><div class="ovbar"></div>
+        <div class="v3"><div class="cv"></div><div class="tb3"><button data-v="iso">轴测</button><button data-v="front">主视</button><button data-v="top">俯视</button><button data-v="side">侧视</button><span class="sep"></span><span>爆炸</span><select id="exm" title="分层：先按总成炸开，再在各自的移动线上炸开下一层，最后到单个零件"><option value="tree">分层</option><option value="all">整体</option></select><input type="range" id="ex" min="0" max="100" value="0"><span class="sep"></span><select id="clr"><option value="part">按部件着色</option><option value="trade">按工艺着色</option><option value="prog">按进度着色</option><option value="raw">材质原色</option></select><button id="standardStep" hidden title="下载单件参考实体，不含安装变换，非加工依据">标准件 STEP</button><button id="transportParts" hidden>显示运输件</button><select id="bstd" title="标准件、外购件（轴承、电机、链条、螺栓等）的显示方式"><option value="semi">标准件和外购件半透明</option><option value="solid">标准件和外购件实体</option><option value="hide">隐藏标准件和外购件</option></select><button id="fs3" title="放大三维">⛶</button><span class="sep"></span><button id="exp3" class="hot">导出 ▾</button><button id="imp3">导入替换</button><input type="file" id="impf" accept=".step,.stp,.igs,.iges,.stl,.obj,.glb" style="display:none"></div><div class="ovbar"></div>
           <div class="msg3"></div><div class="tip"></div><div class="card3"></div><div class="lg3"></div><div class="hint">单击选中 · <b>双击进入该部件</b> · 左键旋转 · 中键(或右键)拖动平移 · 滚轮缩放 · <b>H</b> 隐藏选中 · <b>V</b> 全部显示<span class="hidn"></span></div></div>
         <div class="doc"><div class="tabs"></div><div class="dbody"></div></div></div></section></div>`;
     const ws = (S.ws = { code, el: { tree: $('.tree'), main: $('.main') }, open: new Set(['', ...b.tree.kids.map((k) => k.p)]), tab: '原图' });
@@ -133,6 +133,16 @@
     ws.V = RK3D($('.cv')); const m = await model(code); ws.V.setGeo(m.geo, m.mesh); ws.m = m; await RKOV.list(code);
     ws.prov = {}; ws.fixes = []; try { const [pv, fx] = await Promise.all([RKAG.api('/prov?code=' + code), RKAG.api('/fixes?code=' + code)]); ws.prov = pv.prov || {}; ws.fixes = fx.fixes || []; } catch (e) { console.warn('AG 服务', e); }
     $('.tb', ws.el.tree).onclick = (e) => { const r = e.target.closest('.tr'); if (!r) return; if (e.target.classList.contains('cx')) { const p = r.dataset.p; ws.open.has(p) ? ws.open.delete(p) : ws.open.add(p); drawTree(); return; } $('.ws').classList.remove('topen'); location.hash = `#/n/${code}/${r.dataset.p}`; };
+    if (b.splitArchive) {
+      const pack = $('#allx');
+      pack.onclick = async ev => {
+        ev.preventDefault();
+        try {
+          const {downloadArchive} = await import('/rk2/archive.js');
+          await downloadArchive(pack, code);
+        } catch (e) { alert('下载未完成，请重试。' + e.message); }
+      };
+    }
     $('#hstd').onchange = drawTree; $('#xall').onclick = () => { if (ws.open.size > 30) ws.open = new Set(['']); else b.order.forEach((o) => o.kids && ws.open.add(o.p)); drawTree(); };
     $('.tb3').onclick = (e) => { const v = e.target.dataset.v; if (v) ws.V.view(v); };
     $('#ex').oninput = (e) => ws.V.explode(e.target.value / 100, $('#exm').value, ws.node.p ? ws.node.p.split('.').length : 0);
@@ -194,11 +204,34 @@
       } else if (o.g) list = [{ k: o.pn, p: o.p, o: '', t: [0, 0, 0], r: [0, 0, 0] }];
       else if (o.kids) { let x = 0; for (const k of S.books[ws.code].order.filter((q) => q.g && q.p.startsWith(o.p + '.'))) { list.push({ k: k.pn, p: k.p, o: '', t: [x, 0, 0], r: [0, 0, 0] }); x += geoW(m.geo[k.pn]) + 150; } if (list.length) note = '该部件还没有按图装配，零件先平铺展示'; }
     }
+    const reference = $('#standardStep');
+    reference.hidden = !(o.libId && list.length && m.geo[list[0].k]?.[0]?.referenceOnly);
+    reference.onclick = () => RKEXP.run('step', {
+      V, book: S.books[ws.code], node: o, code: ws.code, occ: ws.occ
+    }).catch(e => alert('标准件下载失败，' + e.message));
+    const transit = $('#transportParts');
+    const temporary = (m.ins.transport || []).filter(a => !o.p || a[1].startsWith(o.p + '.'));
+    transit.hidden = !temporary.length;
+    if (transit.dataset.path !== o.p) {
+      transit.dataset.path = o.p;
+      transit.dataset.active = '';
+    }
+    const includeTemporary = temporary.length && transit.dataset.active === '1';
+    transit.textContent = includeTemporary ? '隐藏运输件' : '显示运输件';
+    transit.setAttribute('aria-pressed', String(!!includeTemporary));
+    transit.onclick = () => { transit.dataset.active = includeTemporary ? '' : '1'; show3d(); };
+    if (includeTemporary) {
+      list = list.concat(temporary.map(([k, p, o, t, r]) => ({ k, p, o, t, r })));
+    }
     const n = V.show(list); ws.selPred = null; if ($('.hidn')) $('.hidn').textContent = ''; applyFixes();
     for (const it of V.items()) if (RKOV.active(ws.code, it.p)) { try { V.setOv(it, await RKOV.mesh(ws.code, it.p), new THREE.Matrix4().fromArray((await RKOV.list(ws.code)).by[it.p].xf)); } catch (e) { console.warn('人工模型读取失败', it.p, e); } }
     V.view('iso'); paint(); ovBar();
     const msg = $('.msg3');
     if (!n) { msg.innerHTML = o.k === 'standard' || o.c === 'std' ? '标准件：这一项还没配外形模型' : o.k === 'purchased' || o.c === 'buy' ? '外购件：这一项还没建外形模型' : '这一项还没有三维实体'; msg.style.display = 'flex'; }
+    else if (includeTemporary || (o.localNote && ws.frame.startsWith('loc:'))) {
+      msg.textContent = includeTemporary ? '运输状态 · 含 ' + temporary.length + ' 件运输固定件，运行前拆除' : o.localNote;
+      msg.style.display = 'block'; msg.className = 'msg3 warn';
+    }
     else if (note || o.tray || o.up) { msg.innerHTML = `<span>${esc(note || (o.tray ? '该部件没有装配图数据，子部件按顺序陈列' : '部分零件未按图装配：' + 'BOM 中可查'))}</span>`; msg.style.display = 'block'; msg.className = 'msg3 warn'; }
     else msg.style.display = 'none';
     if (n) msg.className = msg.className.includes('warn') ? 'msg3 warn' : 'msg3'; else msg.className = 'msg3';
@@ -212,9 +245,9 @@
     if (mode === 'part' && b.legend) legend = b.legend.map((x) => `<i style="background:#${(+x[0]).toString(16).padStart(6, '0')}"></i>${esc(x[1])}`).join('');
     else if (mode === 'part' && ws.node.kids) { const ks = ws.node.kids.filter((k) => ws.V.items().some((it) => childOf(it) === k)); legend = ks.slice(0, 8).map((k) => `<i style="background:#${(PAL[ws.node.kids.indexOf(k) % PAL.length]).toString(16).padStart(6, '0')}"></i>${k.p} ${esc(k.n)}`).join('') + (ks.length > 8 ? `　… 共 ${ks.length} 项` : ''); }
     lg.innerHTML = legend; lg.style.display = legend ? 'block' : 'none';
-    if ($('#bstd') && $('#bstd').dataset.pj !== ws.code) { $('#bstd').dataset.pj = ws.code; $('#bstd').value = b.bstd || 'semi'; [...$('#bstd').options].forEach((op, i) => (op.textContent = (b.bstdL || ['外购件半透明', '外购件实体', '外购件隐藏'])[i])); }   // 项目可设默认显示方式（book.bstd，如给客户展示的 HT778 用实体）
+    if ($('#bstd') && $('#bstd').dataset.pj !== ws.code) { $('#bstd').dataset.pj = ws.code; $('#bstd').value = b.bstd || 'semi'; [...$('#bstd').options].forEach((op, i) => (op.textContent = (b.bstdL || ['标准件和外购件半透明', '标准件和外购件实体', '隐藏标准件和外购件'])[i])); }
     const bs = $('#bstd') ? $('#bstd').value : 'semi', isB = (it) => { const o = b.by[it.p]; return !!o && (o.c === 'buy' || o.c === 'std' || o.k === 'purchased' || o.k === 'standard'); };
-    ws.V.paint((it) => sel && sel(it) ? 'hl' : fn ? fn(it) : null, (it) => { const o = b.by[it.p]; if (o && o.op != null) return bs === 'solid' ? null : bs === 'hide' ? (o.op < 1 ? 'hide' : null) : o.op; return bs !== 'solid' && isB(it) ? bs : null; });   // 节点 op：项目自定透明度（MQ1600 外壳/参考设备）
+    ws.V.paint((it) => sel && sel(it) ? 'hl' : fn ? fn(it) : null, (it) => { const o = b.by[it.p]; if (isB(it) && (b.bstd || 'semi') === 'semi') return bs === 'solid' ? null : bs; if (o && o.op != null) return bs === 'solid' ? null : bs === 'hide' ? (o.op < 1 ? 'hide' : null) : o.op; return bs !== 'solid' && isB(it) ? bs : null; });
   }
   const toast = (t) => { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); return d; };
   function ovBar() {

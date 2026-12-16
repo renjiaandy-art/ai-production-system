@@ -535,7 +535,7 @@ def draw_missing(code, root, cache):
     json.dump(prod, open(pf, 'w'), ensure_ascii=False, indent=0)
     print(code, '生产图纸补齐：客户零件图', n1, '三维投影出图', n2)
 
-def publish(code, items):
+def publish(code, items, live=True):
     """实体 → 系统三维(mesh.bin/mesh.json/geo.json/inst.json，Y 朝上)，book 里有实体的件标 g=1，问题清单重算，复制到网站"""
     import subprocess, shutil
     from sx_mesh import tess
@@ -551,10 +551,12 @@ def publish(code, items):
         P = [(x, z, -y) for x, y, z in P]                                 # Z 朝上 → 查看器 Y 朝上
         pos_all.append(np.array(P, np.float32).ravel()); idx_all.append(np.array(I, np.uint32).ravel()); vo += len(P); io_ += len(I)
         # 精确实体：每个实体单独写 STEP(查看器坐标 Y 朝上)，网页「导出 STEP/IGES」用它拼装配(可在 SolidWorks 等 CAD 里编辑)，不用显示网格
-        os.makedirs(D + '/stp', exist_ok=True); os.makedirs(W + '/stp', exist_ok=True)
+        os.makedirs(D + '/stp', exist_ok=True)
+        if live: os.makedirs(W + '/stp', exist_ok=True)
         T_ = gp_Trsf(); T_.SetValues(1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0)
         o_ = nodes.get(path) or {}; sf = 'stp/%s.step' % nm.replace('~', '_')
-        write_step([('%s %s %s' % (path, o_.get('no') or '', o_.get('n') or ''), BRepBuilderAPI_Transform(s, T_, True).Shape())], '%s/%s' % (D, sf)); shutil.copy('%s/%s' % (D, sf), '%s/%s' % (W, sf))
+        write_step([('%s %s %s' % (path, o_.get('no') or '', o_.get('n') or ''), BRepBuilderAPI_Transform(s, T_, True).Shape())], '%s/%s' % (D, sf))
+        if live: shutil.copy('%s/%s' % (D, sf), '%s/%s' % (W, sf))
         geo[nm] = [{'type': 'mesh', 'm': nm, 'step': '%s/%s' % (code, sf), 'profile': [[0, 0], [1, 0], [1, 1]], 'depth': 1, 'mat': 'steel', 'pos': [0, 0, 0], 'rot': [0, 0, 0]}]
         seg = path.split('.'); occ = '|'.join('%s#0' % '.'.join(seg[:j + 1]) for j in range(len(seg) - 1)) + ('|' if len(seg) > 1 else '') + '%s#%s' % (path, nm.split('~')[1])
         inst.append([nm, path, occ, [0, 0, 0], [0, 0, 0]])
@@ -568,7 +570,8 @@ def publish(code, items):
         Pm = [(x, z, -y) for x, y, z in Pm]
         pos_all.append(np.array(Pm, np.float32).ravel()); idx_all.append(np.array(Im, np.uint32).ravel()); vo += len(Pm); io_ += len(Im)
         sf = 'stp/%s.step' % key; o_ = nodes.get(path) or {}
-        write_step([('%s %s %s' % (path, P['code'] + ' 下料', o_.get('n') or raw.get('name') or ''), BRepBuilderAPI_Transform(s, T_, True).Shape())], '%s/%s' % (D, sf)); shutil.copy('%s/%s' % (D, sf), '%s/%s' % (W, sf))
+        write_step([('%s %s %s' % (path, P['code'] + ' 下料', o_.get('n') or raw.get('name') or ''), BRepBuilderAPI_Transform(s, T_, True).Shape())], '%s/%s' % (D, sf))
+        if live: shutil.copy('%s/%s' % (D, sf), '%s/%s' % (W, sf))
         geo[key] = [{'type': 'mesh', 'm': key, 'step': '%s/%s' % (code, sf), 'profile': [[0, 0], [1, 0], [1, 1]], 'depth': 1, 'mat': 'steel', 'pos': [0, 0, 0], 'rot': [0, 0, 0]}]
         if path in nodes:
             o = nodes[path]; o['pn'] = key; o['g'] = 1; o['ms'] = '下料毛坯'
@@ -596,6 +599,7 @@ def publish(code, items):
         if o.get('kids') and all(nodes[k['p']].get('g') for k in o['kids'] if k.get('k') == 'part'): o['g'] = o.get('g') or (1 if o['p'] else None)
     json.dump(book, open(D + '/book.json', 'w'), ensure_ascii=False, separators=(',', ':'))
     subprocess.run([sys.executable, HERE + '/gen_issues.py', code], cwd=HERE, env=dict(os.environ, RK_ROOT=R), check=True, capture_output=True)
+    if not live: return
     for f in ('mesh.bin', 'mesh.json', 'geo.json', 'inst.json', 'book.json', 'issues.json'): shutil.copy('%s/%s' % (D, f), '%s/%s' % (W, f))
     print(code, '三维', len(inst), '个实体', '三角形', io_, '外形', [round(h - l) for l, h in zip(lo, hi)])
 

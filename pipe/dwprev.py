@@ -4,8 +4,8 @@ index.json: {图号: [[宽pt, 高pt], …每页一项]}。用法: cadenv/bin/pyt
 import fitz, json, os, sys, glob
 RKM = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); PX = 6000
 for code in sys.argv[1:]:
-    out = '%s/web/d/%s/dwprev' % (RKM, code); os.makedirs(out, exist_ok=True); ix = {}; n = 0
-    for f in sorted(glob.glob('%s/projects/%s/out/drawing/%s/*.pdf' % (RKM, code, code))):
+    out = os.path.join(os.environ.get('RK_PREVIEW_DIR') or '%s/web/d/%s' % (RKM, code),'dwprev'); os.makedirs(out, exist_ok=True); ix = {}; n = 0
+    for f in sorted(glob.glob('%s/out/drawing/%s/*.pdf' % (os.environ.get('RK_ROOT') or RKM+'/projects/'+code,code))):
         no = os.path.basename(f)[:-4]; ix[no] = []
         for k, pg in enumerate(fitz.open(f), 1):
             r = pg.rect; sc = PX / max(r.width, r.height)

@@ -24,6 +24,23 @@
   }
   async function run(kind, ctx) {
     const { V, book, node, code, occ } = ctx; const base = `${code}_${node.p || '总装'}_${safe(node.no || '')}_${safe(node.n)}`.replace(/_+/g, '_');
+    if (kind === 'step' && node.libId && !node.kids?.length && V.items().length) {
+      const part = RK.models[code]?.geo?.[V.items()[0].k]?.[0];
+      if (part?.referenceOnly && part.step) {
+        const r = await fetch('/d/' + part.step);
+        if (!r.ok) throw Error('读取标准件参考实体失败');
+        return save(await r.blob(), base + '_参考模型.step');
+      }
+    }
+    if(book.training && node.q>1 && !node.kids && V.items().length===1 && ['step','step203','iges'].includes(kind)){
+      const it=V.items()[0], rel=RK.models[code]?.geo?.[it.k]?.[0]?.step;
+      if(!rel)throw Error('未找到当前实例的实体文件');
+      if(kind!=='step' && !it.o.endsWith('#0'))throw Error('该实例请选用 STEP 格式导出');
+      if(kind==='step'){
+        const result=await fetch('/d/'+rel);if(!result.ok)throw Error('读取实体失败');
+        return save(await result.blob(),base+'_'+it.k.replace('~','_')+'.step');
+      }
+    }
     if (kind === 'png') { V.canvas.toBlob((b) => save(b, base + '.png')); return; }
     if (kind === 'step' || kind === 'iges' || kind === 'step203') {
       const ext = kind === 'iges' ? 'igs' : 'step'; const fmt = kind === 'iges' ? 'igs' : kind;
@@ -46,7 +63,7 @@
   function menu(btn, ctx) {
     let m = document.getElementById('expm'); if (m) { m.remove(); return; }
     m = document.createElement('div'); m.id = 'expm'; m.className = 'expm';
-    m.innerHTML = `<div class="eh">导出「${(ctx().node.no || '') + ' ' + ctx().node.n}」<small>单位 mm；STEP/IGES/STL/PLY 为 Z 轴向上，OBJ/GLB 为 Y 轴向上</small></div>` + FMT.map((f) => `<a data-k="${f[0]}"><b>${f[1]}</b><span>${f[2]}</span></a>`).join('');
+    m.innerHTML = `<div class="eh">导出「${(ctx().node.no || '') + ' ' + ctx().node.n}」<small>单位 mm；STEP/IGES/STL/PLY 为 Z 轴向上，OBJ/GLB 为 Y 轴向上</small></div>` + FMT.filter(f=>!ctx().book.mountedTraining || !['step','step203','iges'].includes(f[0]) || (f[0] === 'step' && ctx().node.libId)).map((f) => `<a data-k="${f[0]}"><b>${f[1]}</b><span>${f[2]}</span></a>`).join('');
     btn.parentElement.appendChild(m);
     m.onclick = (e) => { const a = e.target.closest('[data-k]'); if (!a) return; m.remove(); run(a.dataset.k, ctx()).catch((er) => alert('导出失败：' + er.message)); };
     setTimeout(() => document.addEventListener('click', function f(e) { if (!m.contains(e.target) && e.target !== btn) { m.remove(); document.removeEventListener('click', f); } }), 0);

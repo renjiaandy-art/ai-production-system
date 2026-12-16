@@ -238,6 +238,15 @@ def completeness(code, base, sheets, outs):
                 try: vals.add(round(float(t['s'].replace('Ø', '').split('=')[-1]), 1))
                 except Exception: pass
         need = [round(W, 1), round(H, 1)]
+        # 首先对照未取整的 CAD 外包络。避免把精确的工艺标注误判为缺失。
+        bx0, by0, bx1, by1 = F['poly'].bounds
+        for actual in (bx1-bx0, by1-by0):
+            for tx in alltx:
+                if tx.get('dim') is None: continue
+                try: exact = float(tx['s'].split('=')[-1])
+                except ValueError: continue
+                if abs(actual-exact)<0.001 and abs(actual-P.snap(actual))<=0.081:
+                    vals.add(round(P.snap(actual),1))
         miss = [v for v in need if v > 30 and v not in vals and round(v) not in vals]
         if miss and not any('Ø' in t['s'] for t in alltx if t['dim'] is not None): iss.append(dict(code='C4', msg='缺外形总尺寸 %s' % '/'.join('%g' % v for v in miss), at=[0, 0]))
     except Exception as e:

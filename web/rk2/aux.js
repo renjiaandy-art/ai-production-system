@@ -156,38 +156,161 @@
     pg.querySelectorAll('[data-ed]').forEach((bt) => (bt.onclick = (ev) => { ev.stopPropagation(); const id = +bt.closest('tr').dataset.id; form(E.items.find((x) => x.id === id)); }));
   }
   // ---------- 新建项目：上传压缩包或整个文件夹 → 本机自动识别导入 ----------
-  function newProject() {
-    const { esc } = U(); const d = document.createElement('div'); d.className = 'mask'; document.body.appendChild(d);
-    d.innerHTML = `<div class="box wide"><h3>新建项目（自动识别导入）</h3>
-      <p class="sm">把客户给的资料一起放进来：<b>BOM 表(xls)</b>、<b>原图(DWG)</b>、<b>人工拆图/工艺图(DXF)</b>，可以是压缩包(zip)，也可以直接选整个文件夹。系统在本机自动完成：DWG 转换 → 原图出 PDF → 按人工拆图建三维、出生产图纸 → 排工艺 → 导入系统。全程不联网。</p>
-      <label>项目代号<input name="code" placeholder="如 CAB420（字母数字）"></label><label>项目名称<input name="name" placeholder="如 3950-CAB/420 网带输送"></label>
-      <div class="sm" style="margin:6px 0"><input type="checkbox" name="replace" id="rpl" style="width:auto;vertical-align:middle"> <label for="rpl" style="display:inline">覆盖已有同名项目</label></div>
-      <div class="row"><label class="btn sm ghost" style="cursor:pointer">选压缩包/文件<input type="file" id="fz" multiple accept=".zip,.xls,.xlsx,.dwg,.dxf,.pdf" style="display:none"></label><label class="btn sm ghost" style="cursor:pointer">选整个文件夹<input type="file" id="fd" webkitdirectory directory multiple style="display:none"></label><span id="fn" class="sm"></span></div>
-      <div id="pg" class="sm"></div><pre id="lg" class="sm" style="max-height:30vh;overflow:auto;white-space:pre-wrap;display:none"></pre>
-      <div class="row"><span class="grow"></span><button class="btn sm ghost" id="x">关闭</button><button class="btn sm" id="go">开始导入</button></div></div>`;
-    let files = []; const fn = d.querySelector('#fn');
-    const take = (fl) => { files = [...fl]; fn.textContent = `已选 ${files.length} 个文件（${(files.reduce((a, f) => a + f.size, 0) / 1048576).toFixed(1)} MB）`; };
-    d.querySelector('#fz').onchange = (e) => take(e.target.files); d.querySelector('#fd').onchange = (e) => take(e.target.files);
-    d.querySelector('#x').onclick = () => d.remove();
-    d.querySelector('#go').onclick = async () => {
-      const v = Object.fromEntries([...d.querySelectorAll('input[name]')].map((x) => [x.name, x.type === 'checkbox' ? (x.checked ? '1' : '') : x.value.trim()]));
-      if (!v.code) return alert('先填项目代号'); if (!files.length) return alert('先选文件');
-      const pg = d.querySelector('#pg'), lg = d.querySelector('#lg'); d.querySelector('#go').disabled = true;
-      try {
-        const { job } = await api('/svc/proj/new?' + new URLSearchParams({ code: v.code, name: v.name, replace: v.replace }), {});
-        for (let i = 0; i < files.length; i++) { const f = files[i]; pg.textContent = `上传 ${i + 1}/${files.length}：${f.webkitRelativePath || f.name}`; await api('/svc/proj/upload?' + new URLSearchParams({ job, path: f.webkitRelativePath || f.name }), f); }
-        await api('/svc/proj/start?job=' + encodeURIComponent(job), {}); lg.style.display = 'block';
-        const tick = async () => {
-          const s = await api('/svc/proj/status?job=' + encodeURIComponent(job));
-          const steps = (s.steps || []).map((n, i) => `<span style="margin-right:8px;${i < s.step ? 'color:#15803d' : i === s.step && s.state === 'running' ? 'color:#b45309;font-weight:bold' : 'color:#999'}">${i < s.step ? '✓' : i === s.step && s.state === 'running' ? '▶' : '·'} ${n}</span>`).join('');
-          pg.innerHTML = `${steps}<br>${esc(s.msg || '')}${s.found ? '　资料：' + esc(Object.entries(s.found).map(([k, n]) => k + ' ' + n).join('、')) : ''}`; lg.textContent = s.log || '';  lg.scrollTop = 1e9;
-          if (s.state === 'done') { pg.innerHTML += '<br><b style="color:#15803d">导入完成，页面刷新后在项目下拉里切换。</b>'; setTimeout(() => location.reload(), 2500); return; }
-          if (s.state === 'error') { pg.innerHTML += '<br><b style="color:#b91c1c">导入出错，看下面的日志；资料不全时补齐再导一次。</b>'; d.querySelector('#go').disabled = false; return; }
-          setTimeout(tick, 3000);
-        };
-        tick();
-      } catch (e) { pg.textContent = '失败：' + e.message; d.querySelector('#go').disabled = false; }
-    };
+  function checkDetails(target, report) {
+    const {esc} = U();
+    const group = (title, rows, open) => !rows.length ? '' :
+      `<details ${open ? 'open' : ''} style="margin:9px 0"><summary style="cursor:pointer;font-weight:600">${title}（${rows.length}）</summary><ol style="line-height:1.8;overflow-wrap:anywhere">${rows.map(row => '<li>' + esc(row) + '</li>').join('')}</ol></details>`;
+    target.innerHTML = `<div style="line-height:1.7;margin:10px 0">
+      <b style="color:${report.missing.length ? '#a33b12' : '#154f83'}">${esc(report.summary)}</b>
+      <div class="sm">核对本批文件和项目目录。请逐页打开核实，补齐后再检查。未签审不得投产。</div>
+      ${(report.groups || []).map(g => `<div style="margin:6px 0;padding:7px 10px;background:#f6f8fb;border-left:3px solid #b8874a"><b>${esc(g.name)} · ${g.count} 条</b>　${esc(g.action)}<div class="sm">${esc(g.example)}</div></div>`).join('')}
+      ${(report.groups||[]).length ? '<div class="sm">一件可能涉及多类问题，分类条数不能相加。</div>' : ''}
+      ${group('需补齐',report.missing,report.missing.length<12)}${group('需确认',report.review,false)}
+      ${group('逐项人工复核',report.manual,!report.missing.length)}</div>`;
   }
-  window.RKAUX = { newProject, ocr, rows, parseStockRow, parsePlate, stockPhoto, equipPage, capCheck, api };
+  async function checkProject(code) {
+    const d = document.createElement('div'); d.className='mask';
+    d.innerHTML = '<div class="box" style="width:min(780px,94vw)"><div class="row"><h3></h3><span class="grow"></span><button class="btn sm ghost">关闭</button></div><div class="sm" data-results>正在逐件核对…</div></div>';
+    d.querySelector('h3').textContent = code + '　项目资料检查';
+    d.querySelector('button').onclick = () => d.remove();
+    document.body.appendChild(d);
+    const pane=d.querySelector('[data-results]');
+    try { checkDetails(pane, await api('/svc/proj/check?' + new URLSearchParams({code}), {})); }
+    catch (e) { pane.textContent = '检查未完成，请重试。' + e.message; }
+  }
+  function newProject() {
+    const {esc}=U(), d=document.createElement('div');
+    d.className='mask';
+    d.innerHTML=`<div class="box wide" style="max-height:92vh;overflow:auto">
+      <div class="row"><h3>新建项目 · 试导入</h3><span class="grow"></span><button id="closeImport" class="btn sm ghost">关闭</button></div>
+      <div id="importForm">
+        <p class="sm">选一份订单的文件夹或 ZIP。支持 ERP 层级 BOM（XLS / XLSX）、三鑫 PL 和塔臂物料表。先按件检查，确认入库前不改正式项目。</p>
+        <div class="row"><label class="btn sm" style="cursor:pointer">选整个文件夹<input type="file" id="fd" webkitdirectory directory multiple hidden></label>
+          <label class="btn sm ghost" style="cursor:pointer">选压缩包或文件<input type="file" id="fz" multiple accept=".zip,.xls,.xlsx,.pdf,.dwg,.dxf,.step,.stp,.tif,.tiff,.png,.jpg,.jpeg" hidden></label></div>
+        <p id="fn" class="sm">未选择资料</p>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:0 12px">
+          <label>项目代号<input name="code" autocomplete="off" maxlength="80" placeholder="如 DEMO01"></label>
+          <label>项目名称（可选）<input name="name" maxlength="120" placeholder="默认沿用项目名称或代号"></label>
+          <label>三鑫产品组<select name="family"><option value="">自动判断</option><option>空冷器</option><option>冷却器</option><option>进风罩</option></select></label>
+          <label>塔臂版次（可选）<input name="rev" maxlength="1" placeholder="如 G，优先识别文件夹"></label>
+        </div>
+        <label class="sm"><input type="checkbox" name="replace" style="width:auto;vertical-align:middle"> 核对已有项目的新版本</label>
+        <p id="capabilities" class="sm">正在核对本机导入服务…</p>
+        <div class="row"><span class="grow"></span><button id="go" class="btn sm" disabled>开始试导入</button></div>
+        <div id="recent" style="margin:12px 0"></div>
+      </div>
+      <div id="pg" class="sm" role="status" style="white-space:pre-line;overflow-wrap:anywhere"></div>
+      <div class="row" id="actions" style="margin:10px 0;flex-wrap:wrap"></div>
+      <div id="checks"></div>
+      <details id="detail" hidden><summary style="cursor:pointer">批次目录与处理日志</summary><pre id="lg" class="sm" style="max-height:26vh;overflow:auto;white-space:pre-wrap"></pre></details>
+      </div>`;
+    document.body.appendChild(d);
+    const $=q=>d.querySelector(q), form=$('#importForm'), go=$('#go'), pg=$('#pg'), actions=$('#actions');
+    const field=k=>$('[name="'+k+'"]'), request=(op,q={},body)=>api('/svc/proj/'+op+'?'+new URLSearchParams(q),body);
+    let files=[], timer, serial=0, uploading=false, available=false, suggested='';
+    const action=(label,fn,primary=false)=>{
+      const b=document.createElement('button'); b.className='btn sm'+(primary?'':' ghost');
+      b.textContent=label; b.onclick=fn; actions.appendChild(b);
+    };
+    const reset=()=>{ serial++; clearTimeout(timer); d.remove(); newProject(); };
+    $('#closeImport').onclick=()=>{
+      if(uploading && !confirm('资料尚未上传完，关闭会中断本次上传。确定关闭吗？'))return;
+      serial++; clearTimeout(timer); d.remove();
+    };
+    const error=(e,retry)=>{
+      pg.textContent='未完成。'+e.message;
+      actions.replaceChildren();
+      if(retry)action('再试一次',retry,true);
+      action('返回新建',reset);
+    };
+    const take=list=>{
+      const all=[...list];
+      files=all.filter(f=>f.size && !/(^|\/)(\.|~\$|__MACOSX)/.test(f.webkitRelativePath||f.name) && /\.(zip|xls[x]?|dwg|dxf|pdf|stp|step|tiff?|png|jpe?g|docx|txt)$/i.test(f.name));
+      const types={};
+      for(const f of files){const ext=f.name.split('.').pop().toUpperCase();types[ext]=(types[ext]||0)+1;}
+      const raw=files.map(f=>f.webkitRelativePath||f.name);
+      const codes=new Set(raw.map(n=>n.match(/(?:^|\/)([A-Z0-9]+)-PL-[^/]+\.xlsx?$/i)?.[1] || n.match(/(100\d{7})[-_][A-Z](?:\/|\.|$)/i)?.[1]).filter(Boolean));
+      if(!field('code').value || field('code').value===suggested){
+        suggested=codes.size===1?[...codes][0].toUpperCase():'';
+        field('code').value=suggested;
+      }
+      $('#fn').textContent=`已选 ${files.length} 份 · ${(files.reduce((a,f)=>a+f.size,0)/1048576).toFixed(1)} MB　`+
+        Object.entries(types).map(([k,n])=>k+' '+n).join('，')+
+        (all.length>files.length?'。忽略 '+(all.length-files.length)+' 份空文件、隐藏文件或不支持的格式。':'')+
+        (codes.size>1?' 检测到多个项目，请分批选择。':'');
+      go.disabled=!available || !files.length || codes.size>1;
+    };
+    for(const id of ['#fd','#fz'])$(id).onchange=e=>take(e.target.files);
+    const watch=async(job,op)=>{
+      const run=++serial;
+      clearTimeout(timer); form.hidden=true;
+      actions.replaceChildren(); $('#checks').replaceChildren();
+      pg.textContent=op==='commit'?'正在核对并写入本批…':'正在读取批次…';
+      try{
+        if(op)await request(op,{job},{});
+        const s=await request('status',{job});
+        if(run!==serial || !d.isConnected)return;
+        const stages=(s.steps||[]).map((v,i)=>(i<s.step?'✓ ':i===s.step?'› ':'')+v).join('　');
+        pg.textContent=[s.code+' · '+(s.kind||'识别中')+(s.revision?' · '+s.revision+' 版':''),s.bom,stages,
+          s.found && Object.entries(s.found).map(([k,n])=>k+' '+n).join('　'),s.msg].filter(Boolean).join('\n');
+        $('#lg').textContent=['批次 '+s.job,s.work,s.log].filter(Boolean).join('\n');
+        $('#detail').hidden=false;
+        if(s.state==='running'){timer=setTimeout(()=>watch(job),2000);return;}
+        if(s.state==='ready'){
+          action('确认入库',()=>{
+            if(confirm('请确认已核对待确认项。将写入本机项目 '+s.code+(s.replace?'，已有版本会备份并更新':'')+'，并同步加工清单和图纸。继续吗？'))watch(job,'commit');
+          },true);
+        }
+        if(['ready','review'].includes(s.state))action('重查本批',()=>watch(job,'recheck'),s.state==='review');
+        if(s.state==='done')action('刷新项目列表',()=>location.reload(),true);
+        if(s.state==='error')$('#detail').open=true;
+        if(s.state==='error' && s.work)action('重查已生成资料',()=>watch(job,'recheck'));
+        if(s.check)checkDetails($('#checks'),s.check);
+        action('返回新建',reset);
+      }catch(e){if(run===serial)error(e,()=>watch(job));}
+    };
+    go.onclick=async()=>{
+      const code=field('code').value.trim();
+      if(!/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/.test(code)){pg.textContent='请核对项目代号，应以字母或数字开头。';return;}
+      if(!files.length){pg.textContent='请选择本批资料。';return;}
+      const args={code,name:field('name').value.trim(),family:field('family').value,
+        rev:field('rev').value.trim(),replace:field('replace').checked?'1':''};
+      go.disabled=true; form.hidden=true; uploading=true;
+      try{
+        const {job}=await request('new',args,{});
+        for(let i=0;i<files.length;i++){
+          if(!d.isConnected)return;
+          const f=files[i], path=f.webkitRelativePath||f.name;
+          pg.textContent=`上传 ${i+1}/${files.length}　${path}`;
+          await request('upload',{job,path},f);
+        }
+        if(d.isConnected)await watch(job,'start');
+      }catch(e){error(e);}
+      finally{uploading=false;}
+    };
+    (async()=>{
+      try{
+        const info=await request('capabilities');
+        if(info.version!==2)throw new Error('本机服务还未加载新版');
+        available=true;go.disabled=!files.length;
+        $('#capabilities').textContent=info.oda?'本机支持 DWG 转换。':'本机未检测到 ODA。原图只有 DWG 时，请同时提供同图号 PDF 或 DXF。';
+      }catch(e){
+        $('#capabilities').textContent='试导入暂不可用，请确认本机导入服务已加载新版。'+e.message;
+        return;
+      }
+      try{
+        const {jobs}=await request('list');
+        const rows=jobs.filter(s=>['running','ready','review','error','done'].includes(s.state)).slice(0,8);
+        if(!rows.length)return;
+        $('#recent').innerHTML='<b class="sm">最近批次</b>';
+        const status={running:'进行中',review:'待补齐',ready:'待确认',error:'未完成',done:'已入库'};
+        for(const s of rows){
+          const b=document.createElement('button');b.className='btn sm ghost';b.style.cssText='display:block;margin:6px 0;text-align:left';
+          b.textContent=s.code+' · '+status[s.state]+' · '+new Date(s.ts*1000).toLocaleString();
+          b.onclick=()=>watch(s.job);$('#recent').appendChild(b);
+        }
+      }catch(e){$('#recent').textContent='最近批次读取失败。'+e.message;}
+    })();
+  }
+  window.RKAUX = { checkProject, newProject, ocr, rows, parseStockRow, parsePlate, stockPhoto, equipPage, capCheck, api };
 })();

@@ -90,6 +90,8 @@ def plate_solid(R0, code, pl):
 def attach(code, stp=None, verbose=True):
     R0 = '%s/projects/%s' % (RKM, code); Dd = '%s/mes/web/d/%s' % (R0, code); W = '%s/web/d/%s' % (RKM, code)
     SRC = Dd if os.path.exists(Dd + '/geo.json') else W                 # 生成流程里先写 mes/web/d，再复制到网站
+    if os.environ.get('RK_IMPORT_BUILD') == '1':
+        W = SRC   # 导入尚未核对，不能提前把 STEP 和几何关联写入在线目录
     geo = json.load(open(SRC + '/geo.json'))
     todo = {k: v for k, v in geo.items() if any(s.get('type') == 'mesh' and not s.get('step') for s in v)}
     if not todo: return 0

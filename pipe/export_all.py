@@ -132,6 +132,9 @@ def merge_pdf(code):
         start = out.page_count + 1
         if i_ == 0: toc.append([1, '一、生产图纸', start]); rows.append(('', '一、生产图纸', '', start))
         if i_ == nprod: toc.append([1, '二、客户原图', start]); rows.append(('', '二、客户原图', '', start))
+        if code.startswith('100'):
+            from sxdraw import repair_form_resources
+            repair_form_resources(d)
         out.insert_pdf(d); np_ = d.page_count; d.close()
         if p == '原图':
             toc.append([2, f_, start]); rows.append(('', f_[:28], ('%d 页' % np_) if np_ > 1 else '', start))
@@ -149,7 +152,8 @@ def merge_pdf(code):
             pg_.insert_text((x, yy), '%-7s %s' % (p, nm[:20]), fontname='hei', fontfile=FONT, fontsize=8.5)
             pg_.insert_text((x + 250, yy), sub[:24], fontname='hei', fontfile=FONT, fontsize=8.5); pg_.insert_text((x + 360, yy), str(pg), fontname='hei', fontfile=FONT, fontsize=8.5)
     out.set_toc([[1, '目录', 1]] + toc)
-    try: out.subset_fonts()                                            # 目录字体只嵌用到的字
+    try:
+        out.subset_fonts()                                            # 目录字体只嵌用到的字
     except Exception: pass
     dst = '%s/%s_全部图纸.pdf' % (D, code); out.save(dst + '.part', garbage=3, deflate=True); out.close(); os.replace(dst + '.part', dst)
     print('合并图纸', dst, '%d 份 %.1f MB' % (len(items), os.path.getsize(dst) / 1e6))

@@ -37,6 +37,9 @@ def props(s):
         if sa.GetType() == GeomAbs_Cylinder and sa.Cylinder().Radius() < 40:           # 孔 = 同轴同径的圆柱面拼起来满 360°(折弯面、凹圆角不算)
             c = sa.Cylinder(); a = c.Axis(); l = a.Location(); d = a.Direction(); dv = (d.X(), d.Y(), d.Z()); sg = 1 if max(dv, key=abs) > 0 else -1
             k = (round(c.Radius(), 1), round(l.X() * d.Y() - l.Y() * d.X(), 0) * sg, round(l.Y() * d.Z() - l.Z() * d.Y(), 0) * sg, round(l.Z() * d.X() - l.X() * d.Z(), 0) * sg, tuple(round(abs(x), 2) for x in dv))
+            # Complete through walls on opposite flanges share an axis but not an axial interval.
+            if sa.LastUParameter()-sa.FirstUParameter() > 2*math.pi-0.05:
+                k += (round((l.X()*d.X()+l.Y()*d.Y()+l.Z()*d.Z()+(sa.FirstVParameter()+sa.LastVParameter())/2)*sg, 2),)
             span[k] = span.get(k, 0) + (sa.LastUParameter() - sa.FirstUParameter())
     hd = sorted(round(2 * k[0], 1) for k, v in span.items() if v > 2 * math.pi - 0.05); holes = hd
     big = max(fs, key=area) if fs else None; planar = bool(big) and BRepAdaptor_Surface(big).GetType() == GeomAbs_Plane
@@ -113,7 +116,7 @@ def unf2(s, L, t):
 SOL = {}
 def unf_sec(p, L, t):
     """折弯件展开宽度：垂直于不折方向切 9 刀，截面周长 ≈ 2×中性层长 + 2t，取最大(避开开孔处)"""
-    k = (p['name'], round(L)); 
+    k = (p['name'], round(L));
     if k in SOL: return SOL[k]
     from OCP.Bnd import Bnd_OBB
     from OCP.BRepBndLib import BRepBndLib

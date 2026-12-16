@@ -118,7 +118,7 @@
           const c = colorFn ? colorFn(it) : null, gh = ghostFn && ghostFn(it);
           it.obj.visible = gh !== 'hide' && !it.hid;
           const op = gh === 'ghost' ? 0.12 : gh === 'semi' ? 0.4 : typeof gh === 'number' ? gh : 1;          // semi：标准件/外购件半透明（RJ 11-01）
-          it.obj.children.forEach((m) => { if (m.userData.ghost) return; m.material = c === 'hl' ? HL : matOf(c == null ? (m.userData.ov ? 0xd9a066 : MATC[m.userData.mat] || MATC.gen) : c, op || (c == null ? MATOP[m.userData.mat] : undefined)); if (m.children[0]) m.children[0].visible = gh !== 'ghost'; });
+          it.obj.children.forEach((m) => { if (m.userData.ghost) return; m.material = c === 'hl' ? (op < 1 ? matOf(0xffb020, op) : HL) : matOf(c == null ? (m.userData.ov ? 0xd9a066 : MATC[m.userData.mat] || MATC.gen) : c, op || (c == null ? MATOP[m.userData.mat] : undefined)); if (m.children[0]) m.children[0].visible = gh !== 'ghost'; });
         }
         dirty = true;
       },
