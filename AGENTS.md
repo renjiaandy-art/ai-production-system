@@ -2,7 +2,7 @@
 
 **最高优先级法则　CAD 下料图必须 1:1。** 模型空间 1 单位 = 1 mm。未逐张实测、依据不清或实测不符，禁止下发生产。先读[下料图实测与放行规则](knowledge/cad-cut-1to1.md)。
 
-**每个项目开工先重新读库。** 每次导入、补录、重导和训练导入，先读 knowledge/import-reading.md、knowledge/README.md 和 knowledge/AGENT_GUIDE.md，再通读当前 knowledge 下各级 Markdown 及本机 ag/kb 下的专题文档。按 knowledge/products/groups-zh.md 辨别产品，项目代号对照本机 ag/kb/产品分组与项目对照.md。按 knowledge/products/README.md 和 ag/kb/产品知识库索引.md 找对应专题及项目案例。空冷器逐条对照 knowledge/products/air-water-cooler.md 与本机 ag/kb/空冷器项目复核案例.md。不能以记忆、摘要或上一批记录代替。本批交接写明所读版本、适用及排除的规则、图页证据、实测与待核项。程序读取不代表已完成逐件判断。
+**每个项目开工先重新读库。** 每次导入、补录、重导和训练导入，按 knowledge/import-reading.md 的三层读法重新读：核心必读每批都读，本产品的专题和案例每批都读，专项做到那一步再读。按 knowledge/products/groups-zh.md 辨别产品，项目代号对照本机 ag/kb/产品分组与项目对照.md。按 knowledge/products/README.md 和 ag/kb/产品知识库索引.md 找对应专题及项目案例。空冷器逐条对照 knowledge/products/air-water-cooler.md 与本机 ag/kb/空冷器项目复核案例.md。不能以记忆、摘要或上一批记录代替。本批交接写明所读版本、适用及排除的规则、图页证据、实测与待核项。程序读取不代表已完成逐件判断。
 
 **每个新产品都要写知识库。** 先按代号、图号、版次及结构查重。首次遇到一个产品类型，按 knowledge/products/new-product-template.md 建独立产品专题，更新产品目录、分组和本机 AG 中文入口。每个新代号另写 ag/kb/项目案例_项目代号.md，登记到本机产品知识库索引。同类新单写出与旧例的区别，换版在原案例追加变更并注明哪些结论失效，同批重跑不重复建档。
 

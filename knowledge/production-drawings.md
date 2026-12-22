@@ -418,3 +418,7 @@ Each approved change lives as data in the project config, not as hand edits to d
   - a 45° leader labels it "不锈钢网(示意)" (it must not be steep, or self-check L1 pushes the sheet to a smaller scale);
   - the note goes into the technical requirements (`pipe/proddraw.py` `mesh_patch`).
 - Debug aid: `PD_DEBUG=1` prints each try's scale and self-check score in `plate_drawing_checked`.
+
+## 中文字体嵌入
+
+中文图纸导出时嵌入可用的中文字体子集，保留可检索的文字和矢量线条。PyMuPDF 直接引用 china-s 时，部分浏览器预览会只剩数字和线条。可使用 fitz.Font("china-s").buffer 注册自定义字体，确认字形覆盖后用 doc.subset_fonts() 嵌入。系统 PDF.js 使用本地 /lib/pdfjs/cmaps/。导入后通过实际生产图纸页复核中文引线、技术要求、图框、尺寸数字和符号，再核对合并图及下载包。

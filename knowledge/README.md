@@ -2,15 +2,15 @@
 
 **最高优先级法则　CAD 下料图必须 1:1。** 模型空间 1 单位 = 1 mm。未逐张实测、依据不清或实测不符，禁止下发生产。见[逐图复核要求](cad-cut-1to1.md)。
 
-**每批开始前**　按[新项目导入必读](import-reading.md)重新通读当前知识库，查[产品分组](products/groups-zh.md)与[产品知识库目录](products/README.md)。空冷器必读[产品规律与导入复核](products/air-water-cooler.md)，再看本机 AG 知识库的《空冷器项目复核案例》。项目签认优先于历史示例。
+**每批开始前**　按[新项目导入必读](import-reading.md)的三层读法重新读，查[产品分组](products/groups-zh.md)与[产品知识库目录](products/README.md)。空冷器必读[产品规律与导入复核](products/air-water-cooler.md)，再看本机 AG 知识库的《空冷器项目复核案例》。项目签认优先于历史示例。
 
 This folder is the memory of the project. It records what we learned while turning real customer
 drawings and BOMs into production data (hierarchical BOM, flat-pattern DXFs, 3D assemblies,
 routings) — and, most importantly, **what was checked by production engineers and found right or wrong**.
 
-**If you are an AI agent working on this repository, read this folder before you generate anything.**
-Start with [AGENT_GUIDE.md](AGENT_GUIDE.md), then the topic files, then the product-type file that
-matches your job.
+**If you are an AI agent working on this repository, read the required set before you generate anything.**
+[import-reading.md](import-reading.md) lists it: the core files, then the files for your product type,
+then the topic files when you reach that step.
 
 The knowledge grows one product type at a time: we collect drawings from different manufacturers,
 generate the production data, have engineers verify it part by part, and write the verified rules back here.

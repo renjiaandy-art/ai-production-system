@@ -95,8 +95,4 @@ every applicable tab, inspecting solids, drawings and exports and recording unre
 questions by part number. The check never approves or issues production data.
 
 
-### JT4205 字体复核
-
-中文图纸导出时嵌入可用的中文字体子集，保留可检索的文字和矢量线条。PyMuPDF 直接引用 china-s 时，部分浏览器预览会只剩数字和线条。可使用 fitz.Font("china-s").buffer 注册自定义字体，确认字形覆盖后用 doc.subset_fonts() 嵌入。系统 PDF.js 使用本地 /lib/pdfjs/cmaps/。导入后通过实际生产图纸页复核中文引线、技术要求、图框、尺寸数字和符号，再核对合并图及下载包。
-
 黑湖上传或复核须执行产品分组文档中的“黑湖同步和导出复核”。新项目和变更均须对照本批下发清单，核对原件号、工序编号（中文工序名＋三位流水号）和中文名称、取消件用量、工序顺序及整包。上传后回读，不沿用旧回执。

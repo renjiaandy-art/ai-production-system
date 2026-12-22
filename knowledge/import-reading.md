@@ -4,9 +4,43 @@
 
 每次新建、换版重导、补录、重建或处理训练项目，都从当前知识库重新读起。同一会话连做几个项目，也要逐个读取，禁止沿用上一批的尺寸、工艺结论和放行状态。
 
+## 读什么
+
+2026-12-22 起由“通读全部”改为三层。读得太多，关键的几条反而会被淹没。
+
+**一、核心，每批都读**
+
+| 文件 | 看什么 |
+|---|---|
+| 系统根目录 AGENTS.md | 导入、交接和建档要求 |
+| cad-cut-1to1.md | 下料图 1:1 的实测与放行 |
+| 本文件、AGENT_GUIDE.md | 流程、分工和底线 |
+| bom-and-splitting.md、drawing-reading.md、geometry-sources.md | 物料、读图、尺寸来源 |
+| process-routing.md | 工艺路线 |
+| products/groups-zh.md | 产品分组和适用规则 |
+| review/checklist.md | 复核清单 |
+
+**二、本产品，每批都读**
+
+- products/ 里对应的专题。空冷器为 air-water-cooler.md，另读本机《空冷器项目复核案例》。
+- 本机 ag/kb 里本代号的项目案例，以及同类产品最近一单的案例，从《产品知识库索引》找。
+- 用产品名和件名搜 review/lessons-log.md，读命中的条目。
+- 本机《产品分组与项目对照》和《会话记忆》中与本项目有关的部分。
+
+**三、专项，做到那一步再读**
+
+| 步骤 | 文件 |
+|---|---|
+| 折弯件、整体成形件 | formed-plates.md |
+| 建模、装配、对客户三维 | assembly-3d.md、customer-3d-compare.md |
+| 出生产图、标注 | production-drawings.md、standards/gb-mechanical-drawing.md |
+| 看图器和网页显示 | local-viewer.md、viewer-performance.md |
+
+新产品没有对应专题时，读结构最接近的两个专题，写明为什么选它们。遇到没把握的问题，全文搜索知识库，不能因为没列在上表就当作没有规则。
+
 ## 每批开始前
 
-- 先读系统根目录的 AGENTS.md、知识库索引和 AGENT_GUIDE.md，再通读本次最新的 knowledge 各级 Markdown 和本机 ag/kb 的 Markdown 专题。相同文件的中英文入口指向同一正文时只需读一遍。核对产品分组、适用的产品规律及历次纠错，最后对照 pipe/import_check.py 的人工复核清单。
+- 按上面的三层读法重新读一遍，核对产品分组、适用规律和历次纠错，最后对照 pipe/import_check.py 的人工复核清单。
 - 逐页查本批客户原图、物料表、模型、修改通知和书面答复。列出项目、批次、版本、用途、套数、单位和已确认的变更。没有明确分组依据时先核实。
 - 选一件容易出错的代表件，写出本次采用的规则、对应图页、验证方法和不能沿用的旧做法，再展开同类件。训练案例和历史下料图不能代替本批签认。
 - 工艺卡、加工分类、材料请购、分片数量及导出结果须相互吻合。先回读实际下载件，再交接。对材料、尺寸、加工方式和已下料状态的疑问逐件记录。
@@ -18,16 +52,6 @@
 3. **逐件复核后补写**　记录典型件、基准与装配、成形和毛坯、工序、证据、错法与验证。把可复用的方法归入产品专题，把本单参数、批复和例外留在本机案例。新单没有新规律也要记录与旧例的对照结果。
 4. **换版与纠错**　同一代号新版本在原案例增加版次、变更来源及失效范围。旧观点保留追溯，原有通则受影响时同步修正。相同批次重复导入不得生成多份相同案例。
 5. **交接前回读**　按产品名称、项目代号各查一次。交接单写明读过哪些版本、专题与案例路径、归纳了什么、未核项和检索结果。未归档时写明缺什么。外部只读 Agent 交候选稿，由获授权人员合入。网页和命令行不自动执行这些文档动作。
-
-## 导入时查什么
-
-| 阶段 | 资料 |
-|---|---|
-| 分组与产品 | knowledge/products/groups-zh.md、产品目录、对应产品文档及本机项目案例。空冷器必须通读 knowledge/products/air-water-cooler.md，结合本机 AG 知识库《空冷器项目复核案例》对照 |
-| 物料与读图 | knowledge/bom-and-splitting.md、drawing-reading.md、geometry-sources.md |
-| 建模与装配 | knowledge/assembly-3d.md、formed-plates.md、customer-3d-compare.md |
-| 工艺与制图 | knowledge/process-routing.md、production-drawings.md、standards/gb-mechanical-drawing.md |
-| 交付与复盘 | knowledge/review/checklist.md、lessons-log.md、feedback-template.md，按问题复查其他专题 |
 
 ## 每批留痕
 
