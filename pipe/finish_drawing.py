@@ -5,6 +5,16 @@ import drawcheck
 from ezdxf.enums import TextEntityAlignment
 
 INK={'DIM':(0,111,136),'LEAD':(37,80,171),'NODE':(196,47,48)}
+def view_args(view):
+    scale,x,y = view
+    return scale,(x,y)
+
+
+def model_views(sh):
+    # 图元避让、引线延长、剖切和圆角整理结束后再取句柄。
+    return {e.dxf.handle:key for e,key in sh.views.items() if e.is_alive}
+
+
 def ink(sh):
     d=sh.doc
     for name,rgb in INK.items():
@@ -105,6 +115,7 @@ def enlarge(sh,extra=()):
     iso=iso_entities(sh)
     if not iso:return
     lines,title,xy,mn,mx=iso
+    if any(e in sh.views for e in lines): return  # 放大只适用于无标注轴测示意
     omit=set(lines+[title]);out=collect([e for e in sh.m if e not in omit])
     occ=occupancy(sh,out,extra)
     w,h=mx-mn

@@ -32,6 +32,74 @@ def nominal(label):
     return match[1] if match else None
 
 
+_PITCH = re.compile(rf'\s*([1-9]\d*)\s*[×xX*]\s*({_NUM})\s*=\s*({_NUM})\s*(?:mm|毫米)?\s*')
+
+
+def _array_ok(model, q, count, pitch, span):
+    """用尺寸界线定位实际孔心。错排时用正交尺寸限定同一孔阵，逐排检查。"""
+    from collections import defaultdict
+    if q.dimtype not in (0,1) or pitch <= 0 or abs(count*pitch-span)>1e-6:
+        return False
+    p, end = q.dxf.defpoint2, q.dxf.defpoint3
+    if q.dimtype == 1:
+        if p.isclose(end): return False
+        u = (end-p).normalize()
+    else:
+        u = type(p).from_deg_angle(q.dxf.get('angle',0))
+    v = u.orthogonal()
+    lo,hi = sorted((p.dot(u),end.dot(u)))
+    eps = 1e-5
+    if abs(hi-lo-span)>eps: return False
+    groups = defaultdict(list)
+    for h in model.query('CIRCLE'):
+        if h.dxf.layer in ('NODE','DIM','FRAME','CENTER','LEAD'): continue
+        a,b = h.dxf.center.dot(u), h.dxf.center.dot(v)
+        if lo-eps<=a<=hi+eps:
+            groups[round(h.dxf.radius,6)].append((a,b))
+    def series(values,n,step):
+        return len(values)==n+1 and all(abs(b-a-step)<eps for a,b in zip(values,values[1:]))
+    edge = p.dot(v)
+    # 找共角的另一道孔距标注，不拿远处无关的孔排凑数。
+    for other in model.query('DIMENSION'):
+        if other is q or other.dimtype not in (0,1): continue
+        expr = _PITCH.fullmatch(other.dxf.get('text',''))
+        if not expr: continue
+        a,b = other.dxf.defpoint2, other.dxf.defpoint3
+        if (abs((b-a).dot(u))>eps or min(abs(a.dot(u)-k) for k in (lo,hi))>eps
+                or min(abs(c.dot(v)-edge) for c in (a,b))>eps): continue
+        low,high = sorted((a.dot(v),b.dot(v)))
+        n2,s2 = int(expr[1]),float(expr[2])
+        for pts in groups.values():
+            field = [(x,y) for x,y in pts if low-eps<=y<=high+eps]
+            if not field: continue
+            def rows_ok(points,nx,px,ny,py):
+                rows = defaultdict(list)
+                for x,y in points: rows[round(y,6)].append(x)
+                ys = sorted(rows)
+                if not series(ys,ny,py):return False
+                # 齐排均为 nx+1 孔。交错排的相邻排可少一孔，隔排同列。
+                patterns = [sorted(rows[y]) for y in ys]
+                full = next((row for row in patterns if len(row)==nx+1),None)
+                if full is None:return False
+                for i,row in enumerate(patterns):
+                    if len(row) not in (nx,nx+1) or not series(row,len(row)-1,px): return False
+                    # 少一孔的交错排必须内缩，不能把齐排端部漏孔判作错排。
+                    if len(row)==nx and not (row[0]>full[0]+eps and row[-1]<full[-1]-eps): return False
+                    if i>=2 and (len(row)!=len(patterns[i-2]) or abs(row[0]-patterns[i-2][0])>eps):return False
+                return True
+            if (abs(min(x for x,y in field)-lo)<eps and abs(max(x for x,y in field)-hi)<eps
+                    and abs(min(y for x,y in field)-low)<eps and abs(max(y for x,y in field)-high)<eps
+                    and (rows_ok(field,count,pitch,n2,s2) or
+                         rows_ok([(y,x) for x,y in field],n2,s2,count,pitch))):
+                return True
+        return False
+    for pts in groups.values():
+        xs = sorted(x for x,y in pts if abs(y-edge)<eps)
+        if series(xs,count,pitch) and abs(xs[0]-lo)<eps and abs(xs[-1]-hi)<eps:
+            return True
+    return False
+
+
 def dimensions(path, unreadable=None):
     """按实测几何核对制图尺寸。无法明确解释的文字或尺寸类型单列。"""
     import ezdxf
@@ -48,6 +116,12 @@ def dimensions(path, unreadable=None):
             continue
         texts = [e for e in q.virtual_entities() if e.dxftype() in ('MTEXT', 'TEXT')]
         raw = ' '.join(e.plain_text() for e in texts)
+        expr = _PITCH.fullmatch(raw)
+        if expr:
+            done += 1
+            if not _array_ok(doc.modelspace(),q,int(expr[1]),float(expr[2]),float(expr[3])):
+                bad.append(path.name+' 孔距、间隔数或实测总长不符 '+raw)
+            continue
         label = nominal(raw) if q.dimtype in (0,1,2,3,4,5) else None
         if not label:
             msg = path.name+' 无法解析标注 '+(raw[:80] or '无文字')

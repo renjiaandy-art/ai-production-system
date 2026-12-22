@@ -445,12 +445,16 @@ def settle(sh):
                 mine = [q_ for q_ in segs if q_[3] is en]; att = dict(layer=en.dxf.layer)
                 for k in ('linetype', 'lineweight', 'color', 'ltscale'):
                     if en.dxf.hasattr(k): att[k] = en.dxf.get(k)
+                view = sh.views.get(en)
                 segs[:] = [q_ for q_ in segs if q_[3] is not en]; sh.m.delete_entity(en)
                 for a, c, L, _ in mine:                                   # 整条线(多段线拆成直线)：框外的部分留下
                     iv = _clip(a, c, gb)
                     pieces = [(a, c)] if iv is None else [(a, (a[0] + (c[0] - a[0]) * iv[0], a[1] + (c[1] - a[1]) * iv[0])), ((a[0] + (c[0] - a[0]) * iv[1], a[1] + (c[1] - a[1]) * iv[1]), c)]
                     for u_, v_ in pieces:
-                        if math.dist(u_, v_) > 0.05: n_ = sh.m.add_line(u_, v_, dxfattribs=att); segs.append((u_, v_, L, n_))
+                        if math.dist(u_, v_) > 0.05:
+                            n_ = sh.m.add_line(u_, v_, dxfattribs=att)
+                            if view: sh.views[n_] = view
+                            segs.append((u_, v_, L, n_))
             print('  字母 %s 处断开图线 %d 条(代价 %.1f)' % (s, len(ents_), best[0]))
 
 def draw_asm(code, R, book, nd, parts, prod, PROC):
@@ -717,8 +721,10 @@ def draw_asm(code, R, book, nd, parts, prod, PROC):
             cur = Sheet(size); sheets.append(cur); sp = WD.find_spot(cur, 88, 82, 0)
         if not sp: continue
         cc = ((sp[0] + sp[2]) / 2, (sp[1] + sp[3]) / 2 - 4)
+        start = len(cur.m)
         try: WD.render(cur, parts, lambda pth: (item(pth) or {}).get('p'), thick, d, cc, d['S'], d['letter'], None)
         except Exception as e: print('  节点失败', d['letter'], repr(e)[:120])
+        cur.view(start, d['S'], cc)
     print('  节点剖视', len(dets), '图纸张数', len(sheets))
     pn = nd.get('pn') or '%s-%s' % (code, nd.get('no'))
     info = dict(name=nd.get('n'), dno=(nd.get('no') or '') + ' 焊接图', size=size, mat='组焊件', qty=nd.get('tq') or 1, kg=round(sum((k.get('uw') or 0) * (k.get('q') or 0) for k in rows), 1), S=S, notes=notes, sheets=len(sheets))

@@ -1,5 +1,5 @@
-"""只处理带图框的制图 CAD 主视图，严禁对下料图执行整页缩放。
-PDF 的局部放大和断开视图不可作为切割依据。不得由尺寸文字反推倍率。
+"""图框沿用主视比例，每个正投影、截面和详图按绘制时的变换独立还原。
+只用于制图文件。不得从标注文字反推几何或改动下料图。
 """
 import math, os, re, sys, tempfile
 from pathlib import Path
@@ -20,7 +20,43 @@ def sheet_scale(doc):
             if g: return float(g.group(2)) / float(g.group(1))
     return None
 
-def convert(path, S=None, out=None):
+_VIEW = 'AIPS_VIEW'
+
+
+def _transforms(doc, S, views):
+    """同一视图内的轮廓、孔、字、引线和原生尺寸使用同一个等比变换。"""
+    from collections import defaultdict
+    from ezdxf import bbox
+    groups = defaultdict(list)
+    for handle, view in views.items():
+        k, x, y = view
+        if not all(map(math.isfinite, view)) or k <= 0:
+            raise ValueError('制图视图变换无效')
+        e = doc.entitydb.get(handle)
+        if e is None or e.dxf.owner != doc.modelspace().layout_key or e.dxf.layer == 'FRAME':
+            raise ValueError('视图图元不属于当前模型空间')
+        if k != S:
+            groups[view].append(e)
+    if not groups:
+        return {}
+    if _VIEW not in doc.appids:
+        doc.appids.add(_VIEW)
+    # PDF 中比主视图还小的视图恢复后可能覆盖相邻图，在图框右侧单独排。
+    right = bbox.extents(doc.modelspace().query('*[layer=="FRAME"]')).extmax.x * S
+    transforms = {}
+    for (k, x, y), entities in groups.items():
+        dx, dy = (S-k)*x, (S-k)*y
+        if k > S:
+            bounds = bbox.extents(entities, fast=True)
+            dx = right + 12*S - k*bounds.extmin.x
+            dy = max(dy, 8*S - k*bounds.extmin.y)
+            right = dx + k*bounds.extmax.x
+        for e in entities:
+            transforms[e.dxf.handle] = k,dx,dy
+    return transforms
+
+
+def convert(path, S=None, out=None, *, views=None):
     path, target = Path(path), Path(out or path)
     if not all(f.name.lower().endswith('_图.dxf') for f in (path, target)):
         raise ValueError('仅允许转换带图框的制图 CAD，禁止缩放下料文件')
@@ -39,10 +75,24 @@ def convert(path, S=None, out=None):
         raise ValueError('请使用原始出图流程重建，禁止按标题栏猜测缩放')
     if not math.isfinite(S) or S <= 0 or not math.isclose(title, S, rel_tol=0.001):
         raise ValueError('主视图比例无效或与标题栏不符')
-    if not math.isclose(S, 1):
-        matrix = Matrix44.scale(S, S, S)
-        for entity in list(doc.modelspace()):
-            entity.transform(matrix)
+    transforms = _transforms(doc, S, views or {})
+    main = Matrix44.scale(S, S, S)
+    for entity in list(doc.modelspace()):
+        transform = transforms.get(entity.dxf.handle)
+        if transform:
+            k,dx,dy = transform
+            entity.transform(Matrix44.scale(k,k,k) @ Matrix44.translate(dx,dy,0))
+            entity.set_xdata(_VIEW, [(1040,v) for v in transform])
+        elif S != 1:
+            entity.transform(main)
+    if transforms:
+        # 图签比例仍为打印比例。视图标题明确显示 CAD 实尺，纸面检查时恢复原图名。
+        doc.appids.add('AIPS_PAPER_TITLE')
+        for e in doc.modelspace().query('TEXT'):
+            title = re.sub(r'\bM +[\d.]+:[\d.]+', 'M 1:1', e.dxf.text)
+            if title != e.dxf.text:
+                e.set_xdata('AIPS_PAPER_TITLE',[(1000,e.dxf.text)])
+                e.dxf.text = title
     metric_settings(doc)
     doc.header['$LTSCALE'] = S
     hv.append('AIPS_SCALE', str(S))
@@ -61,10 +111,15 @@ def read_sheet(f):
     """自检/配图用：读 1:1 的 DXF 再缩回图纸坐标(自检的阈值都按图纸 mm)"""
     doc = ezdxf.readfile(f); hv = doc.header.custom_vars
     S = float(hv.get('AIPS_SCALE')) if hv.has_tag('AIPS_SCALE') else 1.0
-    if abs(S - 1) > 1e-9:
-        M = Matrix44.scale(1 / S, 1 / S, 1 / S)
-        for e in list(doc.modelspace()):
-            e.transform(M)
+    main = Matrix44.scale(1/S, 1/S, 1/S)
+    for e in list(doc.modelspace()):
+        if e.has_xdata('AIPS_PAPER_TITLE'):
+            e.dxf.text = e.get_xdata('AIPS_PAPER_TITLE')[0].value
+        if e.has_xdata(_VIEW):
+            k,dx,dy = (tag.value for tag in e.get_xdata(_VIEW))
+            e.transform(Matrix44.translate(-dx,-dy,0) @ Matrix44.scale(1/k,1/k,1/k))
+        elif S != 1:
+            e.transform(main)
     return doc
 
 def fmt(v): return ('%.4f' % v).rstrip('0').rstrip('.')

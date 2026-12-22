@@ -101,7 +101,12 @@ def place(sh,items,S,R,t,extra=(),count=0):
                     if g.geom_type=='LineString' and g.length>.01:parts.append(np.asarray(g.coords))
             if len(parts)<2:continue
             loc,start,end=cand
+            mark_start = len(sh.m)
             F.ring(sh,mid,sr,out['texts']);sh.line(start,end,'NODE');sh.circle(loc,3.2,'NODE');sh.text(tag,*loc,3.5,layer='NODE')
+            # 索引随原截面，详图独立还原。
+            if items[0] in sh.views:
+                sh.view(mark_start, *F.view_args(sh.views[items[0]]))
+            detail_start = len(sh.m)
             sh.circle(origin,radius,'NODE')
             from proddraw import sc_txt,fmt
             for a in parts:
@@ -114,6 +119,7 @@ def place(sh,items,S,R,t,extra=(),count=0):
             placed=count>0 and count==len(arcs) and radius_leader(sh,parts,origin,radius,Sd,R,count)
             caption=('板厚 '+fmt(t)) if placed else ('内 R%s    t = %s'%(fmt(R),fmt(t)))
             sh.text(caption,origin[0],origin[1]-radius-5,3,layer='DIM')
+            sh.view(detail_start, Sd, origin)
             return dict(radius_label=placed,letter=tag,center=origin.tolist(),radius=radius,scale=Sd,source=mid.tolist(),sr=sr)
 
 def snap_radius(sh,items,scale,R):

@@ -18,7 +18,7 @@ def _u_of(e):
         dx, dy = p3[0] - p2[0], p3[1] - p2[1]; L = math.hypot(dx, dy) or 1; return (dx / L, dy / L)
     a = math.radians(e.dxf.get('angle', 0) or 0); return (math.cos(a), math.sin(a))
 
-def relax(msp, frame=None, passes=2, log=None):
+def relax(msp, frame=None, passes=2, log=None, views=None):
     dims = [e for e in msp if e.dxftype() == 'DIMENSION' and e.dimtype in (0, 1)]
     moved = 0
     for _ in range(passes):
@@ -96,7 +96,8 @@ def relax(msp, frame=None, passes=2, log=None):
                     if (abs(pa_ - hi) < 0.15 and pb_ > hi) or (abs(pb_ - lo) < 0.15 and pa_ < lo): msp.delete_entity(ln)
             if tpos < lo or tpos > hi:
                 a_ = hi if tpos > hi else lo; e_ = tpos + (w / 2 if tpos > hi else -w / 2)
-                msp.add_line((p0[0] + u[0] * a_, p0[1] + u[1] * a_), (p0[0] + u[0] * e_, p0[1] + u[1] * e_), dxfattribs={'layer': 'DIM'})
+                line = msp.add_line((p0[0] + u[0] * a_, p0[1] + u[1] * a_), (p0[0] + u[0] * e_, p0[1] + u[1] * e_), dxfattribs={'layer': 'DIM'})
+                if views and e in views: views[line] = views[e]
             t['box'] = box; done.add(k); moved += 1
             if log is not None: log.append((s_, round(sc0, 1), round(best[0], 1)))
     moved += relax_callouts(msp, log)
