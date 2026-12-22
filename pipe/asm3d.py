@@ -50,9 +50,15 @@ def read_flat(dxf):
         from cut_output import digest,inspect_cut
         import site_rules
         p = Path(dxf)
-        signed = site_rules.verify(p.parent.name).get('plates',{}).get(p.stem)
-        if signed and digest(p)==signed['cut']:
-            inspect_cut(p,signed['size'])
+        spec = site_rules.verify(p.parent.name)
+        signed = spec.get('plates',{}).get(p.stem)
+        shop = spec.get('shop_cuts',{}).get(p.stem)
+        if shop:
+            from recheck import profile_digest
+            if profile_digest(p) != spec['cut_profiles'][p.stem]['geometry']:
+                raise site_rules.ReviewRequired('实切图形不符 '+p.stem)
+        if shop or (signed and digest(p)==signed['cut']):
+            inspect_cut(p,(shop or signed)['size'])
             for entity in d.modelspace():
                 entity.dxf.layer = 'CUT'
     for e in d.modelspace():
@@ -152,6 +158,12 @@ def shapes_of(faces, Mpart, t, mirrorD, H):
 
 def main(code, D=None):
     R0 = '%s/projects/%s' % (RKM, code); D = D or '%s/mes/web/d/%s' % (R0, code)
+    import site_rules, shop_cut
+    spec = site_rules.verify(code)
+    drill_keys = {}
+    if spec.get('process'):
+        with open(R0+'/process.json') as stream:
+            drill_keys = json.load(stream).get('shop_cut_diameters',{})
     S = json.load(open(R0 + '/asm.json'))
     book = json.load(open(D + '/book.json')); geo = json.load(open(D + '/geo.json'))
     nodes = {}
@@ -207,8 +219,9 @@ def main(code, D=None):
                 report.append('%s 冷却管 %d 根（BOM %s）' % (path, len(cen), o.get('q')))
             else:
                 dxf = '%s/out/prod/%s/%s.dxf' % (R0, code, pn)
+                if pn in spec.get('shop_cuts',{}) or path in drill_keys:
+                    dxf = shop_cut.formed(dxf)
                 F = read_flat(dxf); x0, y0, x1, y1 = F['poly'].bounds; H = y1
-                import site_rules
                 F = site_rules.hook('flat_instance', code, path, it, dxf, F, read_flat, default=F)
                 faces = fold(F, t, it.get('fold'))
                 Rm, Dm = placement(it['axes'])

@@ -199,7 +199,8 @@ def profile_chain(pl, cy):
     for i in range(1, len(chain) - 1):
         u = dirs[i - 1]; v = dirs[i]
         a = math.degrees(math.atan2(u[0] * v[1] - u[1] * v[0], u @ v)); degs.append(round(a, 1))
-    return dict(chain=[tuple(map(float, q)) for q in chain], outer=[round(o, 1) for o in outer], degs=degs, rin=round(min(b['rin'] for b in bseq), 1), t=round(t, 2))
+    return dict(chain=[tuple(map(float, q)) for q in chain], dirs=[tuple(map(float, d)) for d in dirs],
+                outer=[round(o, 1) for o in outer], degs=degs, rin=round(min(b['rin'] for b in bseq), 1), t=round(t, 2))
 
 def level(s, ch):
     """绕折弯轴(Y)转，使截面首尾连线水平(对称件的正视图才对称)"""

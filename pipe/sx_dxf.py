@@ -132,7 +132,7 @@ def fmt_n(v): return ('%.2f' % v).rstrip('0').rstrip('.')
 
 
 def main(code, hm_file, libroot):
-    import drawing_pair
+    import drawing_pair, shop_cut
     R = '%s/projects/%s' % (RKM, code); T = json.load(open('%s/work/%s.json' % (R, code))); root = T['root']
     hm = {(r['par'], r['find']): r for r in json.load(open(hm_file)).get(code, [])}
     ov_dir = R + '/overrides'                       # S 类：三维提取结果（sx_step.py）
@@ -238,7 +238,17 @@ def main(code, hm_file, libroot):
             g['circles'] = [(c, hd['to'] / 2 if abs(2 * rr - hd['from']) < 0.05 else rr) for c, rr in g['circles']]
             if nh_: xnote.append('%d-Ø%s 孔改为 Ø%s(%s)' % (nh_, fmt_n(hd['from']), fmt_n(hd['to']), hd.get('src', '审图意见')))
         # 毛坯只作合理性检查，下料依据取图纸或三维的真实展开。不能解释的差值只扣住本件，见 sx_blank。
-        if cls != 'D':
+        plan = shop_cut.plan(approved, pn, qty)
+        single = plan.get(pn)
+        if plan:
+            # 该源图只作成形/拼接基准。实切必须逐张按工艺坐标及独立签认指纹重新生成。
+            if cls == 'D' or 'overrides/'+pn+'.json' not in approved['approved']:
+                raise site_rules.ReviewRequired('缺少成形基准 '+pn)
+            x0_, y0_, x1_, y1_ = bbox_of(g)
+            L, W = x1_ - x0_, y1_ - y0_
+            src_txt = '本批实切图，成形尺寸按原图'
+            if single and single.get('note'): xnote.append(single['note'])
+        elif cls != 'D':
             x0_, y0_, x1_, y1_ = bbox_of(g); real = (x1_ - x0_, y1_ - y0_)
             if signed is not None: ref, exact = signed, (True, True)                    # 人工核准的实切长宽优先
             elif any(k.get('size_signed') or ()): ref, exact = blank0, k['size_signed']      # 翻边加长也不能盖过批准值
@@ -254,14 +264,25 @@ def main(code, hm_file, libroot):
         info = dict(name=k['zh'], dno=dno, find=k['find'], t=t, qty=qty, L=L, W=W, dxf=name, flag=flag, src_txt=src_txt)
         title = [name.replace('.DXF', ''), '%s  %s' % (src_txt, flag)]
         base = '%s/out/prod/%s/%s' % (R, code, pn)
-        write_dxf(g, base + '.dxf', title, [L, W])
-        if cls != 'D':
+        drill = PROC.get('shop_cut_diameters',{}).get(path) if approved.get('process') else None
+        source = shop_cut.formed(base+'.dxf') if single or drill else base+'.dxf'
+        os.makedirs(os.path.dirname(source),exist_ok=True)
+        write_dxf(g, source, title, [L, W])
+        if drill and not single:
+            if cls == 'D':
+                raise site_rules.ReviewRequired('缺工艺孔基准 '+pn)
+            write_dxf(shop_cut.drill_cut(g,drill),base+'.dxf',title,[L,W])
+            xnote.append("名义 Ø%g，实切 %d×Ø%g。" % (drill['nominal'],drill['count'],drill['cut']))
+        if single:
+            L,W = shop_cut.render(approved,pn,base+'.dxf',qty,PROC,path)
+            info.update(L=L,W=W)
+        if cls != 'D' and not (plan and not single):
             shutil.copy(base + '.dxf', '%s/out/dxf/%s' % (R, name))
         files = [{'f': pn, 'label': '', 'qty': qty, 'scale': '', 'size': 'A3', 'cut': True, 'cutSize': [L, W], 'cutName': name}]; nsplit = 0
         try:
             from asm3d import read_flat
             F = read_flat(base + '.dxf'); kg = round((F['poly'].area - sum(math.pi * r * r for _, _, r in F['circles'])) * t * 7.85e-6, 2)
-            head = name.split(' - ', 1)[1].split(' ')[0]; fd = fold_of(path)
+            head = name.rsplit(' - ', 1)[-1].split(' ')[0]; fd = fold_of(path)
             pinfo = dict(solid=(code, path), name=k['zh'], dno=head, mat=(k.get('spec') or 'EN,S235JR').split(',')[-1].strip('_ '), t=t, qty=qty, kg=kg, fold=fd, tap=(PROC.get('tap') or {}).get(path), bend_r=(PROC.get('bend_r') or {}).get(path), flange_ext=fe, mesh=(PROC.get('mesh') or {}).get(path),
                          notes_extra=xnote + ([PROC['mesh'][path]['note']] if path in (PROC.get('mesh') or {}) else []))              # 待核信息只进核对清单，不上生产图(工程师 12-08：零件图不能出现待核/见原图)
             bx0, by0, bx1, by1 = F['poly'].bounds; kd = None; cuts = None; flat_split = False
@@ -272,6 +293,15 @@ def main(code, hm_file, libroot):
                 r_ = sx_split.flat_cuts(F, frm=(PROC.get('split_from') or {}).get(path, 'bottom'))
                 if r_: kd, cuts = r_; flat_split = True
             fs_ = (PROC.get('frame_split') or {}).get(path)
+            if plan:
+                if single:
+                    cuts = None
+                    fs_ = None
+                    if single.get('reverse') and fd:
+                        fd = dict(fd,deg=list(reversed(fd['deg'])))
+                    pinfo.update(fold=fd)
+                elif not cuts or len(cuts)+1 != sum(len(v['pieces']) for v in plan.values()) + sum(key.startswith(pn+'_') for key in approved.get('pending_cuts',{})):
+                    raise site_rules.ReviewRequired('拆分方案与签审不符 '+pn)
             if cls == 'D':
                 write_pdf(g, base + '.pdf', info)
             elif not cuts and not (fs_ and F['poly'].interiors):
@@ -301,18 +331,36 @@ def main(code, hm_file, libroot):
             if cuts:
                 if True:
                     outs = ['%s_%d.dxf' % (base, i + 1) for i in range(len(cuts) + 1)]
-                    pcs = sx_split.split_dxf(F, cuts, kd, outs); nsplit = len(pcs)
-                    os.remove('%s/out/dxf/%s' % (R, name)); files = [{'f': pn, 'label': '拆分总图(不下料)', 'qty': qty, 'scale': '', 'size': 'A3', 'cut': False}]
+                    if plan:
+                        refs = [shop_cut.formed(fo) for fo in outs]
+                        os.makedirs(os.path.dirname(refs[0]),exist_ok=True)
+                        pcs = [(fo,w,idx) for fo,(_,w,idx) in zip(outs,sx_split.split_dxf(F,cuts,kd,refs))]
+                    else:
+                        pcs = sx_split.split_dxf(F, cuts, kd, outs)
+                        os.remove('%s/out/dxf/%s' % (R, name))
+                    nsplit = len(pcs)
+                    files = [{'f': pn, 'label': '拆分总图(不下料)', 'qty': qty, 'scale': '', 'size': 'A3', 'cut': False}]
                     proddraw.split_overview(base + '.dxf', base, dict(pinfo, solid=None, name=k['zh'] + ' 拆分总图'), kd, cuts, ['%s.%d' % (head, j + 1) for j in range(len(pcs))])
                     degs = (fd or {}).get('deg') or []
                     for i, (fo, wpc, idx) in enumerate(pcs):
                         h2 = '%s.%d' % (head, i + 1); n2 = name.replace(head, h2)
+                        piece = '%s_%d' % (pn, i + 1)
+                        nq = qty
+                        if plan:
+                            if piece not in plan: continue  # 同图多片已合并计量
+                            row = plan[piece]
+                            nq = qty*len(row['pieces'])
+                            n2 = site_rules.cut_name(approved,piece,n2,nq)
+                            shop_cut.render(approved,piece,fo,nq,PROC,path+'_'+str(i+1))
+                            if row.get('reverse'): idx=idx[::-1]
+                            if len(row.get('bends',[])) != len(idx):
+                                raise site_rules.ReviewRequired('分片折弯数不符 '+piece)
                         shutil.copy(fo, '%s/out/dxf/%s' % (R, n2))
                         F2 = read_flat(fo); kg2 = round((F2['poly'].area - sum(math.pi * r * r for _, _, r in F2['circles'])) * t * 7.85e-6, 2)
-                        proddraw.plate_drawing_checked(fo, fo[:-4], dict(pinfo, solid=None, split_dims=True if 8 <= len(F2['circles']) <= 156 else None, name='%s 第%d块' % (k['zh'], i + 1), dno=h2, kg=kg2,
+                        proddraw.plate_drawing_checked(fo, fo[:-4], dict(pinfo, solid=None, split_dims=True if 8 <= len(F2['circles']) <= 156 else None, name='%s 第%d块' % (k['zh'], i + 1), dno=h2, kg=kg2, qty=nq,
                                                fold={'deg': [degs[j] for j in idx]} if degs else None,
                                                notes_extra=[n_ for n_ in pinfo['notes_extra'] if not (xh and ('Ø%s' % fmt_n(xh['d'])) in n_ and not any(abs(2 * r_ - xh['d']) < 0.05 for _, _, r_ in F2['circles']))] + [('超 2m 拆分：从下边往上 2000 处一条拼缝(本图坐标 %s=%s；碰孔时落在两排孔正中)，共 %d 块，开坡口对接焊，焊后磨平、校平' % ('y' if kd == 'h' else 'x', '/'.join('%g' % c for c in cuts), len(pcs))) if flat_split else ('超 2m 拆分：共 %d 块，在折弯线处拼接，拼接处按原折弯角度坡口焊接' % len(pcs))]))
-                        files.append({'f': '%s_%d' % (pn, i + 1), 'label': '拆分 %d/%d' % (i + 1, len(pcs)), 'qty': qty, 'scale': '', 'size': 'A3', 'cut': True, 'cutName': n2, 'cutSize': inspect_cut(fo)})
+                        files.append({'f': '%s_%d' % (pn, i + 1), 'label': '拆分 %d/%d' % (i + 1, len(pcs)), 'qty': nq, 'scale': '', 'size': 'A3', 'cut': True, 'cutName': n2, 'cutSize': inspect_cut(fo)})
             files2 = []                                                   # 孔位图单独列一张(RJ 12-12：孔位藏在第 2 页看不到，像漏标)
             for fe_ in files:
                 files2.append(fe_); fb_ = '%s/out/prod/%s/%s' % (R, code, fe_['f'])
@@ -350,7 +398,7 @@ def main(code, hm_file, libroot):
         json.dump({'object': {'shapes': [{'type': 'extrude', 'profile': prof, 'depth': t, 'holes': holes, 'mat': 'steel', 'pos': [0, 0, 0], 'rot': [0, 0, 0]}],
                               'note': ('【待确认】' + flag) if flag else ''}}, open('%s/out/p3d/%s/%s.json' % (R, code, pn), 'w'))
         prod[pn] = {'files': files, 'kind': 'plate', 'notes': [src_txt], 'warn': [flag] if flag else [], 'src': name, 'v': 5}
-        index.append(dict(pn=pn, dxf=name, cls=cls, src=src_txt, flag=flag, t=t, L=L, W=W, qty=qty, holes=len(g['circles']), bends=len(g['bends']), split=nsplit))
+        index.append(dict(pn=pn, dxf=name, cls=cls, src=src_txt, flag=flag, t=t, L=L, W=W, qty=qty, holes=single['holes'] if single else len(g['circles']), bends=len(g['bends']), split=nsplit))
     def prof(n, mult):                                                  # 扁钢/铝管/圆钢：生产图(工程师 12-07：生产图要体现)
         for kd in n['kids']:
             if kd['cls'] == 'raw' and kd.get('sec') in ('flat', 'alu', 'pipe', 'bar') and pn_of.get(kd['path']) and want(kd['path']):

@@ -162,12 +162,18 @@ def dxf_name(parent, n, qty, single=False, sep='-'):
     return '平板型式 - %s Q235B,%g件,t%g.DXF' % (head, qty, n['H'])
 def plate_list(root):
     """所有要出下料图的钢板：[(父部件, 板, 每台件数, 下料图名)]"""
+    import site_rules
+    code = root.get('code','')
+    spec = site_rules.verify(code)
     out = []
     def walk(n, mult):
         plates = [k for k in n['kids'] if k.get('sec') == 'plate']
         for k in n['kids']:
             if k.get('sec') == 'plate' or k.get('strip_cut'):
-                out.append((n, k, k['qty'] * mult, k.get('dxf') or dxf_name(n, k, k['qty'], single=len(plates) == 1 and len(n['kids']) <= 2)))   # 客户给了切割 DXF 的用客户文件名
+                name = k.get('dxf') or dxf_name(n, k, k['qty'], single=len(plates)==1 and len(n['kids'])<=2)
+                qty = k['qty'] * mult
+                stem = code+'-'+n['code']+'-'+k['path']
+                out.append((n,k,qty,site_rules.cut_name(spec,stem,name,qty)))
             elif k['cls'] == 'drawing': walk(k, mult * k['qty'])
     walk(root, 1); return out
 if __name__ == '__main__':

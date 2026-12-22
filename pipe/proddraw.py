@@ -811,6 +811,27 @@ def find_breaks(keep, W, minlen, S=None):
         if len(out) >= 1: break                                         # 只打一处截断符
     return sorted(out)
 
+def short_rows(pts, xs, ys):
+    """两侧有让位的齐排孔。只识别中间连续几排两端各少一孔的规则矩阵。"""
+    if len(xs)<5 or len(ys)<3 or len(pts)>=len(xs)*len(ys):
+        return None
+    rows = collections.defaultdict(list)
+    for x,y in pts:
+        rows[round(y,6)].append(round(x,6))
+    full = [round(x,6) for x in xs]
+    short = []
+    for i,y in enumerate(ys):
+        row = sorted(rows[round(y,6)])
+        if row==full[1:-1]:
+            short.append(i)
+        elif row!=full:
+            return None
+    if (short and 0<short[0] and short[-1]<len(ys)-1
+            and short==list(range(short[0],short[-1]+1))):
+        return short
+    return None
+
+
 def stagger(pts):
     """孔阵识别：按排(水平排，不行再试竖排)等距、排距相等、单双排错位 → dict(h1, h2, r2, R, p, py, counts, stag)"""
     def tryit(P):
@@ -1253,9 +1274,18 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
         xsg = cluster([p[0] for p in pts]); ysg = cluster([p[1] for p in pts])
         rx = runs(xsg) if len(xsg) >= 3 else None; ry = runs(ysg) if len(ysg) >= 3 else None
         if n >= 6 and (rx or ry) and len(xsg) * len(ysg) <= n * 1.6:
+            short = short_rows(pts,xsg,ysg) if rx and ry else None
+            col = xsg[-2] if short else xsg[-1]
+            if short:
+                # 最外列在缺口处不连续。全高取相邻实孔列，另标短排的真实跨度。
+                span = xsg[-2]-xsg[1]
+                pat.append(('b',xsg[1],xsg[-2],ysg[short[0]],
+                            '%d×%s=%s' % (len(xsg)-3,fmt(rx[1]),fmt(span))))
+                notes_extra.append('从下向上第 %d 至 %d 排各 %d 孔，两端各让一孔，其余各 %d 孔。' %
+                                   (short[0]+1,short[-1]+1,len(xsg)-2,len(xsg)))
             if rx: pat.append(('t', xsg[0], xsg[-1], max(ysg), '%d×%s=%s' % (rx[2] - 1, fmt(rx[1]), fmt(xsg[-1] - xsg[0])))); feat_pts += [(xsg[0], max(ysg)), (xsg[-1], max(ysg))]
             else: feat_pts += [(x, min(ysg)) for x in xsg]
-            if ry: pat.append(('r', ysg[0], ysg[-1], max(xsg), '%d×%s=%s' % (ry[2] - 1, fmt(ry[1]), fmt(ysg[-1] - ysg[0])))); feat_pts += [(max(xsg), ysg[0]), (max(xsg), ysg[-1])]
+            if ry: pat.append(('r', ysg[0], ysg[-1], col, '%d×%s=%s' % (ry[2] - 1, fmt(ry[1]), fmt(ysg[-1] - ysg[0])))); feat_pts += [(col, ysg[0]), (col, ysg[-1])]
             else: feat_pts += [(min(xsg), y) for y in ysg]
         elif len(xsg) + len(ysg) > 36:
             st_ = stagger(pts)
@@ -1345,7 +1375,7 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
                                 k_ = (round(c_['p'][1], 1), round(-sg3 * c_['p'][2], 1), round(c_['r'], 2))
                                 tholes.append(k_)  # retain independent holes on opposite flanges even when projections coincide
                         pr = (g, holes3, [], 0, dict(pos=[], L=0, degs=ch['degs'], ref=0, cs=[]))
-                        g3 = dict(outer=ch['outer'], degs=ch['degs'], R=ch['rin'], t=ch['t'], chain=side3['chain'], lines=side3['lines'], segs=segs3, top=top3, tholes=tholes, ylen=g.bounds[2],
+                        g3 = dict(outer=ch['outer'], degs=ch['degs'], R=ch['rin'], t=ch['t'], chain=side3['chain'], dirs=[(sg3*z,-x) for x,z in ch['dirs']], lines=side3['lines'], segs=segs3, top=top3, tholes=tholes, ylen=g.bounds[2],
                                   zext=max(abs(q_[0]) for pl_ in side3['lines'] for q_ in pl_))
                         R0 = ch['rin']
                         r3d = sorted(set(round(c['r'], 1) for c in S3._cyls(s3) if abs(c['d'][2]) > 0.999 and c['sweep'] < 2 * math.pi - 0.05))   # 外形圆角 R：三维圆柱面实测值
@@ -1994,6 +2024,15 @@ def detail(sh, poly, circles, c, nm, bx_, V, S):
     sh.view(view_start, Sd, (pcx,pcy))
 
 
+def bend_endpoint(a, b, direction):
+    """反向折弯的相邻外尖角分居两面。尺寸沿实体板面投影，不能跨板厚量斜距。"""
+    if direction is None:
+        return b
+    dx, dy = direction
+    along = (b[0]-a[0])*dx + (b[1]-a[1])*dy
+    return (a[0]+along*dx, a[1]+along*dy)
+
+
 def bend_view(sh, pos, L, t, degs, R, area, marks=None, title='折弯图', overall=False, nodim=False, sub=None, cdet=False, geo3d=None, fixed=None):
     """sub：局部放大图用，直接给各边外形长度/角度/起始方向；cdet：成品图上很短的边(<14mm)圈出来，另出局部放大图(工程师 12-09)"""
     """折弯图：按展开各段 + 角度画成形截面(带板厚)，每边标外形尺寸，标折弯角"""
@@ -2134,15 +2173,19 @@ def bend_view(sh, pos, L, t, degs, R, area, marks=None, title='折弯图', overa
             skipseg.update(range(i0, i1 + 1)); skipv.update(k for k in range(i0, i1 + 2) if 0 < k < len(Q) - 1)
             if twin: twin['sym'] = True
             else: d_ = dict(i0=i0, i1=i1, nm=nm, vals=vals, sym=False); seen_.append(d_); dets.append(d_)
+    dirs = (geo3d or {}).get('dirs') or [None]*(len(Q)-1)
     angs = {}
     for i in range(1, len(Q) - 1):                                      # 各折弯处角度标注的方向(角平分线)和半径
-        c = Q[i]; p, q = Q[i - 1], Q[i + 1]; r = min(min(math.dist(c, p), math.dist(c, q)) * 0.5, 15)
+        c = Q[i]
+        p = bend_endpoint(c, Q[i-1], dirs[i-1])
+        q = bend_endpoint(c, Q[i+1], dirs[i])
+        r = min(min(math.dist(c, p), math.dist(c, q)) * 0.5, 15)
         u = ((p[0] - c[0]) / math.dist(c, p), (p[1] - c[1]) / math.dist(c, p)); v = ((q[0] - c[0]) / math.dist(c, q), (q[1] - c[1]) / math.dist(c, q))
         a1, a2 = (u, v) if ((math.degrees(math.atan2(v[1], v[0]) - math.atan2(u[1], u[0]))) % 360) <= 180 else (v, u)
         mm = (a1[0] + a2[0], a1[1] + a2[1]); ml = math.hypot(*mm) or 1; angs[i] = ((mm[0] / ml, mm[1] / ml), max(r, RA_OUT))   # 角度标在角内(真实夹角，看得出折向)，弧半径放大
     pend_ = []; rlab = []
     for i in range(len(Q) - 1):
-        p, q = Q[i], Q[i + 1]; dx, dy = q[0] - p[0], q[1] - p[1]; Ls = math.hypot(dx, dy) or 1
+        p, q = Q[i], bend_endpoint(Q[i], Q[i+1], dirs[i]); dx, dy = q[0] - p[0], q[1] - p[1]; Ls = math.hypot(dx, dy) or 1
         nx, ny = -dy / Ls, dx / Ls; mid = ((p[0] + q[0]) / 2, (p[1] + q[1]) / 2)
         if (mid[0] - cen[0]) * nx + (mid[1] - cen[1]) * ny < 0: nx, ny = -nx, -ny
         dist = 7 + (tt if tt >= 0.7 else 0)
@@ -2169,7 +2212,10 @@ def bend_view(sh, pos, L, t, degs, R, area, marks=None, title='折弯图', overa
             sh.line(e0, e1, 'DIM'); rot_ = math.degrees(math.atan2(uy, ux))
             sh.text(txt, tcen[0], tcen[1], h=TH, rot=rot_, layer='DIM', occ=False); sh.tocc.append(bb)
     for i in range(1, len(Q) - 1):
-        c = Q[i]; p, q = Q[i - 1], Q[i + 1]; r = min(min(math.dist(c, p), math.dist(c, q)) * 0.5, 15)
+        c = Q[i]
+        p = bend_endpoint(c, Q[i-1], dirs[i-1])
+        q = bend_endpoint(c, Q[i+1], dirs[i])
+        r = min(min(math.dist(c, p), math.dist(c, q)) * 0.5, 15)
         u = ((p[0] - c[0]) / math.dist(c, p), (p[1] - c[1]) / math.dist(c, p)); v = ((q[0] - c[0]) / math.dist(c, q), (q[1] - c[1]) / math.dist(c, q))
         a1, a2 = (u, v) if ((math.degrees(math.atan2(v[1], v[0]) - math.atan2(u[1], u[0]))) % 360) <= 180 else (v, u)
         mm = (a1[0] + a2[0], a1[1] + a2[1]); ml = math.hypot(*mm) or 1

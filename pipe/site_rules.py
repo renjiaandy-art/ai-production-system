@@ -132,6 +132,18 @@ def sheet_rows(spec):
     return {**strip_rows(spec), **spec.get('plates',{})}
 
 
+def cut_name(spec, stem, default, qty):
+    """按本批下料登记命名，保留原图号。独立于图形的选取。"""
+    row = spec.get('cut_names', {}).get(stem)
+    if row is None:
+        return default
+    name = row['name']
+    if (not row.get('basis') or row['qty'] != qty or not name.lower().endswith('.dxf')
+            or Path(name).name != name or '\\' in name):
+        raise ReviewRequired('下料文件名或数量未核准 '+stem)
+    return name
+
+
 def verify_book(code, root, book):
     """最终生产目录也要有全部签审孔标，防止删掉登记行后漏检。"""
     spec = verify(code, root)
@@ -145,6 +157,17 @@ def verify_book(code, root, book):
         import sx_blank
         process = json.loads((Path(root)/'process.json').read_bytes())
         sx_blank.check_book(process,book)
+    if spec.get('pending_cuts') and not book.get('cutRelease'):
+        raise ReviewRequired('待签认工艺及孔位 '+', '.join(spec['pending_cuts']))
+    for stem, row in spec.get('cut_names', {}).items():
+        hits = [(n,f) for n,f in _files(book['tree']) if f['f']==stem
+                and not (n.get('blockCut') or n.get('releaseExcluded'))]
+        if len(hits) != 1:
+            raise ReviewRequired('缺少或重复登记工艺下料图 '+stem)
+        n,f = hits[0]
+        if ((f.get('releaseName') or f.get('cutName')) != cut_name(spec,stem,None,f['qty'])
+                or (row.get('route') and (n.get('rt') or [])[:1]!=[row['route']])):
+            raise ReviewRequired('下料文件名或工艺不符 '+stem)
     for stem, row in sheet_rows(spec).items():
         if row.get('cut'):
             cut = Path(root)/'out/prod'/code/(stem+'.dxf')
