@@ -166,6 +166,7 @@ def main(code, hm_file, libroot):
         if not want(path): continue
         index = [i for i in index if i.get('pn') != pn]
         L, W, t = k['L'], k['W'], k['H']; flag = ''; src_txt = ''
+        blank0 = (L, W); signed = (PROC.get('cut_size') or {}).get(path)
         ovf = '%s/%s.json' % (ov_dir, pn)
         if os.path.exists(ovf):
             g = json.load(open(ovf)); src = g.get('src', '')
@@ -188,7 +189,7 @@ def main(code, hm_file, libroot):
                 except Exception as err:
                     print('历史图不能复用', pn, str(err)[:140])
                     continue
-                if fits(candidate, L, W):
+                if fits(candidate, *(signed if sx_blank.valid(signed) else (L, W))):
                     cls, g = 'A', candidate
                     src_txt = '历史图 ' + os.path.basename(sp)[:40]
                     break
@@ -218,17 +219,20 @@ def main(code, hm_file, libroot):
             nh_ = sum(1 for c, rr in g['circles'] if abs(2 * rr - hd['from']) < 0.05)
             g['circles'] = [(c, hd['to'] / 2 if abs(2 * rr - hd['from']) < 0.05 else rr) for c, rr in g['circles']]
             if nh_: xnote.append('%d-Ø%s 孔改为 Ø%s(%s)' % (nh_, fmt_n(hd['from']), fmt_n(hd['to']), hd.get('src', '审图意见')))
-        # BOM 毛坯是取整值，只作合理性检查。下料依据取图纸或三维的真实展开，误差过大时只扣住本件。
-        blank_ref = (L, W)
+        # 毛坯只作合理性检查，下料依据取图纸或三维的真实展开。不能解释的差值只扣住本件，见 sx_blank。
         if cls != 'D':
             x0_, y0_, x1_, y1_ = bbox_of(g); real = (x1_ - x0_, y1_ - y0_)
-            size, gap = sx_blank.settle(real, blank_ref)
+            if signed is not None: ref, exact = signed, (True, True)                    # 人工核准的实切长宽优先
+            elif any(k.get('size_signed') or ()): ref, exact = blank0, k['size_signed']      # 翻边加长也不能盖过批准值
+            else: ref, exact = (L, W), (False, False)
+            size, gap = sx_blank.settle(real, ref, exact)
             if size is None:
-                cls = 'D'; flag = (flag + '；' if flag else '') + '外形实测 %s，与 BOM 毛坯 %s 相差 %.2f mm，停发待核' % (sx_blank.text(real), sx_blank.text(blank_ref), gap)
-                g = rect_geo(*blank_ref)
+                cls = 'D'; flag = (flag + '；' if flag else '') + '外形实测 %s，与下料依据 %s 不符，停发待核' % (sx_blank.text(real), sx_blank.text(ref))
+                L, W = blank0; g = rect_geo(L, W)
             else:
                 L, W = size
-                if gap > sx_blank.NOTE: flag = (flag + '；' if flag else '') + '下料实测 %s，BOM 毛坯 %s' % (sx_blank.text(size), sx_blank.text(blank_ref))
+                gap0 = sx_blank.settle(real, blank0)[1]
+                if gap0 > sx_blank.EXACT: flag = (flag + '；' if flag else '') + '下料实测 %s，BOM 毛坯 %s' % (sx_blank.text(size), sx_blank.text(blank0))
         info = dict(name=k['zh'], dno=dno, find=k['find'], t=t, qty=qty, L=L, W=W, dxf=name, flag=flag, src_txt=src_txt)
         title = [name.replace('.DXF', ''), '%s  %s' % (src_txt, flag)]
         base = '%s/out/prod/%s/%s' % (R, code, pn)
@@ -317,7 +321,7 @@ def main(code, hm_file, libroot):
             # 只有包络的占位图只能做预览，不能出现在下料单张或合集。
             for item in files:
                 if item.get('cut'):
-                    item.update(cut=False,nodxf=True)
+                    item.update(cut=False,nodxf=True,cad=False,developed=False)     # 占位图不得登记旧的同名 CAD
         for item in files:
             if item.get('cut'):
                 item['cutDigest'] = digest('%s/out/prod/%s/%s.dxf' % (R,code,item['f']))

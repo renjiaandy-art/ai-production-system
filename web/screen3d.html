@@ -6,7 +6,7 @@
 <script>
 /* 车间大屏用：按 v2 数据(book/geo/inst)显示整机或某个部件，自动旋转。参数 code=项目 p=BOM序号(可空=整机) */
 (async function () {
-  const q = new URLSearchParams(location.search); const code = q.get('code') || 'DEMO1'; const p = q.get('p') || '';
+  const q = new URLSearchParams(location.search); const code = q.get('code') || (await fetch('/d/index.json').then((r) => r.json()).catch(() => []))[0]?.code || 'DEMO1'; const p = q.get('p') || '';
   const J = (u) => fetch(u, { cache: 'no-store' }).then((r) => r.json());
   const [book, geo, ins] = await Promise.all([J('/d/' + code + '/book.json'), J('/d/' + code + '/geo.json'), J('/d/' + code + '/inst.json')]);
   const by = {}; (function w(o) { by[o.p] = o; (o.kids || []).forEach(w); })(book.tree);

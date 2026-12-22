@@ -53,7 +53,7 @@ def main(src, code=None, family=None):
         for k in node.get('kids', []): put_dw(k)
     put_dw(root)
     sh([PY, 'to_mes.py', code], env)
-    HM = RKM + '/projects/histmatch.json'; LIB = os.environ.get('SX_LIB', os.path.expanduser('~/drawing-library'))
+    HM = RKM + '/projects/histmatch.json'; LIB = __import__('site_rules').library()
     stps = [str(stp)] if stp else []
     if stps: sh([PY, '-W', 'ignore', 'sx_step.py', code, stps[0]], env)      # 客户三维 → 平板件几何
     sh([PY, '-W', 'ignore', 'sx_dxf.py', code, HM, LIB], env)          # 下料图 + 生产图纸 + 零件三维

@@ -29,6 +29,17 @@ def rule(code, key, default=None):
     return row.get(key, default)
 
 
+def setting(key, default=None):
+    """本机设置，写在 site.json 顶层，例如历史图库位置。"""
+    f = CFG/'site.json'
+    return json.loads(f.read_text(encoding='utf8')).get(key, default) if f.is_file() else default
+
+
+def library():
+    """历史图库目录：环境变量 SX_LIB 优先，其次本机设置。"""
+    return os.environ.get('SX_LIB') or os.path.expanduser(setting('drawing_library', '~/drawing-library'))
+
+
 def codes(key, value=True):
     return tuple(c for c, row in _projects().items() if row.get(key) == value)
 

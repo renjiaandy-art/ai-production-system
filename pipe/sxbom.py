@@ -141,6 +141,7 @@ def read(xls, code, pdfdir=None, roles=None, fixes=None, family=''):
         if fx:
             for k in ('L', 'W', 'H', 'qty'):
                 if k in fx: n[k] = fx[k]
+            if fx.get('chg'): n['size_signed'] = ['L' in fx, 'W' in fx]     # 客户批准改过的那一边，几何必须一致；BOM 更正值仍按取整核对
             if n.get('sec') in ('flat', 'pipe', 'alu', 'bar') and 'L' in fx and n.get('uw') and n['L']: pass
             if fx.get('chg'): n['remark'] = '【客户批准变更】' + fx['chg']
             else: n['bom_err'] = fx.get('note', ''); n['remark'] = '【客户BOM错误】' + fx.get('note', '')

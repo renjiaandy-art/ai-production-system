@@ -47,7 +47,13 @@ def main(code):
     for p in pays:
         for r in p['parts']:
             path = r['part_no'].split('-', 2)[-1]; rt = list(r.get('route') or []); why = []; ops = {}
-            if r.get('kind') == 'assembly' and late and '机壳' in (r.get('name') or ''):
+            if r.get('kind') == 'assembly' and late and not late.get('parts') and '机壳' in (r.get('name') or ''):
+                late_only = {'PREP', 'WELD2', 'GRIND2', 'PAINT2'}                 # 重跑时去掉上次按后焊件排的工序和说明
+                rt = [x for x in rt if x not in late_only]
+                r['op_notes'] = {x: v for x, v in (r.get('op_notes') or {}).items() if x not in late_only and str(v)[:1] not in '①②③④⑤⑥⑦⑧⑨⑩⑪⑫'}      # 只清自动编号的说明，人工备注保留
+                r['route_why'] = '；'.join(x for x in (r.get('route_why') or '').split('；') if not x.startswith(('焊接顺序', '按工程师工序', '吊耳先焊')))
+                why.append('没有识别出后焊件，穿管、补焊顺序待工程师确认')            # 不编造焊接顺序
+            elif r.get('kind') == 'assembly' and late and '机壳' in (r.get('name') or ''):
                 # 工程师 12-08 五套空冷器机壳焊接工序(12 步)：1 部件调平 2 组焊(件1.5及连接件、1.5与1.4中间部件先不焊，1.9可先焊) 3 组焊后调平
                 # 4 打磨 5 打砂、调平、喷底漆 6 穿管、胀管、测气密性 7 打磨补焊件1.5位置的底漆 8 补焊件1.5及其余部件 9 调平补焊部件 10 打磨 11 喷底漆和面漆 12 打密封胶
                 rt = ['WELD', 'GRIND', 'BLAST', 'PAINT', 'EXPAND', 'LEAK', 'PREP', 'WELD2', 'GRIND2', 'PAINT2', 'SEAL', 'QC']

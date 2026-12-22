@@ -18,7 +18,14 @@ def dimensions(path):
     """制图 CAD 的线性标注：图上数字必须等于实测几何。返回 (核对数, 不符清单)。"""
     import ezdxf
     done, bad = 0, []
-    for q in ezdxf.readfile(path).modelspace().query('DIMENSION'):
+    doc = ezdxf.readfile(path)
+    if any(v is not None and abs(v-1) > 1e-9 for v in [doc.header.get('$DIMLFAC', 1), *(s.dxf.dimlfac for s in doc.dimstyles)]):
+        bad.append(path.name+' 标注倍率不是 1')
+    for q in doc.modelspace().query('DIMENSION'):
+        own = q.override().get('dimlfac', 1)
+        if own is not None and abs(own-1) > 1e-9:
+            bad.append(path.name+' 有标注单独改了倍率')
+            continue
         if q.dimtype not in (0, 1):
             continue
         texts = [e for e in q.virtual_entities() if e.dxftype() in ('MTEXT', 'TEXT')]
@@ -29,7 +36,7 @@ def dimensions(path):
             shown = float(label)
         except ValueError:
             continue                                    # 带前后缀或公差的文字由人工核图
-        real = abs(q.get_measurement())*(q.override().get('dimlfac', 1) or 1)
+        real = abs(q.get_measurement())                 # 直接比模型距离，不乘标注倍率
         places = len(label.split('.')[1]) if '.' in label else 0
         done += 1
         if abs(real-shown) > .5*10**-places+1e-6:
@@ -38,8 +45,8 @@ def dimensions(path):
 
 
 def recheck(archive, book, prod):
-    """先按登记的文件名对应，早期项目没有登记名称时按文件内容对应。没有登记尺寸的只能查单位、比例和轮廓闭合，单独计数。"""
-    r = dict(cuts=0, unsized=0, dims=0, faults=[])
+    """指纹优先：有登记指纹的必须是同一个文件，换孔、换版都会报出。先按登记的文件名对应，早期项目没有登记名称时按文件内容对应。没有登记尺寸的只能查单位、比例和轮廓闭合，单独计数。"""
+    r = dict(cuts=0, unsized=0, unsigned=0, dims=0, faults=[])
     with TemporaryDirectory() as td, zipfile.ZipFile(archive) as z:
         require(z.testzip() is None, '压缩包损坏')
         for i in z.infolist():
@@ -58,6 +65,11 @@ def recheck(archive, book, prod):
                 r['faults'].append('包内找不到对应下料图 '+f['f'])
                 continue
             used.add(p)
+            signed = f.get('cutHash') or f.get('cutDigest')
+            if signed and digest(p) != signed:
+                r['faults'].append(p.name+' 与登记的文件指纹不符')
+                continue
+            r['unsigned'] += not signed
             try:
                 same = Path(td)/(f['f']+'.dxf')          # 孔标按原编号登记，核对时用原编号
                 shutil.copyfile(p, same)
@@ -79,14 +91,16 @@ def main(codes):
         live = HOME/'web/d'/code
         archive = live/(code+'_全部资料.zip')
         if not archive.is_file():
-            print(code, '没有一键导出包，跳过')
+            print(code, '未核：没有一键导出包')
+            failed += 1
             continue
         r = recheck(archive, json.loads((live/'book.json').read_text(encoding='utf8')), HOME/'projects'/code/'out/prod'/code)
         if r is None:
-            print(code, '早期包格式，没有标准下料目录，跳过')
+            print(code, '未核：早期包格式，没有标准下料目录')
+            failed += 1
             continue
-        failed += bool(r['faults'])
-        print('%s 下料图 %d 张与登记尺寸一致，%d 张未登记尺寸只查比例和轮廓，制图标注 %d 处已核对，问题 %d 项' % (code, r['cuts'], r['unsized'], r['dims'], len(r['faults'])))
+        failed += bool(r['faults'] or r['unsized'] or r['unsigned'])          # 缺尺寸或指纹的不能算通过
+        print('%s 下料图 %d 张与登记尺寸一致，未核：%d 张没有登记尺寸、%d 张没有登记指纹，制图标注 %d 处已核对，问题 %d 项' % (code, r['cuts'], r['unsized'], r['unsigned'], r['dims'], len(r['faults'])))
         for x in r['faults'][:20]:
             print('  ', x)
     return 1 if failed else 0

@@ -11,11 +11,12 @@
   async function loadSite() {
     try {
       const r = await fetch('/d/site-ui.js', { cache: 'no-cache' });
-      if (!r.ok || !/javascript/.test(r.headers.get('content-type') || '')) return;
+      if (r.status === 404 || (r.ok && /html/.test(r.headers.get('content-type') || ''))) return;      // 本机没有专用界面
+      if (!r.ok || !/javascript/.test(r.headers.get('content-type') || '')) throw new Error('HTTP ' + r.status);
       const text = await r.text(), url = URL.createObjectURL(new Blob([text], { type: 'text/javascript' }));
       await new Promise((ok, no) => { const e = document.createElement('script'); e.src = url; e.onload = ok; e.onerror = no; document.head.append(e); });
       URL.revokeObjectURL(url);
-    } catch (e) { console.warn('专用界面未载入', e); }
+    } catch (e) { console.warn('专用界面未载入', e); S.siteFailed = true; }
   }
   const PAL = [0x4f8ff7, 0xf0a33a, 0x4cc38a, 0xd05ad8, 0xe0564f, 0x3fc2c9, 0xc9b23f, 0x8a7cf0, 0x7fbf4a, 0xef7fb0, 0x5aa0b8, 0xb88a5a];
   const TRC = { FLAME: 0xd2541e, PLASMA: 0x7a5ad8, LASER: 0xf0a33a, SAW: 0x4f8ff7, TUBE: 0x2fb5a0, TURN: 0xb06ce0, MILL: 0x9a7be8, DRILL: 0x3fc2c9, TAP: 0x3fc2c9, BEND: 0xe0c040, WELD: 0xe0564f, PURCH: 0x8a93a3, OUTS: 0x6f7a8c, PAINT: 0x4cc38a };
@@ -502,7 +503,7 @@
   }
   addEventListener('hashchange', route);
   (async function start() {
-    [S.projects] = await Promise.all([J('/d/index.json'), loadSite()]); shell(); if (window.RKAG) await RKAG.init();
+    [S.projects] = await Promise.all([J('/d/index.json'), loadSite()]); shell(); if (S.siteFailed) document.body.insertAdjacentHTML('afterbegin', '<div class="pwarn">专用工艺提示没有载入，请刷新页面。刷新前不要导出下料图。</div>'); if (window.RKAG) await RKAG.init();
     showMemberTabs(window.RKAG?.me?.()?.member_tools); route();
     // 局域网/外网访问 = 只读访客：右上角给登录入口
     try { const me = await (await fetch('/api/me', { cache: 'no-store' })).json(); const u = me.user || {};

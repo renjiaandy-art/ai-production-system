@@ -195,6 +195,29 @@ class DrawingGuard(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'2 张.*B、C'):linked_files(td,'T',book('A','B','C'))
             with self.assertRaisesRegex(ValueError,'重名'):linked_files(td,'T',book('A','A'))
 
+    def test_held_part_never_registers_stale_drawing(self):
+        from import_check import link_drawings
+        with tempfile.TemporaryDirectory() as td:
+            d=Path(td)/'out/prod/T';d.mkdir(parents=True);b=Path(td)/'mes/web/d/T/book.json';b.parent.mkdir(parents=True)
+            for n in ('A.pdf','A_图.dxf','A_展开_图.dxf','B.pdf','B_图.dxf','C.pdf','C_图.dxf'):(d/n).write_bytes(b'x')
+            node=lambda f,**k:dict(k,p=f,prod=dict(files=[dict(f=f)]))
+            tree=dict(p='',kids=[node('A'),node('B',blockCut=True),dict(p='C',prod=dict(files=[dict(f='C',cad=False,developed=False)]))])
+            b.write_text(json.dumps(dict(code='T',tree=tree)))
+            link_drawings(td,'T')
+            files=[k['prod']['files'][0] for k in json.loads(b.read_text())['tree']['kids']]
+            self.assertEqual([f.get('cad') for f in files],[True,None,False])
+
+    def test_held_part_needs_registered_fingerprint(self):
+        from drawing_pair import linked_files
+        with tempfile.TemporaryDirectory() as td:
+            d=Path(td)/'out/prod/T';d.mkdir(parents=True)
+            for n in ('A.pdf','A_图.dxf'):(d/n).write_bytes(b'x')
+            row=dict(f='A',cad=True);book=dict(tree=dict(blockCut=True,prod=dict(files=[row])))
+            with self.assertRaisesRegex(ValueError,'指纹'):linked_files(td,'T',book)
+            row['cadDigest']=co.digest(d/'A_图.dxf')
+            for n in ('A_展开_图.dxf','A_孔位_图.dxf'):(d/n).write_bytes(b'old')
+            self.assertEqual(list(linked_files(td,'T',book)),['A_图.dxf'])
+
     def test_no_unlinked_or_held_cut_upload(self):
         row = dict(f='A',cut=True)
         book = dict(tree=dict(prod=dict(files=[row])))

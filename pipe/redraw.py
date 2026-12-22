@@ -4,7 +4,7 @@
 --route：process.json 的 tap/route/op_notes 改了(工艺路线推到 MES)；BOM 结构改了仍用 sx_import.py 整套导入"""
 import os, sys, glob, json, time, shutil, subprocess, urllib.request, urllib.parse
 HERE = os.path.dirname(os.path.abspath(__file__)); RKM = os.path.dirname(HERE); PY = sys.executable
-HM = RKM + '/projects/histmatch.json'; LIB = os.environ.get('SX_LIB', os.path.expanduser('~/drawing-library'))
+HM = RKM + '/projects/histmatch.json'; LIB = __import__('site_rules').library()
 
 
 def upload(R, code, since):

@@ -20,15 +20,18 @@ def linked_files(root, code, book):
             if not f.get('cad') or not (directory/(stem+'.pdf')).is_file() or not path.is_file():
                 missing.append(stem)
                 continue
+            if (node.get('blockCut') or node.get('releaseExcluded')) and not f.get('cadDigest'):
+                raise ValueError('停发件的制图 CAD 没有登记指纹，不能确认是不是旧图 '+stem)
             if f.get('cadDigest') and hashlib.sha256(path.read_bytes()).hexdigest()!=f['cadDigest']:
                 raise ValueError('制图 CAD 版本不符 '+stem)
             files[name] = path
-            stems.append(stem)
+            if not (node.get('blockCut') or node.get('releaseExcluded')):      # 停发件只收登记过指纹的主图
+                stems.append((stem,f.get('developed') is not False))
     if missing:
         raise ValueError('%d 张生产图缺 PDF 或制图 CAD，多为只有外形、孔位待按原图补的件：%s' % (len(missing),'、'.join(sorted(missing))))
     # 附图可以同时单独列成一张（孔位图），是同一个文件，不算重名。
-    for stem in stems:
-        for suffix in ('_展开_图.dxf','_孔位_图.dxf'):
+    for stem,developed in stems:
+        for suffix in ('_展开_图.dxf','_孔位_图.dxf') if developed else ('_孔位_图.dxf',):
             extra = directory/(stem+suffix)
             if extra.is_file():
                 files.setdefault(extra.name,extra)

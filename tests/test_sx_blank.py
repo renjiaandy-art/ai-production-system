@@ -6,14 +6,28 @@ import sx_blank
 
 
 class Blank(unittest.TestCase):
-    def test_real_geometry_wins_over_rounded_bom(self):
+    def test_rounded_integer_blank_accepts_real_geometry(self):
         size, gap = sx_blank.settle((3048, 4797.1), (4797, 3048))
         self.assertEqual(size, (3048, 4797.1))          # 保持图形自身的 X、Y 次序，不缩放
         self.assertAlmostEqual(gap, .1)
+        self.assertTrue(sx_blank.settle((70, 58.5), (70, 58))[0])
 
-    def test_wrong_view_scale_or_revision_is_held(self):
-        for real in ((400, 200), (201.5, 100), (0, 100), (float('nan'), 100)):
-            self.assertIsNone(sx_blank.settle(real, (200, 100))[0])
+    def test_unexplained_difference_is_held(self):
+        for real in ((100.8, 50), (101, 50), (100.51, 50), (200, 100), (0, 50), (float('nan'), 50)):
+            self.assertIsNone(sx_blank.settle(real, (100, 50))[0])
+        self.assertIsNone(sx_blank.settle((100.4, 50), (100.2, 50))[0])          # 毛坯带小数，不是取整造成
+
+    def test_signed_side_must_match_exactly(self):
+        both, length = (True, True), (True, False)
+        self.assertIsNone(sx_blank.settle((100.04, 50), (100, 50), both)[0])
+        self.assertTrue(sx_blank.settle((180, 59.05071), (180, 59.0507), both)[0])
+        self.assertTrue(sx_blank.settle((50.3, 100), (100, 50), length)[0])       # 只批准了长，宽仍按取整核对
+        self.assertIsNone(sx_blank.settle((50, 100.3), (100, 50), length)[0])
+
+    def test_incomplete_record_is_held(self):
+        for bad in ([50], [], None, [900, None], [900, 50, 1], [900, -50], '900x50'):
+            self.assertIsNone(sx_blank.settle((900, 50), bad)[0])
+            self.assertIn('不完整', sx_blank.text(bad))
 
 
 class SplitPiece(unittest.TestCase):

@@ -96,6 +96,8 @@ def link_drawings(root, code):
         return 0
     changes = 0
     for node in nodes(book['tree']):
+        if node.get('blockCut') or node.get('releaseExcluded'):
+            continue                                    # 停发件不自动登记，避免带出旧图
         for f in (node.get('prod') or {}).get('files',[]):
             stem = f.get('f','')
             if not stem or Path(stem).name != stem or not has(prod/(stem+'.pdf')):
