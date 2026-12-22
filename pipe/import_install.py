@@ -86,6 +86,10 @@ def prepare(root,code,emit):
 
 def transfer(home,root,code,replace,emit,name=None):
     # 先在工单服务核实整批路线与项目，再上传图纸，最后写工单。请求均可按相同键重试。
+    from cut_output import verify_exports, uploadable
+    live = root/'mes/web/d'/code
+    book = json.loads((live/'book.json').read_text())
+    verify_exports(root,code,live,book)
     token=json.loads((home/'loader.json').read_text())['node_token']
     def request(path,raw,put=False):
         headers={'Authorization':'Bearer '+token,'content-type':'application/octet-stream' if put else 'application/json'}
@@ -120,6 +124,8 @@ def transfer(home,root,code,replace,emit,name=None):
     for kind in ('drawing','prod'):
         for f in sorted((root/'out'/kind/code).iterdir()):
             if not f.is_file() or f.suffix.lower() not in ('.pdf','.dxf'):continue
+            if kind == 'prod' and not uploadable(book, f):
+                continue
             query=urllib.parse.urlencode(dict(key=kind+'/'+code+'/'+f.name,kind='drawing',name=f.name))
             request('put?'+query,f.read_bytes(),True)
             count+=1
@@ -139,6 +145,9 @@ def publish(home,root,code,name,expected,emit=print,job=None):
         fcntl.flock(lock,fcntl.LOCK_EX)
         if stamp(home,code)!=expected:
             raise ValueError('原项目已变化，为防止覆盖请按当前项目重新核对')
+        current = home/'web/d'/code
+        if (current/'cut-release.json').exists() or (check.load(current/'book.json', {}) or {}).get('cutRelease'):
+            raise ValueError('该项目已下发。请从本批清单换版，同步更新生产单张、合订本及下料包。')
         report=prepare(root,code,emit)
         if report['missing'] or report.get('failure'):return report
         web=home/'web/d'

@@ -1,4 +1,4 @@
-/* 荣凯 v2 三维查看器：按 BOM 路径组织实例，单击选中、双击进入下一级部件 */
+/* AI生产系统 v2 三维查看器：按 BOM 路径组织实例，单击选中、双击进入下一级部件 */
 (function () {
   const MATC = { gen: 0xb9c0c8, ss: 0xd9dee4, zn: 0xc4cbd2, ny: 0x30343a, steel: 0xb9c0c8, perf: 0x3d7fd6, al: 0xdfe5ec, std: 0xd8b25a };
   const MATOP = { std: 0.45 };   // 标准件半透明(工程师 12-07)   // perf：冲孔板孔区（三维不开真孔，用蓝色表示）
@@ -8,6 +8,7 @@
     const scene = new THREE.Scene(); scene.add(new THREE.HemisphereLight(0xffffff, 0x3a4250, 0.95));
     const dl = new THREE.DirectionalLight(0xffffff, 0.75); dl.position.set(1, 1.6, 1.2); scene.add(dl);
     const dl2 = new THREE.DirectionalLight(0xffffff, 0.3); dl2.position.set(-1, 0.4, -1); scene.add(dl2);
+    let undersideFill;
     const cam = new THREE.PerspectiveCamera(35, 1, 1, 1e6); const ctl = new THREE.OrbitControls(cam, ren.domElement); ctl.enableDamping = true; ctl.dampingFactor = 0.12;
     // 和 CAD 习惯一致：按住中键拖动 = 平移（右键也平移），滚轮缩放，左键旋转
     ctl.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.PAN }; ctl.screenSpacePanning = true;
@@ -16,7 +17,7 @@
     const mats = {}, edgeMat = new THREE.LineBasicMaterial({ color: 0x1b2029, transparent: true, opacity: 0.55 });
     const matOf = (hex, op) => { const k = hex + ':' + (op || 1); return mats[k] || (mats[k] = new THREE.MeshStandardMaterial({ color: hex, metalness: 0.25, roughness: 0.6, transparent: !!op && op < 1, opacity: op || 1, depthWrite: !(op && op < 1) })); };
     const HL = new THREE.MeshStandardMaterial({ color: 0xffb020, emissive: 0x5a3a00, metalness: 0.2, roughness: 0.5 });
-    let MESH = null, EX = null;
+    let MESH = null, EX = null, reverseFront = false;
     // 分层爆炸的偏移量（每次显示/修正后算一次）
     function treeEx(base) {
       if (EX && EX.base === base) return EX;
@@ -90,7 +91,13 @@
     (function loop() { requestAnimationFrame(loop); if (!anim) return; const ch = ctl.update(); if (ch || dirty) { ren.render(scene, cam); dirty = false; } })();
     const mark = () => (dirty = true); ctl.addEventListener('change', mark);
     const api = {
-      setGeo(g, mesh) { geo = g; gcache = {}; MESH = mesh || null; },
+      setGeo(g, mesh, front) { reverseFront = front === "-Z";
+        if (reverseFront && !undersideFill) {
+          undersideFill = new THREE.DirectionalLight(0xffffff, .92);
+          undersideFill.position.set(-.25,-1,-.18); scene.add(undersideFill);
+        }
+        if (undersideFill) undersideFill.visible = reverseFront;
+        geo = g; gcache = {}; MESH = mesh || null; },
       // list: [{k, p, o, t:[x,y,z], r:[rx,ry,rz], info}]
       show(list) {
         root.clear(); items = [];
@@ -124,7 +131,8 @@
       },
       view(v) {
         if (!bb || bb.isEmpty()) return; const c = bb.getCenter(new THREE.Vector3());
-        const dir = { iso: [0.85, 0.62, 1], front: [0, 0, 1], top: [0, 1, 0.0001], side: [-1, 0, 0], back: [0, 0, -1] }[v || 'iso'];
+        const dir = { iso: [0.85, 0.62, 1], front: [0, 0, 1], top: [0, 1, 0.0001], bottom: [0,-1,0.0001], side: [-1, 0, 0], back: [0, 0, -1], rearIso: [0.85, 0.62, -1] }[v || 'iso'];
+        if (reverseFront) { dir[0]*=-1; dir[2]*=-1; }
         const n = new THREE.Vector3(...dir).normalize(); const up = v === 'top' ? new THREE.Vector3(0, 0, -1) : new THREE.Vector3(0, 1, 0);
         const xr = new THREE.Vector3().crossVectors(up, n).normalize(), yr = new THREE.Vector3().crossVectors(n, xr);
         let w = 0, h = 0, dd = 0; for (const x of [bb.min.x, bb.max.x]) for (const y of [bb.min.y, bb.max.y]) for (const z of [bb.min.z, bb.max.z]) { const q = new THREE.Vector3(x, y, z).sub(c); w = Math.max(w, Math.abs(q.dot(xr))); h = Math.max(h, Math.abs(q.dot(yr))); dd = Math.max(dd, Math.abs(q.dot(n))); }

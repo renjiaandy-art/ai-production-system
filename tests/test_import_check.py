@@ -25,7 +25,7 @@ class ImportCheckTest(unittest.TestCase):
         for folder in (self.root/'work',self.live/'stp',self.prod,self.root/'out/drawing/X'):
             folder.mkdir(parents=True)
         part = dict(n='盖板',p='1',pn='P',k='part',cat='自制件',tq=1,g=1,material='Q235B',
-                    rt=['LASER','BEND'],prod={'files':[dict(f='A',cad=True,cut=True,developed=True)]})
+                    rt=['LASER','BEND'],prod={'files':[dict(f='A',cad=True,cut=True,developed=True,cutSize=[200,100])]})
         bolt = dict(n='螺栓',p='2',pn='B',k='standard',cat='标准件',tq=1,g=1,rt=['PURCH'])
         self.book = dict(code='X',tree=dict(p='',n='整机',dw='X',kids=[part,bolt],
                          prod={'files':[dict(f='Z',nodxf=True,cad=True)]}))
@@ -37,17 +37,47 @@ class ImportCheckTest(unittest.TestCase):
         for name in ('stp/p.step','mesh.bin','X_全部资料.zip','X_全部图纸.pdf','BOM_X.xlsx','X_黑湖BOM_有层级.xlsx','X_下料图DXF.zip'):
             (self.live/name).write_text('fixture')
         (self.live/'mesh.bin').write_bytes(struct.pack('<9f3I',0,0,0,1,0,0,0,1,0,0,1,2))
-        for file in [*self.live.glob('*.xlsx'),*self.live.glob('*.zip')]:
+        from cut_scale import new_cut_drawing
+        doc = new_cut_drawing()
+        doc.modelspace().add_lwpolyline([(0,0),(200,0),(200,100),(0,100)],close=True)
+        doc.modelspace().add_circle((30,20),5)
+        doc.saveas(self.prod/'A.dxf')
+        (self.root/'out/dxf').mkdir()
+        shutil.copyfile(self.prod/'A.dxf',self.root/'out/dxf/A.DXF')
+        # 使用可回读的微型工序表，整包与单表应完全一致。
+        from openpyxl import Workbook
+        for file in self.live.glob('*.xlsx'):
+            wb=Workbook()
+            wb.active.append(['层级','工序' if '黑湖' in file.name else '工艺路线'])
+            wb.active.append(['1','激光下料、折弯'])
+            wb.save(file)
+        for file in self.live.glob('*.zip'):
             with zipfile.ZipFile(file,'w') as z:
-                z.writestr('a.xml','<x/>')
-                z.writestr('A.dxf','dxf')
-        for name in ('Z_图.dxf','A_图.dxf','A_展开_图.dxf','A.dxf'):
+                z.write(self.prod/'A.dxf',('X/02_下料图DXF/' if '全部资料' in file.name else '')+'A.DXF')
+                if '全部资料' in file.name:
+                    for x in self.live.glob('*.xlsx'):
+                        z.write(x,'X/03_BOM/'+x.name)
+        for name in ('Z_图.dxf','A_图.dxf','A_展开_图.dxf'):
             (self.prod/name).write_text('fixture')
         for file in (self.prod/'Z.pdf',self.prod/'A.pdf',self.root/'out/drawing/X/X.pdf'):
             with fitz.open() as doc:
                 for _ in range(2):
                     doc.new_page(width=420*72/25.4,height=297*72/25.4)
                 doc.save(file)
+
+    def test_oversized_but_all_exports_identical(self):
+        self.book['tree']['kids'][0]['prod']['files'][0]['cutSize']=[2,1]
+        (self.live/'book.json').write_text(json.dumps(self.book))
+        self.assertIn('外形实测',str(check.audit(self.root,'X',self.live)['missing']))
+
+    def test_old_cut_in_package(self):
+        for name in ('X_下料图DXF.zip','X_全部资料.zip'):
+            f=self.live/name
+            before=f.read_bytes()
+            with zipfile.ZipFile(f,'w') as z:
+                z.writestr(('X/02_下料图DXF/' if '全部资料' in name else '')+'A.DXF',b'old')
+            self.assertIn('版本不符',str(check.audit(self.root,'X',self.live)['missing']))
+            f.write_bytes(before)
 
     def test_complete(self):
         report=check.audit(self.root,'X',self.live)
@@ -91,7 +121,7 @@ class ImportCheckTest(unittest.TestCase):
             self.assertTrue((root/'work/X_导入检查.md').exists())
             self.assertIn(check.NOTICE,(job/'run.log').read_text())
             self.assertEqual(rkpipe.handle('commit',lambda k:'test',b'{}')[1],409)
-            cut.write_text('dxf')
+            shutil.copyfile(root/'out/dxf/A.DXF',cut)
             rkpipe.run('test','recheck')
             self.assertEqual(rkpipe.st_load('test')['state'],'ready')
             install.assert_not_called()

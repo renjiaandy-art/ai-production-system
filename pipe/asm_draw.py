@@ -102,7 +102,8 @@ def contacts3d(parts, item_of, ok, vs=6.0):
     enc = lambda K: (K[:, 0] + 100000) * 10 ** 12 + (K[:, 1] + 100000) * 10 ** 6 + (K[:, 2] + 100000)     # 每段 6 位(体素号可能为负)
     U = {}
     for it, ks in keys.items():
-        K = np.unique(np.vstack(ks), axis=0); U[it] = (K, np.unique(enc(K)))
+        e = np.unique(enc(np.vstack(ks)))                               # 编码与 (x, y, z) 字典序一致，比按行去重快得多
+        U[it] = (np.c_[e // 10 ** 12 - 100000, (e // 10 ** 6) % 10 ** 6 - 100000, e % 10 ** 6 - 100000], e)
     out = []; its = sorted(U)
     nb = np.array([[0, 0, 0], [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]])
     for i, a in enumerate(its):
@@ -196,6 +197,8 @@ def main(code, only=None):
                 e = dict(prod[kk(kid)]); e['notes'] = list(e.get('notes') or []) + ['本组件只有一个零件(%s)，按零件图生产' % kid['p']]; prod[nd['pn']] = e
                 for f_ in glob.glob('%s/out/prod/%s/%s_装配*' % (R, code, nd['pn'])): os.remove(f_)
             continue
+        import site_rules
+        if site_rules.hook('assembly_sheet', code, nd, R, prod, default=False): continue
         draw_asm(code, R, book, nd, parts, prod, PROC)
     json.dump(prod, open(prodf, 'w'), ensure_ascii=False)
     def put(n):                                                         # 生产图纸页签直接显示焊接图(book.json 里登记)
@@ -424,6 +427,7 @@ def settle(sh):
             if not r: why['框外'] += 1; continue
             if r[1]: why['压字'] += 1; continue
             if not r[2]: best = (sc, q, []); break
+            if best is not None and sc >= best[0]: continue               # 代价只会在 sc 上再加，不可能更优；后面仍要找完全空的位置
             box = r[0]; gb = (box[0] - 0.5, box[1] - 0.5, box[2] + 0.5, box[3] + 0.5)
             cut, bad = cuttable(gb)
             if cut is not None:

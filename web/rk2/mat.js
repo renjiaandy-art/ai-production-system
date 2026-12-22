@@ -3,8 +3,9 @@
   const U = () => window.RKU;
   const DEN = (g) => (/不锈钢|^3[01]\d|^1\.4/.test(g || '') ? 7.93 : 7.85);
   const SHEETS = [[6000, 1500], [3000, 1500], [2500, 1250], [6000, 2000], [8000, 2200]];
-  const st = { sheet: 'auto', bar: 6000, gap: 10, both: false, stock: null };
+  const st = { sheet: 'auto', bar: 6000, gap: 10, stock: null };
   const normSpec = (s) => String(s || '').toUpperCase().replace(/[×*]/g, 'X').replace(/\s+/g, '').replace(/MM$/, '');
+  const profileKey = (g, spec) => normSpec(g) + '|' + normSpec(spec);
   const isPart = (o) => o.pn && o.k !== 'assembly';
   const has = (o, t) => (o.rt || []).includes(t);
   const secKey = (o) => (o.sp2 && !/^\d-\d+$/.test(o.sp2) ? o.sp2 : (o.sz ? (o.n.split('·').pop().replace(/\s*\d.*$/, '') + ' ' + o.sz) : o.n.split('·').pop())).replace(/\s+/g, ' ').trim();
@@ -43,34 +44,67 @@
     for (const p of pieces) { let b = bars.find((x) => x.left >= p.L + kerf); if (!b) { const s = left.find((x) => (x.n == null || x.used < x.n) && x.L >= p.L); if (!s) { over.push(p); continue; } s.used++; b = { L: s.L, src: s.src, id: s.id, left: s.L, cuts: [] }; bars.push(b); } b.cuts.push(p); b.left -= p.L + kerf; }
     return { bars, over }; }
   // ---------- 需求 ----------
-  async function demand(books) {
-    const { matN, model } = U(); const plates = new Map(), profs = new Map(), items = new Map(); const kgm = {};
-    for (const b of books) {
-      const geo = (await model(b.code)).geo;
-      for (const o of b.order) {
-        if (isPart(o) && (has(o, 'LASER') || has(o, 'FLAME') || has(o, 'PLASMA') || o.thickness)) {
-          const g = matN(o.material) || '未注材料', t = +o.thickness || 0; const k = g + '|' + t; const x = plates.get(k) || { g, t, kinds: 0, n: 0, kg: 0, pcs: [], nod: [] }; x.kinds++; x.n += o.tq; x.kg += (o.uw || 0) * o.tq;
+  async function demand(books, readSplits=false) {
+    const notes = []; const matN = RKBatch.grade; const plates = new Map(), profs = new Map(), items = new Map(); const kgm = {};
+    const shapes = await Promise.all(books.map(b => window.RK.models[b.code]?.geo ||
+      fetch('/d/'+encodeURIComponent(b.code)+'/geo.json',{cache:'no-cache'}).then(r => r.ok ? r.json() : {})));
+    for (const [index,b] of books.entries()) {
+      const geo = shapes[index];
+      for (const o of b.order.flatMap(RKBatch.sawRows)) {
+        if ((b.training||b.development) && o.noDemand) continue;
+        if (isPart(o) && (has(o, 'LASER') || has(o, 'FLAME') || has(o, 'PLASMA') || has(o, 'PUNCH') || o.thickness)) {
+          const g = matN(o.material) || '未注材料', t = +o.thickness || 0; const k = g + '|' + t; const x = plates.get(k) || { g, t, kinds: 0, n: 0, kg: 0, pcs: [], nod: [], sources: [] }; x.sources.push(o); x.kinds++; x.n += o.tq; x.kg += (o.uw || 0) * o.tq;
+          plates.set(k,x);
+          if (readSplits || o.cut_pieces) {
+            let blanks;
+            try { blanks = await RKCutPack.splitBlanks(o); }
+            catch (_) { x.nod.push({...o,splitError:true}); continue; }
+            if (blanks) {
+              if(o.cut_pieces)x.n+=blanks.reduce((sum,v)=>sum+v.qty,0)-o.tq;
+              for (const {w,h,qty,label,bendOutside} of blanks) {
+                if (bendOutside) notes.push(o.code+' / '+o.p+' '+label+' 按切割外形 '+U().fmt(w,3)+' × '+U().fmt(h,3)+' mm 计料，折弯线超出轮廓，加工前请复核。');
+                RKBatch.checkSize(x.pcs.length+qty);
+                for (let i=0;i<qty;i++) x.pcs.push({o,code:b.code,w:Math.max(w,h),h:Math.min(w,h),area:w*h,label});
+              }
+              continue;
+            }
+          }
           let w = 0, h = 0, prof = null; const s = geo[o.pn] && geo[o.pn][0];
-          if (s && geo[o.pn].length === 1) { const xs = s.profile.map((q) => q[0]), ys = s.profile.map((q) => q[1]); w = Math.max(...xs) - Math.min(...xs); h = Math.max(...ys) - Math.min(...ys); if (s.depth > Math.min(w, h) / 3) { w = 0; } else prof = s; }
+          if (s?.profile?.length && geo[o.pn].length === 1) { const xs = s.profile.map((q) => q[0]), ys = s.profile.map((q) => q[1]); w = Math.max(...xs) - Math.min(...xs); h = Math.max(...ys) - Math.min(...ys); if (s.depth > Math.min(w, h) / 3) { w = 0; } else prof = s; }
+          if (o.blank_l && o.blank_w && (!prof || Math.abs(w-o.blank_l)>0.01 || Math.abs(h-o.blank_w)>0.01)) {
+            w = o.blank_l; h = o.blank_w; prof = null;
+          }
           if (!w) { w = o.blank_l || o.dim_l || 0; h = o.blank_w || o.dim_w || 0; }
+          RKBatch.checkSize(x.pcs.length + o.tq);
           if (w && h) for (let i = 0; i < Math.round(o.tq); i++) x.pcs.push({ o, code: b.code, w: Math.max(w, h), h: Math.min(w, h), sw: w < h, prof, area: w * h }); else x.nod.push(o);
-          plates.set(k, x);
-        } else if (isPart(o) && has(o, 'SAW')) {
-          const key = secKey(o); const k = normSpec(key); const x = profs.get(k) || { s: key, g: matN(o.material) || '', kinds: 0, n: 0, kg: 0, pcs: [], nod: [] }; x.kinds++; x.n += o.tq; x.kg += (o.uw || 0) * o.tq;
-          const L = o.dim_l || 0; if (L) { for (let i = 0; i < Math.round(o.tq); i++) x.pcs.push({ o, code: b.code, L }); if (o.uw) (kgm[k] = kgm[k] || []).push(o.uw / L * 1000); } else x.nod.push(o); profs.set(k, x);
+
+        } else if (isPart(o) && (has(o, 'SAW') || has(o, 'TUBE'))) {
+          const key = secKey(o); const k = profileKey(matN(o.material),key); const x = profs.get(k) || { s: key, g: matN(o.material) || '', kinds: 0, n: 0, kg: 0, pcs: [], nod: [], sources: [] }; x.sources.push(o); x.kinds++; x.n += o.tq; x.kg += (o.uw || 0) * o.tq;
+          const L = o.dim_l || 0; if (L) { RKBatch.checkSize(x.pcs.length + o.tq); for (let i = 0; i < Math.round(o.tq); i++) x.pcs.push({ o, code: b.code, L }); if (o.uw) (kgm[k] = kgm[k] || []).push(o.uw / L * 1000); } else x.nod.push(o); profs.set(k, x);
         } else if (o.k === 'purchased' || o.k === 'standard' || (!o.pn && (o.c === 'buy' || o.c === 'std'))) {
           const k = normSpec(o.n + '|' + (o.sp || '')); const x = items.get(k) || { n: o.n, sp: o.sp || '', std: o.k === 'standard' || o.c === 'std', q: 0, list: [] }; x.q += o.tq; x.list.push([b.code, o]); items.set(k, x);
         }
       }
     }
     for (const [k, v] of Object.entries(kgm)) { v.sort((a, b) => a - b); kgm[k] = v[Math.floor(v.length / 2)]; }
-    return { plates, profs, items, kgm };
+    return { plates, profs, items, kgm, notes };
   }
-  const plateMatch = (s, g, t) => s.type === 'plate' && U().matN(s.grade) === g && Math.abs((parseFloat(s.spec) || 0) - t) < 0.01;
+  const plateMatch = (s, g, t) => s.type === 'plate' && RKBatch.grade(s.grade) === g && parseFloat(s.spec) === t;
   // ---------- 请购页 ----------
-  async function buy(main, b) {
-    const { esc, fmt } = U(); const books = st.both ? await Promise.all(window.RK.projects.map((p) => U().book(p.code))) : [b];
-    const [D, S] = await Promise.all([demand(books), stock()]); const items = S.items || [];
+  function buy(main,b) {
+    RKBatch.mount(main,'buy',b.code,(view,books,reload) => drawBuy(view,b,books,reload));
+  }
+  async function drawBuy(main,b,books,re) {
+    const { esc,fmt } = U();
+    const [D,S] = await Promise.all([demand(books,true),books.some(x=>x.training||x.development)?{items:[]}:api('/buy/available').catch(e => ({items:[],err:e.message}))]);
+    const items = S.items || [];
+    const source = o => esc(o.code) + ' / ' + esc(o.p);
+    const links = rows => rows.map(o => `<a href="#/n/${o.code}/${o.p}">${source(o)} × ${fmt(o.tq)}</a>`).join(' ');
+    function from(x) {
+      const counts = new Map();
+      for (const o of x.sources) counts.set(o.code,(counts.get(o.code)||0)+o.tq);
+      return `<details class="batch-src"><summary>${counts.size} 项目</summary>${links(x.sources)}</details>`;
+    }
     const plateRows = [], profRows = [], itemRows = []; let sid = 0;
     const PL = [...D.plates.values()].sort((a, b) => (a.g > b.g ? 1 : a.g < b.g ? -1 : a.t - b.t));
     for (const x of PL) {
@@ -88,7 +122,7 @@
       plateRows.push({ x, r, useS, buyS, util, sheetKg, have, id, mode, blocks, sz: best.sz, net });
     }
     for (const x of [...D.profs.values()].sort((a, b) => (a.s > b.s ? 1 : -1))) {
-      const k = normSpec(x.s); const stk = items.filter((s) => (s.type === 'profile' || s.type === 'bar') && normSpec(s.spec) === k && s.qty > 0 && s.L > 0).sort((a, b) => b.L - a.L);
+      const k = profileKey(x.g, x.s); const stk = items.filter((s) => (s.type === 'profile' || s.type === 'bar') && profileKey(RKBatch.grade(s.grade),s.spec) === k && s.qty > 0 && s.L > 0).sort((a, b) => b.L - a.L);
       const pool = stk.map((s) => ({ L: s.L, n: Math.floor(s.qty), src: '库存', id: s.id })).concat([{ L: st.bar, n: null, src: '采购' }]);
       const r = ffd(x.pcs, pool, 3); const useB = r.bars.filter((q) => q.src === '库存').length, buyB = r.bars.filter((q) => q.src === '采购').length; const tot = x.pcs.reduce((a, p) => a + p.L, 0);
       profRows.push({ x, r, useB, buyB, tot, kgm: D.kgm[k], have: stk.reduce((a, s) => a + s.qty, 0), id: 'pf' + sid++ });
@@ -98,29 +132,36 @@
       itemRows.push({ x, have, buy: Math.max(0, Math.ceil(x.q - have)) });
     }
     const sheetSel = `<option value="auto" ${st.sheet === 'auto' ? 'selected' : ''}>自动选最省</option>` + SHEETS.map((s) => `<option value="${s[0]}x${s[1]}" ${st.sheet !== 'auto' && s[0] === st.sheet[0] && s[1] === st.sheet[1] ? 'selected' : ''}>${s[0]}×${s[1]}</option>`).join('');
-    const buyCell = (q) => q.mode === 'not' ? '<span class="warn">缺板厚，先补 BOM</span>' : q.mode === 'block' ? `<b class="red">按块订料 ${q.blocks.n} 块</b><br><small>${x_(q)}</small>` : q.buyS ? `<b class="red">${q.buyS} 张</b> <small>${q.sz[0]}×${q.sz[1]}</small>` : '<b class="green">不用买</b>';
+    const buyCell = (q) => !q.buyS && (q.x.nod.length || q.r.over.length) ? '<span class="warn">需核对</span>' : q.mode === 'not' ? '<span class="warn">缺板厚，先补 BOM</span>' : q.mode === 'block' ? `<b class="red">按块订料 ${q.blocks.n} 块</b><br><small>${x_(q)}</small>` : q.buyS ? `<b class="red">${q.buyS} 张</b> <small>${q.sz[0]}×${q.sz[1]}</small>` : '<b class="green">不用买</b>';
     const x_ = (q) => q.x.t >= 50 ? '厚板，按件火焰/锯切下料' : '用量少，整张浪费，按块买或用余料';
     const bkg = (q) => q.mode === 'block' ? q.blocks.kg : q.mode === 'sheet' ? q.buyS * q.sheetKg : 0;
-    const ptab = plateRows.map((q) => `<tr class="${q.mode === 'not' ? '' : (q.buyS ? 'short' : 'ok')}"><td><b>${esc(q.x.g)}</b></td><td>${q.x.t ? 't' + fmt(q.x.t) : '<span class="warn">板厚未注</span>'}</td><td>${q.x.kinds} 种 / ${fmt(q.x.n, 0)} 件</td><td>${fmt(q.x.kg, 1)}</td><td>${q.mode === 'not' ? '—' : `${q.r.sheets.length} 张<small>（平均利用率 ${fmt(q.util * 100, 0)}%）</small>`}${q.r.over.length ? `<br><span class="warn">${q.r.over.length} 件超出板幅</span>` : ''}${q.x.nod.length ? `<br><span class="warn">${q.x.nod.length} 种缺尺寸</span>` : ''}</td><td>${fmt(q.have, 0)} 张</td><td>${q.useS} 张</td><td>${buyCell(q)}</td><td>${bkg(q) ? fmt(bkg(q), 0) : ''}</td><td>${q.r.sheets.length ? `<button class="btn sm ghost" data-nest="${q.id}">看排版</button>` : ''}</td></tr><tr class="nestrow" id="${q.id}" style="display:none"><td colspan="10"></td></tr>`).join('');
-    const ftab = profRows.map((q) => `<tr class="${q.buyB ? 'short' : 'ok'}"><td><b>${esc(q.x.s)}</b></td><td>${esc(q.x.g)}</td><td>${q.x.kinds} 种 / ${fmt(q.x.n, 0)} 件</td><td>${fmt(q.tot / 1000, 2)} m</td><td>${q.r.bars.length} 根${q.r.over.length ? `<br><span class="warn">${q.r.over.length} 件超长</span>` : ''}</td><td>${fmt(q.have, 0)} 根</td><td>${q.useB} 根</td><td><b class="${q.buyB ? 'red' : 'green'}">${q.buyB ? q.buyB + ' 根 × ' + st.bar : '不用买'}</b></td><td>${q.buyB && q.kgm ? fmt(q.buyB * st.bar / 1000 * q.kgm, 0) : ''}</td><td><button class="btn sm ghost" data-cut="${q.id}">下料方案</button></td></tr><tr class="nestrow" id="${q.id}" style="display:none"><td colspan="10">${q.r.bars.map((bb, i) => `<div class="cutbar"><span>${bb.src} ${fmt(bb.L, 0)}</span><div class="cb">${bb.cuts.map((c) => `<i style="width:${c.L / bb.L * 100}%" title="${c.o.p} ${esc(c.o.n)} L=${c.L}">${c.L >= bb.L * 0.08 ? c.o.p : ''}</i>`).join('')}</div><small>余 ${fmt(bb.left, 0)}</small></div>`).join('')}</td></tr>`).join('');
-    const itab = itemRows.map((q) => `<tr class="${q.buy ? 'short' : 'ok'}"><td>${q.x.std ? '标准件' : '外购件'}</td><td><b>${esc(q.x.n)}</b></td><td class="sm">${esc(q.x.sp)}</td><td>${fmt(q.x.q)}</td><td>${fmt(q.have)}</td><td><b class="${q.buy ? 'red' : 'green'}">${q.buy || '不用买'}</b></td><td class="mono sm">${q.x.list.slice(0, 6).map(([c, o]) => `<a href="#/n/${c}/${o.p}">${o.p}</a>`).join(' ')}${q.x.list.length > 6 ? ' …' : ''}</td></tr>`).join('');
+    const ptab = plateRows.map((q) => `<tr class="${q.mode === 'not' ? '' : (q.buyS ? 'short' : 'ok')}"><td><b>${esc(q.x.g)}</b></td><td>${q.x.t ? 't' + fmt(q.x.t) : '<span class="warn">板厚未注</span>'}</td><td>${q.x.kinds} 种 / ${fmt(q.x.n, 0)} 件${q.x.pcs.some(p=>p.label) ? `<br>拆分后参与排版 ${q.x.pcs.length} 块` : ''}${from(q.x)}</td><td>${fmt(q.x.kg, 1)}</td><td>${q.mode === 'not' ? '—' : `${q.r.sheets.length} 张<small>（平均利用率 ${fmt(q.util * 100, 0)}%）</small>`}${q.r.over.length ? `<br><span class="warn">${q.r.over.length} 件超出板幅</span>` : ''}${q.x.nod.length ? `<br><span class="warn">${q.x.nod.length} 种尺寸待核</span>` : ''}</td><td>${fmt(q.have, 0)} 张</td><td>${q.useS} 张</td><td>${buyCell(q)}</td><td>${bkg(q) ? fmt(bkg(q), 0) : ''}</td><td>${q.r.sheets.length ? `<button class="btn sm ghost" data-nest="${q.id}">看排版</button>` : ''}</td></tr><tr class="nestrow" id="${q.id}" style="display:none"><td colspan="10"></td></tr>`).join('');
+    const ftab = profRows.map((q) => `<tr class="${q.buyB ? 'short' : 'ok'}"><td><b>${esc(q.x.s)}</b></td><td>${esc(q.x.g)}</td><td>${q.x.kinds} 种 / ${fmt(q.x.n, 0)} 件${from(q.x)}</td><td>${fmt(q.tot / 1000, 2)} m</td><td>${q.r.bars.length} 根${q.r.over.length ? `<br><span class="warn">${q.r.over.length} 件超长</span>` : ''}${q.x.nod.length ? '<br><span class="warn">缺长度</span>' : ''}</td><td>${fmt(q.have, 0)} 根</td><td>${q.useB} 根</td><td><b class="${q.buyB ? 'red' : 'green'}">${q.buyB ? q.buyB + ' 根 × ' + st.bar : q.r.over.length || q.x.nod.length ? '需核对' : '不用买'}</b></td><td>${q.buyB && q.kgm ? fmt(q.buyB * st.bar / 1000 * q.kgm, 0) : ''}</td><td><button class="btn sm ghost" data-cut="${q.id}">下料方案</button></td></tr><tr class="nestrow" id="${q.id}" style="display:none"><td colspan="10">${q.r.bars.map((bb, i) => `<div class="cutbar"><span>${bb.src} ${fmt(bb.L, 0)}</span><div class="cb">${bb.cuts.map((c) => `<i style="width:${c.L / bb.L * 100}%" title="${source(c.o)} ${esc(c.o.n)} L=${c.L}">${c.L >= bb.L * 0.08 ? source(c.o) : ''}</i>`).join('')}</div><small>余 ${fmt(bb.left, 0)}</small></div>`).join('')}</td></tr>`).join('');
+    const itab = itemRows.map((q) => `<tr class="${q.buy ? 'short' : 'ok'}"><td>${q.x.std ? '标准件' : '外购件'}</td><td><b>${esc(q.x.n)}</b></td><td class="sm">${esc(q.x.sp)}</td><td>${fmt(q.x.q)}</td><td>${fmt(q.have)}</td><td><b class="${q.buy ? 'red' : 'green'}">${q.buy || '不用买'}</b></td><td class="mono sm">${links(q.x.list.map(([,o]) => o))}</td></tr>`).join('');
     const nBuy = plateRows.filter((q) => q.buyS && q.mode !== 'not').length + profRows.filter((q) => q.buyB).length + itemRows.filter((q) => q.buy).length;
-    main.innerHTML = `<div class="page"><h2>材料请购<small>${st.both ? '两个项目合并' : esc(b.name)} · 零件摆在原材料上排版算张数/根数，先用库存，不够的才请购</small></h2>
-      <div class="mopts"><label><input type="checkbox" id="both" ${st.both ? 'checked' : ''}> 两个项目合并计算</label><label>采购板幅 <select id="shs">${sheetSel}</select></label><label>型材定尺 <select id="bar">${[6000, 9000, 12000].map((v) => `<option ${v === st.bar ? 'selected' : ''}>${v}</option>`).join('')}</select> mm</label><label>零件间距 <input id="gap" type="number" value="${st.gap}" style="width:52px"> mm</label><span class="grow"></span><a class="btn sm ghost" href="#/stock/${b.code}/">库存管理</a><button class="btn sm" id="prq">打印请购单（${nBuy} 项）</button></div>
+    const warnings = [...plateRows,...profRows].filter(q => q.mode==='not' || q.x.nod.length || (q.mode!=='block' && q.r.over.length));
+    const incomplete = warnings.map(q => {
+      const affected = q.mode === 'not' ? q.x.sources : q.x.nod.concat(q.mode === 'block' ? [] : q.r.over.map(p => p.o));
+      const refs = [...new Set(affected.map(o => o.code + ' / ' + o.p + (o.splitError ? '（拆分图待核）' : '')))];
+      return [q.x.g,q.x.s || ('t' + q.x.t),refs.join('、')].join(' ');
+    });
+    if (S.err) incomplete.push('库存读取失败，按零库存估算');
+    main.innerHTML = `<div class="page"><h2>材料请购<small>${books.some(x=>x.development)?'工装开发估算 · 不抵扣库存 · 不作请购':books.some(x=>x.training)?'历史训练模拟，仅复核用料，不抵扣当前库存':'按所选 '+books.length+' 个项目统一排版，先用库存，再请购缺口'}</small></h2>
+      <div class="mopts"><label>采购板幅 <select id="shs">${sheetSel}</select></label><label>型材定尺 <select id="bar">${[6000, 9000, 12000].map((v) => `<option ${v === st.bar ? 'selected' : ''}>${v}</option>`).join('')}</select> mm</label><label>零件间距 <input id="gap" type="number" value="${st.gap}" style="width:52px"> mm</label><span class="grow"></span>${window.RK.memberTools ? `<a class="btn sm ghost" href="#/stock/${b.code}/">库存管理</a>` : ''}<button class="btn sm" id="prq">${books.some(x=>x.development)?'打印备料估算':'打印请购单'}（${nBuy} 项）</button></div>
+      ${D.notes.map(t => `<div class="warn">${esc(t)}</div>`).join('')}
+      ${warnings.length ? `<details class="warn"><summary>有 ${warnings.length} 组尺寸待核或超出定尺，展开核对未计入的用量</summary>${incomplete.map(t => esc(t)).join("<br>")}</details>` : ''}
       ${S.err ? `<div class="warn" style="margin:6px 0">库存读不到（${esc(S.err)}），按零库存计算</div>` : ''}
-      <section class="grp"><div class="gh"><h3>钢板（激光/火焰/等离子切割下料）</h3><span>按零件外接矩形在整张板上排版估算，实际排版软件通常更省</span></div><div class="sc"><table class="grid mat"><thead><tr><th>材质</th><th>板厚</th><th>零件</th><th>净重 kg</th><th>需要板材</th><th>库存</th><th>用库存</th><th>需请购</th><th>请购重量 kg</th><th></th></tr></thead><tbody>${ptab}</tbody></table></div></section>
-      <section class="grp"><div class="gh"><h3>型材（锯切下料）</h3><span>一维下料优化，锯口 3 mm</span></div><div class="sc"><table class="grid mat"><thead><tr><th>规格</th><th>材质</th><th>零件</th><th>总长</th><th>需要根数</th><th>库存</th><th>用库存</th><th>需请购</th><th>请购重量 kg</th><th></th></tr></thead><tbody>${ftab}</tbody></table></div></section>
-      <section class="grp"><div class="gh"><h3>外购件 / 标准件</h3></div><div class="sc"><table class="grid mat"><thead><tr><th>类别</th><th>名称</th><th>规格</th><th>需要</th><th>库存</th><th>需请购</th><th>BOM序号</th></tr></thead><tbody>${itab}</tbody></table></div></section></div>`;
-    const re = () => buy(main, b);
-    main.querySelector('#both').onchange = (e) => { st.both = e.target.checked; re(); };
+      <section class="grp"><div class="gh"><h3>${books.some(x=>x.development)?'板料（锯切后机加工）':'钢板（激光、火焰、等离子、冲孔）'}</h3><span>按毛坯外接矩形估算，拆分件按各块下料图排版</span></div><div class="sc"><table class="grid mat"><thead><tr><th>材质</th><th>板厚</th><th>零件</th><th>净重 kg</th><th>需要板材</th><th>库存</th><th>用库存</th><th>需请购</th><th>请购重量 kg</th><th></th></tr></thead><tbody>${ptab}</tbody></table></div></section>
+      <section class="grp"><div class="gh"><h3>型材与管材（锯切、切管）</h3><span>一维下料优化，锯口 3 mm</span></div><div class="sc"><table class="grid mat"><thead><tr><th>规格</th><th>材质</th><th>零件</th><th>总长</th><th>需要根数</th><th>库存</th><th>用库存</th><th>需请购</th><th>请购重量 kg</th><th></th></tr></thead><tbody>${ftab}</tbody></table></div></section>
+      <section class="grp"><div class="gh"><h3>外购件 / 标准件</h3></div><div class="sc"><table class="grid mat"><thead><tr><th>类别</th><th>名称</th><th>规格</th><th>需要</th><th>库存</th><th>需请购</th><th>项目 / BOM序号 × 数量</th></tr></thead><tbody>${itab}</tbody></table></div></section></div>`;
     main.querySelector('#shs').onchange = (e) => { st.sheet = e.target.value === 'auto' ? 'auto' : e.target.value.split('x').map(Number); re(); };
     main.querySelector('#bar').onchange = (e) => { st.bar = +e.target.value; re(); };
     main.querySelector('#gap').onchange = (e) => { st.gap = Math.max(0, +e.target.value || 0); re(); };
     main.querySelector('.page').onclick = (e) => {
       const t = e.target; const id = t.dataset.nest || t.dataset.cut; if (!id) return; const tr = main.querySelector('#' + id); const show = tr.style.display === 'none'; tr.style.display = show ? '' : 'none';
-      if (show && t.dataset.nest && !tr.dataset.done) { const q = plateRows.find((z) => z.id === id); tr.firstElementChild.innerHTML = q.r.sheets.map((s, i) => sheetSvg(s, i, q.x)).join('') + (q.r.over.length ? `<div class="warn">超出板幅（需特殊板或拼接）：${q.r.over.map((p) => p.o.p + ' ' + esc(p.o.n) + ' ' + fmt(p.w, 0) + '×' + fmt(p.h, 0)).join('；')}</div>` : ''); tr.dataset.done = 1; }
+      if (show && t.dataset.nest && !tr.dataset.done) { const q = plateRows.find((z) => z.id === id); tr.firstElementChild.innerHTML = q.r.sheets.map((s, i) => sheetSvg(s, i, q.x)).join('') + (q.r.over.length ? `<div class="warn">超出板幅（需特殊板或拼接）：${q.r.over.map((p) => source(p.o) + ' ' + esc(p.o.n) + ' ' + fmt(p.w, 0) + '×' + fmt(p.h, 0)).join('；')}</div>` : ''); tr.dataset.done = 1; }
     };
-    main.querySelector('#prq').onclick = () => printReq(b, plateRows, profRows, itemRows);
+    main.querySelector('#prq').onclick = () => printReq(books, plateRows, profRows, itemRows, incomplete, D.notes);
   }
   function sheetSvg(s, i, x) {
     const { esc, fmt } = U(); const k = 560 / s.L; const H = s.W * k;
@@ -128,23 +169,27 @@
       if (p.prof) { const xs = p.prof.profile.map((a) => a[0]), ys = p.prof.profile.map((a) => a[1]); const x0 = Math.min(...xs), y0 = Math.min(...ys); const pw = Math.max(...xs) - x0, ph = Math.max(...ys) - y0; const tr = (a) => { let u = a[0] - x0, v = a[1] - y0; if (p.sw) [u, v] = [v, pw - u]; if (q.rot) [u, v] = [v, p.w - u]; return [(q.x + u) * k, (q.y + v) * k]; };
         shape = `<polygon points="${p.prof.profile.map((a) => tr(a).map((z) => z.toFixed(1)).join(',')).join(' ')}" class="pp"/>`; }
       else shape = `<rect x="${(q.x * k).toFixed(1)}" y="${(q.y * k).toFixed(1)}" width="${(q.w * k).toFixed(1)}" height="${(q.h * k).toFixed(1)}" class="pp"/>`;
-      return `<g><title>${p.o.p} ${esc(p.o.n)} ${fmt(p.w, 0)}×${fmt(p.h, 0)}</title><rect x="${(q.x * k).toFixed(1)}" y="${(q.y * k).toFixed(1)}" width="${(q.w * k).toFixed(1)}" height="${(q.h * k).toFixed(1)}" class="pb2"/>${shape}${q.w * k > 26 && q.h * k > 9 ? `<text x="${((q.x + q.w / 2) * k).toFixed(1)}" y="${((q.y + q.h / 2) * k + 3).toFixed(1)}">${p.o.p}</text>` : ''}</g>`; }).join('');
-    return `<figure class="sheetfig"><figcaption>第 ${i + 1} 张 · ${s.src} ${fmt(s.L, 0)}×${fmt(s.W, 0)} t${fmt(x.t)} · ${s.placed.length} 件 · 利用率 ${fmt(s.util * 100, 0)}%</figcaption><svg viewBox="-2 -2 ${564} ${H + 4}" width="564"><rect x="0" y="0" width="560" height="${H}" class="sh"/>${parts}</svg></figure>`;
+      return `<g><title>${esc(p.code)} / ${esc(p.o.p)} ${esc(p.o.n)} ${esc(p.label)} ${fmt(p.w, 0)}×${fmt(p.h, 0)}</title><rect x="${(q.x * k).toFixed(1)}" y="${(q.y * k).toFixed(1)}" width="${(q.w * k).toFixed(1)}" height="${(q.h * k).toFixed(1)}" class="pb2"/>${shape}${q.w * k > 26 && q.h * k > 9 ? `<text x="${((q.x + q.w / 2) * k).toFixed(1)}" y="${((q.y + q.h / 2) * k + 3).toFixed(1)}">${esc(p.o.p)}</text>` : ''}</g>`; }).join('');
+    return `<figure class="sheetfig"><figcaption>第 ${i + 1} 张 · ${s.src} ${fmt(s.L, 0)}×${fmt(s.W, 0)} t${fmt(x.t)} · ${s.placed.length} 件 · 利用率 ${fmt(s.util * 100, 0)}% · ${[...new Set(s.placed.map(r=>esc(r.p.code)))].join('、')}</figcaption><svg viewBox="-2 -2 ${564} ${H + 4}" width="564"><rect x="0" y="0" width="560" height="${H}" class="sh"/>${parts}</svg></figure>`;
   }
-  function printReq(b, P, F, I) {
+  function printReq(books, P, F, I, incomplete, notes) {
     const { esc, fmt } = U(); let n = 0; const rows = [];
     P.filter((q) => q.buyS && q.mode === 'sheet').forEach((q) => rows.push(`<tr><td>${++n}</td><td>钢板</td><td>${esc(q.x.g)}</td><td>t${fmt(q.x.t)} × ${q.sz[0]} × ${q.sz[1]}</td><td>张</td><td>${q.buyS}</td><td>${fmt(q.buyS * q.sheetKg, 0)}</td><td>切割下料 ${q.x.kinds} 种零件</td></tr>`));
     P.filter((q) => q.mode === 'block').forEach((q) => { const m = new Map(); q.blocks.list.forEach((p) => { const k = Math.ceil(p.w + st.gap) + '×' + Math.ceil(p.h + st.gap); m.set(k, (m.get(k) || 0) + 1); }); rows.push(`<tr><td>${++n}</td><td>钢板(按块)</td><td>${esc(q.x.g)}</td><td>t${fmt(q.x.t)}：${[...m.entries()].map(([k, c]) => k + '×' + c + '块').join('，')}</td><td>块</td><td>${q.blocks.n}</td><td>${fmt(q.blocks.kg, 1)}</td><td>${q.x.t >= 50 ? '厚板下料' : '用量少按块订'}</td></tr>`); });
-    F.filter((q) => q.buyB).forEach((q) => rows.push(`<tr><td>${++n}</td><td>型材</td><td>${esc(q.x.g)}</td><td>${esc(q.x.s)} L=${st.bar}</td><td>根</td><td>${q.buyB}</td><td>${q.kgm ? fmt(q.buyB * st.bar / 1000 * q.kgm, 0) : ''}</td><td>锯切下料 ${q.x.kinds} 种零件</td></tr>`));
+    F.filter((q) => q.buyB).forEach((q) => rows.push(`<tr><td>${++n}</td><td>型材</td><td>${esc(q.x.g)}</td><td>${esc(q.x.s)} L=${st.bar}</td><td>根</td><td>${q.buyB}</td><td>${q.kgm ? fmt(q.buyB * st.bar / 1000 * q.kgm, 0) : ''}</td><td>型材下料 ${q.x.kinds} 种零件</td></tr>`));
     I.filter((q) => q.buy).forEach((q) => rows.push(`<tr><td>${++n}</td><td>${q.x.std ? '标准件' : '外购件'}</td><td></td><td>${esc(q.x.n)} ${esc(q.x.sp).slice(0, 60)}</td><td>件</td><td>${q.buy}</td><td></td><td></td></tr>`));
-    RKDOC.printHtml(`<div class="reqform"><h2 style="text-align:center">AI生产系统 · 材料请购单</h2><div class="rqh"><span>项目：${st.both ? '全部项目' : esc(b.name)}</span><span>日期：${new Date().toLocaleDateString('zh-CN')}</span><span>编号：QG-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}</span></div><table class="grid"><thead><tr><th>序号</th><th>类别</th><th>材质</th><th>规格</th><th>单位</th><th>请购数量</th><th>估重 kg</th><th>用途</th></tr></thead><tbody>${rows.join('') || '<tr><td colspan="8">库存够用，不需要请购</td></tr>'}</tbody></table><table class="sg2"><tr><td>申请人：</td><td>审核：</td><td>批准：</td><td>采购：</td></tr></table><p class="sm">数量已扣除现有库存；钢板按零件外接矩形排版估算。</p></div>`, 'portrait');
+    const warning = incomplete.length ? `<p>请购待核　尺寸待核、超定尺或库存异常　${esc(incomplete.join('、'))}</p>` : '';
+    RKDOC.printHtml(`<div class="reqform">${warning}${notes.map(t=>'<p>'+esc(t)+'</p>').join('')}<h2 style="text-align:center">${books.some(x=>x.development)?'工装开发估算 · 不抵扣库存 · 不作请购':books.some(x=>x.training)?'历史用料模拟 · 不抵扣库存 · 不作请购':'AI生产系统 · 材料请购单'}</h2><div style="overflow-wrap:anywhere;margin-bottom:8px">请购项目　${esc(RKBatch.label(books))}</div><div class="rqh"><span>日期：${new Date().toLocaleDateString('zh-CN')}</span><span>编号：QG-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}</span></div><table class="grid"><thead><tr><th>序号</th><th>类别</th><th>材质</th><th>规格</th><th>单位</th><th>请购数量</th><th>估重 kg</th><th>用途</th></tr></thead><tbody>${rows.join('') || `<tr><td colspan="8">${incomplete.length ? '还有待核项目，暂不能判断库存是否足够' : '库存够用，不需要请购'}</td></tr>`}</tbody></table><table class="sg2"><tr><td>申请人：</td><td>审核：</td><td>批准：</td><td>采购：</td></tr></table><p class="sm">按本次套数合并估算，钢板按零件外接矩形排版。</p></div>`, 'portrait');
   }
   // ---------- 库存管理 ----------
   const TYPES = { plate: ['钢板', '张'], profile: ['型材', '根'], bar: ['圆钢/棒料', '根'], item: ['外购/标准件', '件'] };
   let stTab = 'plate', checkMode = false;
   async function stockPage(main, b) {
-    const { esc, fmt } = U(); const S = await stock(true); const D = await demand(await Promise.all(window.RK.projects.map((p) => U().book(p.code))));
-    const kg = (s) => s.type === 'plate' ? s.L * s.W * (parseFloat(s.spec) || 0) * DEN(U().matN(s.grade)) / 1e6 * s.qty : (s.type === 'profile' || s.type === 'bar') && D.kgm[normSpec(s.spec)] ? s.L / 1000 * D.kgm[normSpec(s.spec)] * s.qty : null;
+    const route=location.hash;
+    main.innerHTML='<div class="page"><h2>库存管理</h2><p>正在核对库存记录和材料规格…</p></div>';
+    const { esc, fmt } = U(); const S = await stock(true); const D = await demand(await Promise.all(window.RK.projects.filter(p=>!p.training&&!p.development).map((p) => U().book(p.code))));
+    if (route!==location.hash) return;
+    const kg = (s) => s.type === 'plate' ? s.L * s.W * (parseFloat(s.spec) || 0) * DEN(U().matN(s.grade)) / 1e6 * s.qty : (s.type === 'profile' || s.type === 'bar') && D.kgm[profileKey(RKBatch.grade(s.grade),s.spec)] ? s.L / 1000 * D.kgm[profileKey(RKBatch.grade(s.grade),s.spec)] * s.qty : null;
     const list = S.items.filter((s) => s.type === stTab); const low = S.items.filter((s) => s.safety && s.qty < s.safety).length;
     const spec = (s) => s.type === 'plate' ? 't' + s.spec : s.spec; const size = (s) => s.type === 'plate' ? `${fmt(s.L, 0)}×${fmt(s.W, 0)}` : s.L ? `L=${fmt(s.L, 0)}` : '';
     const rows = list.map((s) => `<tr data-id="${s.id}" class="${s.safety && s.qty < s.safety ? 'low' : ''}"><td><b>${esc(s.type === 'item' ? s.grade : U().matN(s.grade) || s.grade)}</b></td><td>${esc(spec(s))}</td><td>${size(s)}</td><td>${checkMode ? `<input class="cq" type="number" step="any" value="${s.qty}" data-id="${s.id}">` : `<b>${fmt(s.qty)}</b>`} ${esc(s.unit || TYPES[s.type][1])}</td><td>${kg(s) != null ? fmt(kg(s), 0) : ''}</td><td>${esc(s.loc)}</td><td>${s.safety ? fmt(s.safety) : ''}</td><td class="sm">${esc(s.note)}</td><td class="sm">${esc(s.by || '')} ${s.updated ? new Date(s.updated * 1000).toLocaleDateString('zh-CN') : ''}</td><td class="nowrap">${S.can ? `<button class="btn sm" data-mv="in">入库</button> <button class="btn sm ghost" data-mv="out">出库</button> <button class="btn sm ghost" data-ed="1">改</button>` : ''}</td></tr>`).join('');
@@ -167,7 +212,7 @@
     if (q('#seed')) q('#seed').onclick = async () => {
       const ex = S.items; const add = [];
       if (stTab === 'plate') for (const x of D.plates.values()) { if (x.t && !ex.some((s) => plateMatch(s, x.g, x.t))) add.push({ type: 'plate', grade: x.g, spec: String(x.t), L: 6000, W: 1500, qty: 0, unit: '张' }); }
-      if (stTab === 'profile') for (const x of D.profs.values()) { if (!ex.some((s) => s.type === 'profile' && normSpec(s.spec) === normSpec(x.s))) add.push({ type: 'profile', grade: x.g, spec: x.s, L: st.bar, qty: 0, unit: '根' }); }
+      if (stTab === 'profile') for (const x of D.profs.values()) { if (!ex.some((s) => s.type === 'profile' && profileKey(RKBatch.grade(s.grade),s.spec) === profileKey(x.g,x.s))) add.push({ type: 'profile', grade: x.g, spec: x.s, L: st.bar, qty: 0, unit: '根' }); }
       if (stTab === 'item') for (const x of D.items.values()) { if (!ex.some((s) => s.type === 'item' && normSpec(s.grade + '|' + s.spec) === normSpec(x.n + '|' + x.sp))) add.push({ type: 'item', grade: x.n, spec: x.sp, qty: 0, unit: '件' }); }
       if (!add.length) return alert('需要的规格都已经建档了'); if (!confirm(`将新建 ${add.length} 条${TYPES[stTab][0]}档案（数量为 0，之后点「盘点录入」填数量），继续？`)) return;
       await api('/stock/batch', { items: add }); checkMode = true; re();

@@ -1,5 +1,9 @@
 # Knowledge Base
 
+**最高优先级法则　CAD 下料图必须 1:1。** 模型空间 1 单位 = 1 mm。未逐张实测、依据不清或实测不符，禁止下发生产。见[逐图复核要求](cad-cut-1to1.md)。
+
+**每批开始前**　按[新项目导入必读](import-reading.md)重新通读当前知识库，查[产品分组](products/groups-zh.md)与[产品知识库目录](products/README.md)。空冷器必读[产品规律与导入复核](products/air-water-cooler.md)，再看本机 AG 知识库的《空冷器项目复核案例》。项目签认优先于历史示例。
+
 This folder is the memory of the project. It records what we learned while turning real customer
 drawings and BOMs into production data (hierarchical BOM, flat-pattern DXFs, 3D assemblies,
 routings) — and, most importantly, **what was checked by production engineers and found right or wrong**.
@@ -12,6 +16,10 @@ The knowledge grows one product type at a time: we collect drawings from differe
 generate the production data, have engineers verify it part by part, and write the verified rules back here.
 
 - [chain-optimization.md](chain-optimization.md): end-to-end redesign backlog
+## 每个新产品都要总结
+
+按[新产品知识库模板](products/new-product-template.md)开工建草稿，复核后补齐。新类型建独立通用专题，每个新产品代号建本机案例，同号换版保留变更记录。按产品名和代号验证能找回内容。没有写入权限时在待审包交候选稿。案例和客户资料只在本机保存。
+
 ## Contents
 
 | File | What it covers |
@@ -47,7 +55,7 @@ Every rule in this knowledge base carries one of these tags. Agents must respect
 2. Engineers review it part by part using [review/feedback-template.md](review/feedback-template.md).
 3. Each finding becomes an entry in [review/lessons-log.md](review/lessons-log.md) (date, product type, what was wrong, the fix, the rule).
 4. The rule is merged into the topic or product file with the right status tag; a 🟡 rule confirmed by an engineer becomes ✅.
-5. If the rule can be automated, the script is changed too, and the entry links the commit.
+5. Record automation suggestions for separate review. Updating the knowledge base does not authorize script changes.
 
 ## What is NOT here
 

@@ -1,4 +1,4 @@
--- 迈兹车间系统 v0.1 数据库（Cloudflare D1，cf2）
+-- AI 生产系统 v0.1 数据库（Cloudflare D1，cf2）
 -- 原则：完成记录(logs)只增不改；撤销 = 追加一条反向记录并把原记录标 undone；月统计只算 kind='done' AND undone=0
 
 CREATE TABLE IF NOT EXISTS users(
@@ -116,4 +116,12 @@ INSERT OR IGNORE INTO trades(code,name,seq,price,price_type,is_laser,outsourced)
 
 -- 2026-12-11 塔臂(臂架焊接件)工序：激光切管、攻丝、抛丸、焊后镗孔
 INSERT OR IGNORE INTO trades(code,name,seq,price,price_type,is_laser,outsourced) VALUES
- ('TUBE','激光切管',12,0,'piece',1,0),('TAP','攻丝',27,0,'piece',0,0),('BLAST','抛丸',45,0,'piece',0,0),('BORE','焊后镗孔',47,0,'piece',0,0);
+ ('TUBE','激光切管',12,0,'piece',1,0),('TAP','攻丝',27,0,'piece',0,0),('BLAST','抛丸',45,0,'piece',0,0),('BORE','焊后镗孔',47,0,'piece',0,0),('CLEAN','清洗/孔口防护',48,0,'piece',0,0);
+
+-- 检验气泡表按图纸内容、件号、批次独立留存历史版本
+CREATE TABLE IF NOT EXISTS inspection_sheets (
+  code TEXT NOT NULL, part TEXT NOT NULL, file TEXT NOT NULL, digest TEXT NOT NULL,
+  batch TEXT NOT NULL, revision INTEGER NOT NULL, updated INTEGER NOT NULL,
+  editor INTEGER NOT NULL, sheet TEXT NOT NULL,
+  PRIMARY KEY(code,part,file,digest,batch,revision)
+);

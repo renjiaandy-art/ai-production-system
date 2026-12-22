@@ -256,7 +256,7 @@ def repair_form_resources(doc):
     return changed
 
 def own_copy(src, dst, code, weld, qty):
-    """客户/工厂零件图上写了几个项目的用量(“1001256099组件1001256100用2件 / 1001227993组件…”)：
+    """客户/工厂零件图上写了几个项目的用量(“<订单甲>组件用2件 / <订单乙>组件…”)：
     生产图纸只留本项目本部件一行“<订单>塔臂<部件>子件用 N件”，台件栏也改成本部件用量；没有这类文字的图原样复制"""
     doc = fitz.open(src); changed = False
     for pg in doc:

@@ -8,9 +8,10 @@ import zipfile
 from pathlib import Path
 
 import import_source as source
+import site_rules
 
 HERE = Path(__file__).resolve().parent
-FORMATS = {'sx': '三鑫 PL', 'tb': '塔臂物料表', 'erp': 'ERP 层级 BOM'}
+FORMATS = {'sx': 'Teamcenter PL', 'tb': '塔臂物料表', 'erp': 'ERP 层级 BOM', 'vp': '零件版本报告'}
 DATA = {'.xls','.xlsx','.pdf','.dwg','.dxf','.tif','.tiff','.step','.stp','.png','.jpg','.jpeg','.docx','.txt'}
 
 
@@ -43,6 +44,9 @@ def detect(src, code, rev=''):
         return 'tb', next((p for p in towers if p.suffix.lower()=='.pdf'),towers[0]), revs.pop()
     if erp:
         return 'erp',Path(erp[0][0]),''
+    vp = [p for p in paths if re.fullmatch(re.escape(code)+r'_P\d\d\.pdf',p.name,re.I)]
+    if vp:
+        return 'vp',vp[0],''
     raise ValueError('没有可识别的 BOM。请提供有层次和物料代码的 XLS/XLSX、代号-PL-版次表，或塔臂物料明细表。RAR/7z 请先解压。')
 
 
@@ -123,7 +127,7 @@ def generate(job,home,status,run,progress,oda,meta):
     notices=[]
     if mode=='sx':
         notices.extend(matching_rules(home,code,raw,root))
-        if (home / 'projects' / code / 'requires-overrides').is_file() and not (root/'overrides').is_dir():
+        if site_rules.rule(code, 'needs_overrides') and not (root/'overrides').is_dir():
             raise ValueError('本项目有专用修订图。资料版本与原批不符或修订文件缺失，请先核对客户批复和图纸。')
     elif mode=='erp' and any(p.suffix in ('.stp','.step') for p in source.files(raw)):
         notices.append('ERP 模板仅归档 STEP，未自动装配。请按原图核对。')
@@ -134,6 +138,9 @@ def generate(job,home,status,run,progress,oda,meta):
         progress(3, '按本批明细生成工艺、图纸和三维，暂不写入正式项目')
         if mode=='sx':
             script('sx_import.py',raw,code,status.get('family',''))
+        elif mode=='vp':
+            if not (engine/'vp_import.py').is_file():raise ValueError('本机没有安装零件版本报告的导入脚本，请先按该客户资料编写')
+            script('vp_import.py',raw,code)
         else:
             script('tb_import.py',raw)
     return root
@@ -190,7 +197,7 @@ def build_erp(root,raw,code,name,script,run,progress,oda):
         tmp.mkdir()
         for no in todo:
             shutil.copyfile(dwg[no],tmp/(no+'.dwg'))
-        run([oda,str(tmp),str(odxf),'ACAD2018','DXF','0','1','*.dwg'])
+        run([oda,str(tmp),str(odxf),'ACAD2007','DXF','0','1','*.dwg'])
         for p in list(odxf.iterdir()):
             if p.suffix=='.DXF':
                 p.rename(p.with_suffix('.dxf'))
@@ -219,15 +226,12 @@ def build_erp(root,raw,code,name,script,run,progress,oda):
     def collect(n):
         for f in (n.get('prod') or {}).get('files',[]):
             stem = f.get('f','')
-            if stem and Path(stem).name==stem and not f.get('nodxf') and f.get('cut',True):
+            if stem and Path(stem).name==stem and not f.get('nodxf') and f.get('cut') and not stem.endswith('_图'):
                 p = root/'out/prod'/code/(stem+'.dxf')
                 if p.is_file():
                     cuts.append(p)
         for k in n.get('kids',[]):collect(k)
     collect(json.loads(book.read_text())['tree'])
-    if cuts:
-        with zipfile.ZipFile(web/(code+'_下料图DXF.zip'),'w',zipfile.ZIP_DEFLATED) as z:
-            for p in sorted(set(cuts)):
-                z.write(p,p.name)
-                shutil.copyfile(p,root/'out/dxf'/(p.stem+'.DXF'))
+    for p in sorted(set(cuts)):
+        shutil.copyfile(p,root/'out/dxf'/(p.stem+'.DXF'))
     script('export_all.py',code)

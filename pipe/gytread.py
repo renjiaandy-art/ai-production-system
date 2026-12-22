@@ -5,7 +5,7 @@ from shapely.geometry import Point, Polygon, LineString
 import dxfsem as S, threads as T
 
 def parse_name(stem):
-    """'1-49722-11号-12MM铁板-2件' / '2-49723件2-6mm-2件' / '3-49916-1号-1MM铁板-2件' / '4-49728-5MM铁板-40件' / '3-20376-1、2号-2MM铁板-1件'"""
+    """'1-10001-11号-12MM铁板-2件' / '2-10002件2-6mm-2件' / '3-10003-1号-1MM铁板-2件' / '4-10004-5MM铁板-40件' / '3-10005-1、2号-2MM铁板-1件'"""
     s = stem.replace('、', '-').replace('，', '-').replace(' ', '')
     m = re.match(r'^(\d-\d{5})(.*)$', s)
     if not m: return None
@@ -31,7 +31,7 @@ def parse_name(stem):
 
 LABEL_RE = re.compile(r'(?<![\d.-])(\d-\d{5})(?![\d])')
 def labels(ents):
-    """拆图里每组视图旁边的文字标签：'1-49722-4号 / 矩形管80*40*4 / 5件' → [{pos, qty, spec, text}]"""
+    """拆图里每组视图旁边的文字标签：'1-10001-4号 / 矩形管80*40*4 / 5件' → [{pos, qty, spec, text}]"""
     out = []
     for e in ents:
         if e.t not in ('MTEXT', 'TEXT') or not e.text or not e.pts: continue

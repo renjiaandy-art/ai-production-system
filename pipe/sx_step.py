@@ -25,7 +25,14 @@ from OCP.BRepGProp import BRepGProp
 from OCP.BRepTools import BRepTools
 from OCP.GCPnts import GCPnts_QuasiUniformDeflection
 def solids(path):
-    doc = TDocStd_Document(TCollection_ExtendedString('d')); r = STEPCAFControl_Reader(); r.SetNameMode(True); r.ReadFile(path); r.Transfer(doc)
+    from OCP.IFSelect import IFSelect_RetDone
+    if not os.path.isfile(path):
+        raise ValueError('缺少 STEP 源文件，不能核实下料几何 '+os.path.basename(path))
+    doc = TDocStd_Document(TCollection_ExtendedString('d'))
+    r = STEPCAFControl_Reader()
+    r.SetNameMode(True)
+    if r.ReadFile(str(path)) != IFSelect_RetDone or not r.Transfer(doc):
+        raise ValueError('STEP 读取失败，不能核实下料几何 '+os.path.basename(path))
     st = XCAFDoc_DocumentTool.ShapeTool_s(doc.Main()); out = []
     def nm(l):
         a = TDataStd_Name(); return a.Get().ToExtString() if l.FindAttribute(TDataStd_Name.GetID_s(), a) else ''
@@ -115,7 +122,7 @@ def main(code, stp):
             rect = [(cx - BL / 2, cy - BW / 2), (cx + BL / 2, cy - BW / 2), (cx + BL / 2, cy + BW / 2), (cx - BL / 2, cy + BW / 2)]
             bends = [((min(xs), cy - BW / 2), (min(xs), cy + BW / 2)), ((max(xs), cy - BW / 2), (max(xs), cy + BW / 2)), ((cx - BL / 2, min(ys)), (cx + BL / 2, min(ys))), ((cx - BL / 2, max(ys)), (cx + BL / 2, max(ys)))]
             bends = [b for b in bends if abs(b[0][0] - b[1][0]) < 1 and abs(b[0][0] - (cx - BL / 2)) > 2 and abs(b[0][0] - (cx + BL / 2)) > 2 or abs(b[0][1] - b[1][1]) < 1 and abs(b[0][1] - (cy - BW / 2)) > 2 and abs(b[0][1] - (cy + BW / 2)) > 2]
-            g = dict(segs=[(rect[i], rect[(i + 1) % 4]) for i in range(4)], circles=circles, bends=bends, src=name,
+            g = dict(segs=[(rect[i], rect[(i + 1) % 4]) for i in range(4)], circles=circles, bends=bends, src=name, pending_flat=True,
                      flag='折弯件：外形取 BOM 下料尺寸、孔取三维主面(居中)，展开尺寸和折弯线待核')
         else: g = dict(segs=segs, circles=circles, bends=[], src=name, flag='')
         pn = pn_of.get(k['path'])

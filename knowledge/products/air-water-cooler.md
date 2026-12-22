@@ -1,46 +1,73 @@
-# Air-to-Water Cooler (motor-mounted)
+# 空冷器产品规律与导入复核
 
-Welded sheet-metal cooler that sits on top of a large electric motor: a box/roof-shaped shell, two tube
-sheets, internal baffle plates, a tube bundle, lifting lugs, covers and flanges. Customer documentation:
-Teamcenter PL BOM + vector PDF drawings; customer 3D only occasionally.
+适用于安装在电机上的管束式空冷器。先在本批总图中找到机壳、端管板、管束和风道，再按产品组核对。英文名称 Cooling unit、图号前缀或某个件号不能单独决定产品组。冷却器、进风罩、塔臂按各自资料处理。
 
-Samples so far: 6 products of one family (various lengths 2.5–3.2 m, 650–1200 tubes). One had a customer
-STEP, which was used to calibrate the conventions below.
+**先确认依据，再决定怎么做。** 本批有效图纸、已确认的书面变更、物料表及适用的工艺签审共同构成依据。变更只覆盖注明的项目、版次、件号和批次。有矛盾就列出两个数值、来源、影响与待确认人，暂停受影响件。历史图和训练件用于排查，不能代替本批确认。
 
-## Structure (typical BOM tree)
+## 空冷器导入必查
 
-- 1 Enclosure (welded): shell (often bent, roof slope), DE tube sheet, NDE end plate / tube sheet,
-  intermediate baffle plates, stiffening bars and profiles, lifting lugs, covers.
-- Tube bundle: tubes through all tube sheets and baffles.
-- Attached parts: air-inlet cover ("cowl"), handles, flanges, ribs.
+- 按总装层级、图号、版次和件号认件。区分总装盖板和机壳子件，核对文字行中的管束及紧固件，数量按直接上级换算。
+- 标出进风端、风机端、底面和安装基准。用总装、剖面及去壳视图核对吊耳、钢带、底脚、筋板、风道和接管。每个安装位置记录图页、视图和定位尺寸。
+- 分开核对成形件、展开分片和拼焊条料。折弯件做连续圆角实体，焊件按真实拼缝建各根实体，BOM 仍按成品计数。
+- 核对每块管板的有效管孔、管束实例和每套清单管数，逐孔校验中心。排除焊母孔、安装孔、接管孔和符号遮挡。
+- 每件先判普通钢带激光精切、冷拉扁钢锯切或其他工艺。拼焊框先认四角接缝，再算条数、长度和重量。核对下料分类、工艺卡、请购与整包。
+- 盖板先匹配检修口、孔距和法向，再装垫圈与螺栓。区分运输固定和运行紧固。检查螺纹孔、盲孔及焊后孔，禁止直接生成同径激光孔。
+- 对照签认尺寸实测毫米 1:1 下料 CAD，回读网页、单件与总装 STEP、合并图和一键导出包。材料代用、停发项及未定尺寸逐件列明。
 
-## Dimensioning conventions
+## 1　先找基准，再建装配
 
-- ✅ (calibrated on STEP) Chain dimensions along the length start at the **inner face of the DE tube sheet**
-  (x = 0) and run to the **DE-facing face** of each plate.
-- ✅ (calibrated on STEP, confirmed on all 6) The shell overhangs **6 mm at DE** and **20 mm beyond the outer
-  face of the NDE end plate**; the shell length then equals its developed length on the drawing.
-- 🟡 Lifting lugs pass through K-shaped notches in the top of the tube sheet / end plate.
-  Lug bottom = plate top height at the notch (include the 3° roof slope) − notch depth. Matches the lug
-  heights annotated on the drawings.
-- 🟡 Tube length = distance between the outer faces of the two tube sheets + overhang at each end.
-- ✅ Holes in the tube sheet = number of tubes = BOM tube quantity. Use it as a check.
+**先画出本项目的零件对应关系。** 对每件记下父项、件号、图号及版次、功能、安装面、定位孔或接缝、数量与图页。相同件号在不同机型上可能分别指端板和风机安装板，也可能分别指冷却管和长吊耳。先查功能和相邻件，再对号。不要把驱动端、非驱动端与进风端、风机端强行一一对应。
 
-## Drawing set
+| 检查位置 | 从哪里读 | 怎样发现装错 |
+|---|---|---|
+| 机壳与端板 | 先读总装、去壳视图（without Pos. 1）、断面，再读展开和局部详图。识别 DE/NDE、AS/BS、视向和剖切箭头 | 标出长度起算面、端板厚度、壳体伸出量和管端伸出量。把尺寸链加回总长。坐标通常按 X 机长、Y 横向、Z 向上，以本图为准 |
+| 端管板、中间管板、管束 | 分开数有效通管孔，逐排记录孔心和节距。对照清单中的真实管数及单管长度 | 在管轴法平面逐孔叠合，检查错列、镜像、缺孔、孔阵偏移、折边朝向和底部钢带让位。管长按两个外端面间距及两端伸出量核对 |
+| 吊耳、底脚及底框 | 在槽口和剖面找接触面。对照长短吊耳、上下排及两端的安装方向。查纵条、横条与端板之间的夹接关系 | 将吊耳插槽、底脚支承面及底脚孔距投回总图。横条应按图落在纵条之间或端面。不能把全部零件底面强行对到同一高度 |
+| 顶部和风道筋板 | 对照去壳图、纵剖、横剖。检查直筋与端板、方框相接的位置，斜筋短端、长边和内外排方向 | 按实际焊接边测间隙和穿插，核对净距与中心距。对称件也要检查检修口、开槽和接管一侧的不对称要求 |
+| 盖板、方管、法兰 | 逐一匹配开口宽高、孔群、边距、中心高、安装面和板厚方向 | 盖板贴外表面，量四边搭接。斜面件以当地法向定位，接管孔、方管与法兰检查同轴及伸出方向。垫圈在螺栓头下，按图确定对角或全孔安装 |
 
-- Main enclosure drawing: p1 assembly views (including a view "without Pos. 1" = without the shell,
-  best for checking the interior), p2 developed shell + sections, p3/p4 part details.
-- Visible outline line width 1.42 or 0.71 pt (0.51 pt on an A1 cowl sheet).
+✅ 早期同型样本的尺寸链以驱动端管板内面起算，量到各板朝驱动端的面。只在基准和端部构造均相同时作交叉检查。🟡 若吊耳穿过 K 形槽，按槽口处实际顶面高度及槽深复算，并计入屋面斜度。⏳ 折边朝向、底部耳板和小件装配证据不够时，保留问题，不能按外观补齐。曾有一块管板因标注遮挡少识别一个孔，须回原图复查。
 
-## Known open items (waiting for engineer review)
+🟡 **吊耳逐件核对方向。** 上下排、左右两侧各自按剖面和客户三维查长直边的贴合面、内端斜边朝向、孔端倒角和孔心。翻转后孔心及外形尺寸可能仍相同，要把非对称轮廓和相邻板一起叠看。校核槽口时先查客户模型的横向位置，不能默认居中。装配修改后再从导出的实体、装配 PDF 各视图和配套标注 DXF 回读，保持单件轮廓和用量独立核对。
 
-- ⏳ Bend direction of some baffle plates (flange toward DE or NDE) — not determinable from the views read so far.
-- ⏳ NDE bottom lugs, flange angle of one baffle plate, heights of some stiffening bars.
-- ⏳ Small parts not yet placed in some products: ribs, handles, side lugs, wedges, inlet-cover rails/feet/bars.
-- ⏳ One tube sheet extracted 658 holes vs. 659 expected — one hole hidden under a symbol.
-- ⏳ Shell split for the laser bed (see bom-and-splitting.md).
+## 2　折弯、分片和拼焊分开判断
 
-## Production experience
+- **折弯件**　用截面建立平段、切点、折向、内半径、外半径和板厚，再拉伸、开孔并核展开。相邻平面共用折弯圆弧。无减薄假设时外半径等于内半径加板厚。截取穿过转角的剖面，排除平板互插、尖角对接或多块悬空。孔、方管和法兰随斜面变换。
+- **分片机壳**　成形模型、BOM 件数和下料张数各有用途。一件机壳可对应多张工厂展开。顶部连续折弯时不要按每个平面分别建一件。超幅只有在确认允许拼焊和接缝位置后才分片，需核孔群、弯曲区、平面度与设备能力。
+- **冷拉条拼焊框**　先查四个角的实线、接缝终点与焊缝符号。不能从 BOM 中的外包矩形推定整板掏空。无缝隙、等宽、直角平接时，条宽 b 可由对应外内尺寸差除以 2 反算，再与截面标注核对。下表只适用于图示接头，斜切、坡口缩短、搭接或有焊缝间隙时另算。
 
-(To be filled from the engineers' review — welding order, tolerances, bend allowances, what the shop
-changes from the customer drawing and why.)
+| 从图上看到的接缝 | 外宽 W、外高 H、条宽 b 时的净长 | 验算 |
+|---|---|---|
+| 左右通长，上下夹在内侧 | H 两根，W−2b 两根 | 上下通长时交换宽高，不能把四根都取外长 |
+| 四角依次错开，每根占一个角 | W−b 两根，H−b 两根 | 正方形四根等长。逐角看接缝，不能只凭总用料相同就认定拼法相同 |
+
+✅ **已确认冷拉条的工艺**　按确认截面冷拉、锯切，按图制备接头。定位后核对外形、框口、两条对角线及接缝，再组焊、打磨校平，复测后按图钻攻和检验。锯切条不预开焊后孔，不生成激光下料图。成框尺寸填成品栏，条长、截面、每框根数填锯床明细。模型保留各条实体，BOM 按成品框计数。锯床和请购按根，焊接及后续按框。总净长按各根累计，锯缝计入排料，不加到单根尺寸。按材料密度算备料重量，区分净料、成品与采购整根重量。四角共用孔只计一次。
+
+## 3　工艺判断和交付
+
+**先区分图纸上五种不同的数据。** 分别记录成品尺寸、物料表名义规格、下料净尺寸、排料损耗和已批准的补偿。每个值带来源。激光精切不自动放大，锯缝不能加到每根净长，焊后加工孔不能混入切割图。
+
+🟡 **五个生产样本的共同工序**　调平及首轮组焊 → 打磨、表面处理和底漆 → 穿管胀管 → 气密检查 → 清理后焊位置底漆 → 补焊、校平、打磨 → 涂装、密封及检验。先列出会挡住穿管、胀管、检查或补焊的零件，再按本项目工序核对后焊清单。不同机型的端板、连接件和吊耳先后顺序可能不同。训练样本工序更简略，不能直接当生产签审路线。
+
+| 场景 | 处理原则 |
+|---|---|
+| 普通纵横钢带 | 已确认激光精切时按签认尺寸切割，不另加加工余量。坡口、焊接收缩补偿分别看本件要求，不自动加 2 mm，也不自动取消明确要求的补偿 |
+| 密孔板与焊后孔 | 按板厚、孔型、热变形和本厂设备核定冲孔、激光、钻孔、攻丝的先后。区分通管孔、间隙孔、攻丝底孔、焊母孔和定位记号。螺纹公称直径不可直接当底孔切割直径 |
+| 机壳工序 | 在原图找先焊和后焊清单，核对穿管、胀管、试压或气密、清理、后焊、密封与涂装顺序，确保胀管工具可达。试验介质、压力和时长只取本批要求 |
+| 材料、数量和状态 | 客户原牌号、车间历史牌号及获批替代分栏。预留、停发、取消、已做和缺件分别记录，带条件取消须保留条件。不同订单分别核数。训练项目不下发 |
+| 下料和导出 | 下发的 CAD 仅含实际切割轮廓和实切孔，AutoCAD 2007、模型空间毫米 1:1。标注、折弯、划线、中心十字和局部放大看 PDF。量长宽、孔径、孔距和局部特征，检查闭合、重复、单位和比例。对下载文件复测，不能只看包围框或网页缩略图 |
+| 改图复验 | 外形不变也可能移动了孔或实体。复核单件和总装的实体数、坐标、接触面、孔轴、拼缝、图纸版本及整包内容。实例数不变时也要验证导出缓存已更新。下发须另行授权 |
+
+**注意现有导入默认值。** 扁钢被自动归入激光、历史车间材质被带入或整框按外包板估重时，逐件和本批依据比对。若与冷拉锯切、客户牌号或条料净重冲突，列为待纠正项，检查所有关联输出。不能以系统已有结果作为批准依据。
+
+每次交接写明本批依据、与历史样本的差别、实测结果、仍待确认的件号及影响。按新项目导入总则复查。旧样本曾用的页码、线宽、弯角、孔径和余量仅用于寻找证据，不作为下一单的默认参数。
+
+## 4　旧样本的适用边界
+
+- 🟡 早期同型六例记录的机长约 2.5～3.2 m，管数约 650～1200。其中一套有客户 STEP 可对照。该区间只描述当时样本，不能用来剔除新型号。典型清单为焊接机壳、两端管板、中间折流板、加强条和吊耳，另配管束、风罩、把手、法兰和筋板。
+- 🟡 旧套图常见 Teamcenter 物料表加矢量 PDF，第 1 页总装及去壳图，第 2 页展开和剖面，第 3、4 页零件详图。可见轮廓曾用 1.42 或 0.71 磅，另有 A1 风罩图用 0.51 磅。先核标题栏、视图和实测比例，再选线。线宽本身不能判定切割轮廓。
+- ✅ 旧样本中，驱动端伸出 6 mm，非驱动端相对端板外面伸出 20 mm，壳长与图示展开长相符。🟡 斜顶曾为 3°。⏳ 旧疑点还包括折流板朝向和折角、非驱动端下吊耳、加强条高度、侧耳、楔块、把手、风罩导轨及支脚、超幅拼缝，以及曾被符号遮挡而只读出 658 个的 659 孔阵列。每次据新图重新判断。
+
+## 2026-12-21 钻孔面轻划
+
+空冷器机壳下部纵、横钢带带有后续钻攻孔时，须在下料 DXF 标孔。以本件生产 PDF 的钻孔面朝上，从该面量两端、两侧到孔排的距离。旋转不翻面。旧厂图与 PDF 镜像时以 PDF 为准。红色 MARK_钻孔面轻划勿切穿 层为 6 mm 十字，每处两条正交直线，白色外形切割，孔另钻攻。图纸、工艺卡和导出说明须写明轻划面，设备不能区分图层时不得加工。新单独立核准中心坐标，登记后复测，禁止复制其他长度或版次的孔距。无孔钢带、冷拉拼焊框、已切通孔、外购件不能按件号套用。

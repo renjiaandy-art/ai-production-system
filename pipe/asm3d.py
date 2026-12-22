@@ -41,13 +41,15 @@ def rot_axis(axis, ang):
 # ---------------- 读下料图 ----------------
 def read_flat(dxf):
     """→ dict(outer=Polygon(含非圆开口), circles=[(x,y,r)], bends=[(('v'|'h'), 位置)], t=None)，坐标已平移到外形包围盒左下角"""
-    d = ezdxf.readfile(dxf); ls, circ, bl = [], [], []
+    # 只读回与此版本下料轮廓匹配的折弯记录，避免将折弯线送入切割机。
+    from cut_output import bend_lines
+    d = ezdxf.readfile(dxf); ls, circ, bl = [], [], bend_lines(dxf)
     for e in d.modelspace():
         L = e.dxf.layer.upper(); ty = e.dxftype()
         if L == 'CUT' and ty == 'LINE': ls.append(LineString([(round(e.dxf.start.x, 3), round(e.dxf.start.y, 3)), (round(e.dxf.end.x, 3), round(e.dxf.end.y, 3))]))
         elif L == 'CUT' and ty == 'CIRCLE': circ.append((e.dxf.center.x, e.dxf.center.y, e.dxf.radius))
         elif L == 'CUT' and ty == 'ARC':
-            # Discretize only for polygonization. Keep arcs in the cutter DXF.
+            # True DXF arcs are kept in the cutter file. Tessellate only the preview, matching the 0.001 mm snap used for line endpoints.
             pts = [(round(v.x, 3), round(v.y, 3)) for v in e.flattening(0.002)]
             ls.extend(LineString([a, b]) for a, b in zip(pts, pts[1:]) if a != b)
         elif L == 'CUT' and ty == 'LWPOLYLINE':
@@ -162,7 +164,21 @@ def main(code, D=None):
         for k, it in enumerate(items):
             it = dict(sp, **it) if it is not sp else sp
             key = '%s~a%d' % (pn, k)
-            if 'box' in it:                                    # 型材/扁钢：box=[min],[max]
+            if it.get('direct_brep'):
+                # No planar host or synthetic folding for a verified formed solid.
+                if not it.get('formed_brep') or len(items) != 1:
+                    raise ValueError('Invalid formed part '+path)
+                geo[key]=[]
+            elif 'round_handle' in it: geo[key]=[]
+            elif it.get('analytic_profile'):
+                if len(items) != int(o['q']):
+                    raise ValueError('Review assembly count ' + path)
+                model, points, ids = checked_instance(it, D, code, path, pn, k)
+                mesh_parts[model['m']] = (points, ids)
+                geo[key] = [model]
+                if k == 0:
+                    geo[pn] = [model]
+            elif 'box' in it:                                    # 型材/扁钢：box=[min],[max]
                 (a, b) = it['box']; a = np.array(a, float); b = np.array(b, float); sz = b - a
                 geo[key] = [{'type': 'extrude', 'profile': [[0, 0], [sz[0], 0], [sz[0], sz[1]], [0, sz[1]]], 'holes': [], 'depth': sz[2], 'pos': list(map(float, a)), 'rot': [0, 0, 0]}]
             elif 'bar' in it or 'tube' in it or 'ring' in it:  # 斜放扁钢/单根空心管/圆环(工程师 12-07：罩内支撑件)
@@ -181,6 +197,8 @@ def main(code, D=None):
             else:
                 dxf = '%s/out/prod/%s/%s.dxf' % (R0, code, pn)
                 F = read_flat(dxf); x0, y0, x1, y1 = F['poly'].bounds; H = y1
+                import site_rules
+                F = site_rules.hook('flat_instance', code, path, it, dxf, F, read_flat, default=F)
                 faces = fold(F, t, it.get('fold'))
                 Rm, Dm = placement(it['axes'])
                 if 'on' in it:                                 # 贴在另一零件(折弯件)的展开图某点外表面
@@ -199,6 +217,10 @@ def main(code, D=None):
                     if Dm is not None: fl = np.array([fl[0], H - fl[1], fl[2]])
                     Mpart = M4(Rm, np.array(it['anchor']['world'], float) - Rm @ fl)
                 geo[key] = shapes_of(faces, Mpart, t, Dm, H)
+                if it.get('precise_anchor'):
+                    if Dm is not None or len(faces)!=1 or len(geo[key])!=1:
+                        raise ValueError('Expected a single flat plate '+path)
+                    geo[key][0]['pos']=(Mpart @ faces[0][2])[:3,3].tolist()
                 wf = []
                 for P, cs, T in faces:
                     if Dm is not None:
@@ -212,30 +234,12 @@ def main(code, D=None):
     for row in inst:
         for sh in geo[row[0]]:
             if sh['type'] == 'extrude':
-                sh['pos'] = [round(v, 3) for v in Q @ np.array(sh['pos'], float)]; sh['rot'] = euler_xyz(Q @ rot_from_euler(sh['rot']))
+                sh['pos'] = [round(v, 9 if S['parts'][row[1]].get('precise_anchor') else 3) for v in Q @ np.array(sh['pos'], float)]; sh['rot'] = euler_xyz(Q @ rot_from_euler(sh['rot']))
     mesh_parts = {k: ((p @ Q.T).astype(np.float32), i) for k, (p, i) in mesh_parts.items()}
-    # Retain the flat geometry for bend datums, but render and export the checked solid.
-    formed = {}
-    for path, sp in S['parts'].items():
-        if 'formed_brep' not in sp:
-            continue
-        import formed_brep
-        keys = [row[0] for row in inst if row[1] == path]
-        if len(keys) != 1:
-            raise ValueError(f'{path}: formed_brep requires exactly one placed occurrence')
-        formed[path] = (keys[0], formed_brep.load(R0, path, sp['formed_brep']))
-    for path, (key, solid) in formed.items():
-        item, mesh = formed_brep.export(solid, D, code, path)
-        mesh_parts[item['m']] = mesh
-        geo[key] = [item]
-        geo[key.rsplit('~a', 1)[0]] = [item]
     # 合成网格写进 mesh.bin（premesh.py 之后还会追加多孔板网格）
     if mesh_parts: write_mesh(D, mesh_parts)
     # 包围盒
     allp = []
-    for path in formed:
-        points, _ = mesh_parts['formed:' + path]
-        allp.extend([points.min(axis=0), points.max(axis=0)])
     for row in inst:
         for s in geo[row[0]]:
             if s['type'] == 'extrude':
@@ -247,6 +251,12 @@ def main(code, D=None):
     json.dump({'v': old.get('v', 1), 'mode': 'asm', 'bbox': [allp.min(0).round(1).tolist(), allp.max(0).round(1).tolist()], 'inst': inst, 'loc': {}},
               open(D + '/inst.json', 'w'), ensure_ascii=False)
     json.dump(geo, open(D + '/geo.json', 'w'), ensure_ascii=False, separators=(',', ':'))
+    if any("formed_brep" in sp for sp in S["parts"].values()):
+        import formed_brep
+        formed_brep.apply(R0, code, D, S)
+    if any("round_handle" in sp for sp in S["parts"].values()):
+        import round_handle
+        round_handle.apply(code,D,S)
     try:
         import geo_step; geo_step.attach(code)                         # 补精确实体：网页导出 STEP/IGES 给设计师在 CAD 里改
     except Exception as e: print('补精确实体失败', e)
@@ -269,6 +279,48 @@ def main(code, D=None):
 def rot_from_euler(e):
     x, y, z = [math.radians(v) for v in e]
     return rot_axis('x', x) @ rot_axis('y', y) @ rot_axis('z', z)
+
+def checked_instance(it, directory, code, path, pn, k):
+    """Build web preview and accompanying editable STEP from one verified solid."""
+    import cadquery as cq
+    kind = it['analytic_profile']
+    if kind == 'round_lug':
+        # Three tangent arcs and the 30 degree tangent. Work in XZ, extrude along -Y.
+        r, a = it['radius'], math.sqrt(3) * it['radius']
+        x = it['width_to_chamfer'] - a
+        h, l = it['height'], it['length']
+        w = (cq.Workplane('XZ').moveTo(x, 0).lineTo(l, 0).lineTo(l, h)
+             .lineTo(r, h).radiusArc((0, h-r), -r).lineTo(0, a)
+             .radiusArc((r/2, a/2), -r).lineTo(x-r/2, r-a/2)
+             .radiusArc((x, 0), -r).close())
+        part = w.extrude(it['t']).cut(cq.Workplane('XZ').center(*it['hole']).circle(it['d']/2).extrude(it['t'])).val()
+        if it['opposite']:
+            part = part.rotate((0, 0, 0), (0, 0, 1), 180)
+        part = part.translate(tuple(it['origin']))
+    elif kind == 'tap_block':
+        l, w, t = it['size']
+        part = (cq.Workplane('XY').box(l, w, t, centered=(True, True, False))
+                .faces('>Z').workplane().hole(it['drill']).val().translate(tuple(it['origin'])))
+    elif kind == 'rolled_arc':
+        from geo_step import prim_solid
+        part = cq.Shape.cast(prim_solid(it))
+    else:
+        import site_rules
+        part = site_rules.hook('analytic', kind, it, code, path, cq)
+        if part is None: raise ValueError('Unknown analytic profile ' + kind)
+    if not part.isValid() or len(part.Solids()) != 1 or abs(part.Volume()-it['verified_volume']) > .001:
+        raise ValueError('Review assembly solid ' + path)
+    s = part.Solids()[0]
+    fn = 'stp/%s_a%d.step' % (pn, k)
+    os.makedirs(os.path.join(directory, 'stp'), exist_ok=True)
+    s.rotate((0, 0, 0), (1, 0, 0), -90).exportStep(os.path.join(directory, fn))
+    verts, tris = s.tessellate(0.002, 0.035)
+    xyz = np.array([v.toTuple() for v in verts], float)
+    tri = np.array(tris, np.uint32)
+    item = dict(type='mesh', m='pr:%s:%d' % (path, k), mat='steel', pos=[0, 0, 0], rot=[0, 0, 0], step=code+'/'+fn)
+    return item, xyz, tri
+
+
 
 def prim_mesh(it):
     """bar: {p0,p1,w,h,up}  截面 w(沿 up)×h 的条钢，p0→p1 为中心线
@@ -335,7 +387,7 @@ def write_mesh(D, parts):
         mj = json.load(open(mf)); buf = open(D + '/mesh.bin', 'rb').read(); pb = mj['posBytes']
         A = np.frombuffer(buf[:pb], np.float32); B = np.frombuffer(buf[pb:], np.uint32)
         for k, (po, nv, io, nt) in mj['parts'].items():
-            if k in parts or k.startswith(('tb:', 'pm:', 'formed:')): continue
+            if k.startswith('tb:') or k.startswith('pm:'): continue
             pos_l.append(A[po:po + nv * 3]); idx_l.append(B[io:io + nt * 3]); ix[k] = None
     op = oi = 0; keys = list(ix)
     for k, p, i in zip(keys, pos_l, idx_l): ix[k] = [op, len(p) // 3, oi, len(i) // 3]; op += len(p); oi += len(i)

@@ -3,9 +3,9 @@
   const U = () => window.RKU;
   const pdfCache = {}, boxes = {};
   if (window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = '/lib/pdfjs/pdf.worker.min.js';
-  const fileUrl = (code, no) => '/api/file?key=' + encodeURIComponent(no.startsWith('prod/') ? no + '.pdf' : 'drawing/' + code + '/' + no + '.pdf');
+  const fileUrl = (code, no) => '/api/file?key=' + encodeURIComponent(no.startsWith('prod/') ? no + '.pdf' : 'drawing/' + code + '/' + no + '.pdf') + (window.RK?.books?.[code]?.cutRelease && no.startsWith('prod/') ? '&rev='+encodeURIComponent(RK.books[code].cutRelease.revision) : (window.RKSITE||{})[code]?.fileRev && no.startsWith('prod/') ? '&rev=' + RKSITE[code].fileRev : '');
   // 大幅面原图(A0 矢量，几十万条线)在浏览器里逐笔重画很卡 → 优先用导入时预渲染的灰度图(dwprev)，要精确矢量点「打开 PDF」
-  const prevs = {}, pdfPage = (url, k = 1) => (pdfCache[url] || (pdfCache[url] = pdfjsLib.getDocument({ url }).promise.catch((e) => { delete pdfCache[url]; throw e; }))).then((doc) => doc.getPage(k).then((p) => ((p.__n = doc.numPages), p)));
+  const prevs = {}, pdfPage = (url, k = 1) => (pdfCache[url] || (pdfCache[url] = pdfjsLib.getDocument({ url, cMapUrl: '/lib/pdfjs/cmaps/', cMapPacked: true }).promise.catch((e) => { delete pdfCache[url]; throw e; }))).then((doc) => doc.getPage(k).then((p) => ((p.__n = doc.numPages), p)));
   function imgPage(code, no, k = 1) {
     return (prevs[code] || (prevs[code] = fetch('/d/' + code + '/dwprev/index.json').then((r) => (r.ok ? r.json() : {})).catch(() => ({})))).then(async (ix) => {
       const q = ix[no]; const sz = q && (Array.isArray(q[0]) ? q : [q]); if (!sz || !sz[k - 1]) throw new Error('no preview');
@@ -45,7 +45,7 @@
   }
   // ---------- 生产图纸 ----------
   function plateInfo(g) {
-    if (!g || !g.length) return null; const s = g[0]; const xs = s.profile.map((q) => q[0]), ys = s.profile.map((q) => q[1]); const L = Math.max(...xs) - Math.min(...xs), W = Math.max(...ys) - Math.min(...ys), d = s.depth || 0;
+    if (!g || !g[0]?.profile?.length) return null; const s = g[0]; const xs = s.profile.map((q) => q[0]), ys = s.profile.map((q) => q[1]); const L = Math.max(...xs) - Math.min(...xs), W = Math.max(...ys) - Math.min(...ys), d = s.depth || 0;
     const holes = {}; let rect = 0, poly = 0; (s.holes || []).forEach((h) => { if (h.r) { const k = (h.r * 2).toFixed(1).replace(/\.0$/, ''); holes[k] = (holes[k] || 0) + 1; } else if (h.w) rect++; else poly++; });
     const kind = g.length === 1 && d <= Math.min(L, W) / 3 ? 'plate' : g.length === 1 && d > Math.max(L, W) ? 'bar' : g.length > 1 ? 'multi' : 'block';
     return { L, W, d, holes, rect, poly, kind, n: g.length, s };
@@ -62,6 +62,8 @@
     ROLL: (o) => ['围弯/卷圆', '按原图半径围弯成形，首件用样板检查', '卷圆机/弯管机', '样板、卷尺'],
     DRILL: (o) => ['钻孔/锪孔', '按原图钻孔、锪沉孔；孔位以生产图纸坐标为准，孔口倒角去毛刺', '摇臂钻/磁力钻', '游标卡尺'],
     TAP: (o) => ['攻丝', '螺纹底孔已在下料时切出（底孔按国标），按生产图纸标注的螺纹规格攻丝', '攻丝机/摇臂钻', '螺纹塞规'],
+    BORE: (o) => ['焊后镗孔', '焊后按原图“焊后机加工”页镗销轴孔：以图示基准找正，保证孔径、同轴度、孔距及孔与基准面的位置公差；孔口倒角去毛刺', '镗床/镗铣床', '内径表、游标卡尺'],
+    CLEAN: (o) => ['清洗/孔口防护', '清除镗孔切削液、油污和铁屑，整体除油；已加工孔和配合面涂防锈油并堵孔/贴保护，防止喷漆时进漆', '清洗设备、堵头/保护胶带', '目视'],
     MILL: (o) => ['铣削', '按原图铣键槽、平面、方头/扁位等，尺寸公差按图', '铣床/加工中心', '卡尺、千分尺'],
     QT: (o) => ['调质', '按原图技术要求调质处理（硬度见原图），处理后矫直', '热处理（可外协）', '硬度计'],
     HARD: (o) => ['淬火', '按原图要求淬火（硬度见原图）', '热处理（可外协）', '硬度计'],
@@ -89,9 +91,14 @@
     const { esc, fmt, dno, matTxt, sizeTxt, KIND } = U(); const [kn] = KIND(o); const b = c.book; const par = o.par;
     const rt = (o.rt && o.rt.length) ? o.rt : (o.k === 'standard' || o.k === 'purchased' || o.c === 'std' || o.c === 'buy') ? ['PURCH'] : [];
     const blank = o.cut || (o.blank_l ? `${o.blank_l}×${o.blank_w}${o.thickness ? '×t' + o.thickness : ''}` : sizeTxt(o)) || (o.sp2 || '');
-    const mtype = o.thickness ? '钢板' : o.sec ? ({ tube: '方矩管', angle: '角钢', flat: '扁钢', bar: '圆/方钢', pipe: '无缝管', channel: '槽钢' }[o.sec] || '型材') : (o.sp2 && /管|角钢|扁钢|槽钢|圆钢/.test(o.sp2) ? o.sp2.split(' ')[0] : o.k === 'assembly' ? '组件' : '');
-    const rows = rt.map((t, i) => { const f = OPS[t]; const r = f ? f(o) : [t, '', '', '']; if (o.ro && o.ro[t]) r[1] = o.ro[t]; return `<tr><td>${(i + 1) * 10}</td><td>${r[0]}</td><td class="l">${esc(r[1])}</td><td>${r[2]}</td><td>${r[3]}</td><td></td><td></td></tr>`; }).join('');
-    return `<div class="pcard"><table class="ph"><tr><td rowspan="2" class="co">AI生产系统</td><td rowspan="2" class="tt">${o.k === 'assembly' ? '装配/焊接工艺过程卡片' : '机械加工工艺过程卡片'}</td><th>项目</th><td colspan="3">${esc(b.name)}</td></tr>
+    const mtype = o.saw_pieces ? '冷拉扁钢' : o.thickness ? '钢板' : o.sec ? ({ tube: '方矩管', angle: '角钢', flat: '扁钢', bar: '圆/方钢', pipe: '无缝管', channel: '槽钢' }[o.sec] || '型材') : (o.sp2 && /管|角钢|扁钢|槽钢|圆钢/.test(o.sp2) ? o.sp2.split(' ')[0] : o.k === 'assembly' ? '组件' : '');
+    const rows = rt.map((t, i) => { const f = OPS[t]; const r = o.pairDrill && t==='DRILL' ? ['两框配钻','','钻床或磁力钻、夹具','量具按图纸公差选用'] : f ? f(o) : [b.trades?.[t] || t, '', '', '']; if (b.training && ['TAP','DRILL','BEND','MILL','BORE','PLATE','TURN','WELD'].includes(t)) r[1]=o.mnote; if (o.ro && o.ro[t]) r[1] = o.ro[t];
+    if(b.development){
+      r[0]=b.trades[t]||t;
+      r[1]=({SAW:'按建议备料 '+o.sp+' mm 复核加工余量，锯切后去毛刺。',TURN:'以回转中心定位，按轴向台阶和配合面留精加工余量。',MILL:'先加工基准，再核对定位面、方向和配合。',DRILL:'核孔位及攻丝深度，定位销孔按装调结果配铰。',QT:'调质要求待工艺签审，保留磨削余量。',GRIND:'按配合要求精磨基准面及定位面。',QC:'按评审图及校准卡检验，记录实测值。',ASSY:o.mnote,REF:o.mnote,STD:o.sp,PURCH:o.sp})[t]||o.mnote;
+      r[2]='按签审工艺';r[3]='按检验卡';
+    } return `<tr><td>${(i + 1) * 10}</td><td>${r[0]}</td><td class="l">${esc(r[1])}</td><td>${r[2]}</td><td>${r[3]}</td><td></td><td></td></tr>`; }).join('');
+    return `<div class="pcard">${b.development?'<p style="color:#9e361a">工装开发 · 仅评审，未放行。'+esc(o.mnote)+'</p>':''}${b.training?'<p style="color:#9e361a">历史训练 · 依据图纸整理，工序和设备仅供复核。'+esc(o.mnote)+'</p>':''}<table class="ph"><tr><td rowspan="2" class="co">AI生产系统</td><td rowspan="2" class="tt">${o.k === 'assembly' ? '装配/焊接工艺过程卡片' : '机械加工工艺过程卡片'}</td><th>项目</th><td colspan="3">${esc(b.name)}</td></tr>
       <tr><th>所属部件</th><td colspan="3">${par ? esc((par.no ? par.no + ' ' : '') + par.n) : '—'}</td></tr>
       <tr><th>零件图号</th><td>${esc(dno(o))}</td><th>BOM序号</th><td>${o.p || '总装'}</td><th>零件名称</th><td>${esc(o.n)}</td></tr>
       <tr><th>材料牌号</th><td>${esc(matTxt(o) || '—')}</td><th>毛坯种类</th><td>${esc(mtype || '—')}</td><th>毛坯尺寸</th><td>${esc(blank || '—')}</td></tr>
@@ -99,11 +106,11 @@
       <table class="ops"><thead><tr><th style="width:7%">工序号</th><th style="width:12%">工序名称</th><th>工序内容</th><th style="width:15%">设备/工装</th><th style="width:13%">量具</th><th style="width:8%">工时</th><th style="width:9%">检验</th></tr></thead><tbody>${rows || '<tr><td colspan="7" class="em">本项不需要加工工序</td></tr>'}</tbody></table>
       ${o.rw ? `<div class="pn">工艺依据：${esc(o.rw)}</div>` : ''}${o.x ? `<div class="pn warn">本项已确认不生产：${esc(o.rw || '')}</div>` : ''}${o.pr ? `<div class="pn">客户 BOM 工艺栏：${esc(o.pr)}</div>` : ''}${o.rm ? `<div class="pn">BOM 备注：${esc(o.rm)}</div>` : ''}
       <table class="sg"><tr><th>编制</th><td></td><th>审核</th><td></td><th>会签</th><td></td><th>批准</th><td></td><th>日期</th><td>${new Date().toLocaleDateString('zh-CN')}</td></tr></table>
-      <div class="foot">依据：客户原图 ${esc(o.dw || o.dwr || '—')}、客户 BOM（序号 ${o.p || '总装'}）。工序内容为通用要求，具体尺寸公差以原图为准。</div></div>`;
+      <div class="foot">${b.development?'工装设计评审 '+esc(o.rv||b.tree.rv||'')+' · 工装编号为内部设计序号，须签审后另行放行。':`依据：客户原图 ${esc(o.dw || o.dwr || '—')}、客户 BOM（序号 ${o.p || '总装'}）。工序内容为通用要求，具体尺寸公差以原图为准。`}</div></div>`;
   }
   function mx(o, c) {
     const { esc, fmt, KIND, matTxt, sizeTxt, chips, dno } = U();
-    return `<table class="grid"><thead><tr><th>序号</th><th>图号</th><th>名称</th><th>类别</th><th>每台</th><th>合计</th><th>材料/规格</th><th>尺寸</th><th>单重</th><th>工艺</th></tr></thead><tbody>${(o.kids || []).map((k) => { const [kn, kc] = KIND(k); return `<tr data-p="${k.p}"><td class="mono">${k.p}</td><td>${esc(k.no || '')}</td><td><b>${esc(k.n)}${k.fix ? `<i class="hfx" title="${esc('明细表已按图纸修正：' + k.fix.map((f) => f[1] + ' → ' + f[2] + '（' + f[3] + '）').join('；'))}">改</i>` : ''}${''}</b></td><td><span class="kd ${kc}">${kn}</span></td><td>${fmt(k.q)}</td><td>${fmt(k.tq)}</td><td>${esc(matTxt(k) || (k.sp || '').slice(0, 30))}</td><td>${esc(sizeTxt(k))}</td><td>${k.uw ? fmt(k.uw) : ''}</td><td>${chips(k.rt)}</td></tr>`; }).join('')}</tbody></table>`;
+    return `<table class="grid"><thead><tr><th>序号</th><th>图号</th><th>名称</th><th>类别</th><th>每台</th><th>合计</th><th>材料/规格</th><th>尺寸</th><th>单重</th><th>工艺</th></tr></thead><tbody>${(o.kids || []).map((k) => { const [kn, kc] = KIND(k); return `<tr data-p="${k.p}"><td class="mono">${k.p}</td><td>${esc(dno(k))}</td><td><b>${esc(k.n)}${k.fix ? `<i class="hfx" title="${esc('明细表已按图纸修正：' + k.fix.map((f) => f[1] + ' → ' + f[2] + '（' + f[3] + '）').join('；'))}">改</i>` : ''}${''}</b></td><td><span class="kd ${kc}">${kn}</span></td><td>${fmt(k.q)}</td><td>${fmt(k.tq)}</td><td>${esc(matTxt(k) || (k.sp || '').slice(0, 30))}</td><td>${esc(sizeTxt(k))}</td><td>${k.uw ? fmt(k.uw) : ''}</td><td>${chips(k.rt)}</td></tr>`; }).join('')}</tbody></table>`;
   }
   function notes(o, c) {
     const { esc, fmt } = U(); const b = c.book; const out = [];
@@ -118,6 +125,24 @@
     if (o.iss && o.iss.length) out.push(`<p><b>装配说明 / 待确认（逐条核对）：</b></p><ol class="iss">${o.iss.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>`);
     return out.join('') || '<div class="em">没有特别说明。</div>';
   }
+  // 已有订单可能缺 CAD 标记。只探测当前项目、当前图号的配套文件，沿用下载权限。
+  async function companionLinks(bar,key,f) {
+    for (const [flag,ending,label] of [['cad','_图.dxf','制图 CAD'],['developed','_展开_图.dxf','展开 CAD']]) {
+      if (flag in f || !bar.isConnected) continue;
+      const path='/api/file?key='+encodeURIComponent(key+ending);
+      try {
+        const response=await fetch(path+'&info=1');
+        if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) continue;
+        if (!(await response.json()).available || !bar.isConnected) continue;
+        const a=document.createElement('a');
+        a.className='btn sm ghost'; a.target='_blank'; a.rel='noopener'; a.href=path;
+        a.title='按本项目同名生产图找到的配套文件，请核对版次';
+        a.textContent=label+' ↗';
+        bar.appendChild(a);
+      } catch (_) { /* 缺少配套文件不影响看原图 */ }
+    }
+  }
+
   function render(el, tab, o, c) {
     const { esc } = U();
     if (tab === '原图') {
@@ -128,15 +153,27 @@
     }
     const fit = (w) => { const wr = el.querySelector('.docwrap'); const f = () => { const z = Math.min(1, (wr.clientWidth - 24) / w); wr.firstElementChild.style.zoom = z > 0.2 ? z : 0.2; }; f(); new ResizeObserver(f).observe(wr); };
     if (tab === '生产图纸') {
+      const pairFile='/d/'+encodeURIComponent(c.code)+'/match-drill.pdf', pairLink='<a class="btn sm" target="_blank" href="'+pairFile+'">配钻工艺卡 · A3 ↗</a>';
+      if (o.pairNote && !o.prod?.files?.length) {
+        el.innerHTML='<div class="pbar">'+pairLink+'</div><div class="pwarn">'+esc(o.pairNote)+'</div><iframe title="配钻工艺卡" style="width:100%;height:100%;border:none" src="'+pairFile+'"></iframe>';return;
+      }
+      if (c.book.mountedTraining && !o.prod?.files?.length) {
+        el.innerHTML='<div class="em">此位置未单列工厂生产图。<a href="/d/'+c.code+'/records?tab=工厂全目录&p='+encodeURIComponent(o.p)+'" target="_blank">查看工厂对应资料 ↗</a></div>';return;
+      }
       if (o.prod && o.prod.files && o.prod.files.length) {
-        const P = o.prod, fs = P.files; let cur = 0;
-        const kindN = { plate: '板件（激光下料）', bent: '折弯件（展开图+成品图）', tube: '方矩管（切管机）', angle: '角钢（切管机）', channel: '槽钢（切管机）', bar: '车削件', pipe: '管件', assembly: '焊接部件（客户焊接图）' }[P.kind] || '';
+        const P = o.prod, fs = P.files; let cur = c.book.training && fs[0].step ? Math.max(0,fs.findIndex((f,i)=>c.ws.occ===o.p+'#'+i)) : 0;
+        const kindN = o.saw_pieces ? '冷拉扁钢（锯床下料）' : c.book.development ? (o.noDemand?'试装件':'工装评审图') : { plate: '板件（激光下料）', bent: '折弯件（展开图+成品图）', tube: '方矩管（切管机）', angle: '角钢（切管机）', channel: '槽钢（切管机）', bar: '车削件', pipe: '管件', assembly: '焊接部件（客户焊接图）' }[P.kind] || '';
         const show = () => {
           const f = fs[cur]; const key = 'prod/' + c.code + '/' + f.f;
           el.innerHTML = `<div class="pbar">${fs.length > 1 ? fs.map((x, i) => `<button class="btn sm ${i === cur ? '' : 'ghost'}" data-v="${i}">${esc(x.label || '变体' + (i + 1))}${x.qty && !/件/.test(x.label || '') ? ' · ' + x.qty + '件' : ''}</button>`).join('') : ''}
-            <span class="nt">${esc(kindN)}${P.src ? ' · 依据 ' + esc(P.src) : ''}</span><span class="grow"></span>${f.nodxf ? '' : `<a class="btn sm" href="/api/file?key=${encodeURIComponent(key + '.dxf')}" download="${esc(f.f)}.dxf">下载 DXF（下料/切管用）</a>`}</div>
-            ${(P.warn && P.warn.length) ? `<div class="pwarn">待确认：${P.warn.map(esc).join('；')}</div>` : ''}<div class="pv"></div>`;
-          el.querySelectorAll('[data-v]').forEach((b) => (b.onclick = () => { cur = +b.dataset.v; show(); }));
+            <span class="nt">${esc(f.cad && P.kind==='assembly' ? '装配投影' : kindN)}${P.src ? ' · 依据 ' + esc(P.src) : ''}</span><span class="grow"></span>${f.step ? `<a class="btn sm ghost" href="/d/${c.code}/${f.step}" target="_blank">${c.book.development?'零件 STEP':'此孔型 STEP'}</a>` : ''}${f.cad ? `<a class="btn sm ghost"  href="/api/file?key=${encodeURIComponent(key+'_图.dxf')}${f.cadDigest ? '&cutDigest='+encodeURIComponent(f.cadDigest) : ''}" target="_blank" title="同名 PDF 对应的 1:1 标注 DXF，禁止直接切割">制图 CAD ↗</a>` : ''}${f.developed ? `<a class="btn sm ghost" href="/api/file?key=${encodeURIComponent(key+'_展开_图.dxf')}" target="_blank">展开 CAD ↗</a>` : ''}${f.nodxf || f.cut === false || o.blockCut || o.releaseExcluded ? '' : `<a class="btn sm" href="/api/file?key=${encodeURIComponent(key + '.dxf')}${(f.cutDigest || f.cutHash) ? '&cutDigest='+encodeURIComponent(f.cutHash || f.cutDigest) : ''}" target="_blank">${o.pairNote?'无对接孔 DXF':c.book.training?'历史下料 DXF':'查看下料 DXF ↗'}</a>`}</div>
+            ${f.markNote ? '<div class="pwarn" style="padding:5px 10px;color:#9d281b;background:#fff2e8;flex-shrink:0">'+(f.cutSize ? '下料 '+esc(f.cutSize.slice().sort((a,b)=>b-a).join(' × '))+' mm。' : '')+esc(f.markNote)+'</div>' : ''}${o.pairNote?'<div class="pwarn" style="display:flex;align-items:center;gap:10px;flex-shrink:0">'+pairLink+'<b>'+esc(o.pairNote)+'</b></div>':''}${(P.warn && P.warn.length) ? `<div class="pwarn">${c.book.cutRelease && (o.releaseExcluded || P.warn.every(t=>t===o.aw)) ? '本批说明' : '待确认'}　${P.warn.map(esc).join('；')}</div>` : ''}<div class="pv"></div>`;
+          el.querySelectorAll('[data-v]').forEach((b) => (b.onclick = () => { cur = +b.dataset.v;
+            if(c.book.training && fs[cur].step && c.ws.node===o) { c.ws.occ=o.p+'#'+cur; c.show3d(); }
+            show(); }));
+          if (!c.book.cutRelease && !c.book.training && !c.book.development && !o.blockCut && f.f && !/[\\/]/.test(f.f)) {
+            companionLinks(el.querySelector('.pbar'),key,f);
+          }
           pdfView(el.querySelector('.pv'), c.code, key);
         };
         show(); return;

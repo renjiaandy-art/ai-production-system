@@ -1,23 +1,26 @@
 # Process Routing Rules
 
+每批重新读[新项目导入必读](import-reading.md)和[产品分组](products/groups-zh.md)。空冷器逐项核对[产品规律](products/air-water-cooler.md)。普通钢带按本批确认尺寸激光精切，已定冷拉条拼焊框按原图拆条、锯切，焊后按图钻攻。旧案例的牌号、拼法与余量不能跨单套用。
+
+以下密孔数量阈值、拼缝、先冲后焊或先焊后冲为不同阶段样本。按本批材料、孔型、变形要求、设备能力和工艺签认决定，不能任选一个阈值。
+
 Routing = ordered list of shop operations per part (`pipe/to_mes.py` base rules, refined by `pipe/sx_route.py`
 after the cutting DXFs exist). Project-specific rules live in `projects/<code>/process.json`.
 
 | Rule | Status | Where |
 |---|---|---|
-| Bent plate → add BEND after cutting | ✅ | `sx_route.py` (BEND lines in the DXF) |
+| Bent plate → add BEND after cutting | ✅ | `sx_route.py` (BEND lines in the working DXF only, excluded from the [1:1 cutting file](cad-cut-1to1.md)) |
 | Plate ≤ 5 mm with a dense hole field (≥ 200 holes) → CNC turret punch (PUNCH) instead of laser — laser heat distorts it | ✅ | `sx_route.py` |
 | Threaded holes → TAP; external threads → TURN | ✅ | `process.json` "tap" |
-| Bevel (groove) weld → BEVEL operation, cutting length +2 mm | ✅ | `process.json` "bevel" |
+| Bevel (groove) weld → BEVEL when specified. Apply +2 mm only with explicit job approval | ✅ | `process.json` "bevel" |
 | Split thick frame (30 mm): cut → bevel → weld → grind flush → drill after welding | ✅ | `process.json` "route" |
 | Aluminium tubes → TUBE (cut to length); insertion/expansion is an enclosure operation | ✅ | `sx_route.py` |
-| Tube-cooler enclosure: WELD (all but the late parts) → GRIND → EXPAND (insert + expand tubes, clean) → PAINT → PREP (grind paint off the late-weld edges) → WELD2 (late parts) → GRIND2 → PAINT2 → QC | ✅ | `process.json` "late_weld" |
+| 空冷器机壳五单样本，按本批签认复核各步。WELD → GRIND → BLAST → PAINT → EXPAND → LEAK → PREP → WELD2 → GRIND2 → PAINT2 → SEAL → QC | ✅ | `process.json` "late_weld" |
 | Split flat plate (> 2 m both sides): cut blanks → BEVEL → WELD (splice) → GRIND (flush, flatten) → PUNCH holes | ✅ | `sx_route.py` |
 
 New operation codes added for these rules: PUNCH, BEVEL, EXPAND, PREP, WELD2, GRIND2, PAINT2 (see `schema.sql`).
 
-✅ The "late" parts are chosen **by function**: the NDE end plate + the general lifting lugs (incl. the NDE bottom lugs
-welded to it). Item numbers differ between products of the same type; set `"late_weld": {"auto": true}` in `process.json`.
+✅ 按功能和胀管通道确定后焊件，核对非驱动端端板及相连零件。吊耳有先焊实例，须逐单核工序。历史 `late_weld` 自动识别结果需人工复核，不能跨单照抄件号。
 
 ## Process card content (engineer review 2)
 
@@ -27,7 +30,7 @@ welded to it). Item numbers differ between products of the same type; set `"late
   step, which tubes are expanded); `process.json` → `"op_notes": {"1.18": {"TAP": "..."}}` adds or overrides by hand.
 - ✅ Dense-hole plates t ≤ 5 (≥ 40 holes): PUNCH replaces LASER as the **cutting** operation; split plates are punched per piece
   (seam outside the holes) and then spliced: PUNCH → BEVEL → WELD → GRIND → QC.
-- ✅ Thick frames from strips: LASER → BEVEL → WELD → GRIND → DRILL → TAP → QC (tap drill after welding).
+- ✅ 冷拉扁钢拼焊框按锯切、按图制备坡口、组焊、磨平校平、钻攻、检验处理。旧记录中用激光切条的路线仅限明确批准板材切条的项目。
 - ✅ Bent round bars: SAW → BEND → QC.
 
 ## Import into Heihu 小工单 (WPS plugin) `[applied 12-10]`

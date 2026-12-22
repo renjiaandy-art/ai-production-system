@@ -1,6 +1,8 @@
 """批量：项目 BOM(book.json) × 人工拆图 → PartDef + 三维 + 自检报告
-python3 run.py CAB210 <book.json> <拆图根目录> <输出目录>"""
+python3 run.py DEMO1 <book.json> <拆图根目录> <输出目录>"""
 import sys, os, re, json, glob, collections, traceback, math
+import site_rules
+RENAME = site_rules.data('routes_design.json', {}).get('RENAME', {})
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gytread as G, model as M, build3d as B3
 
@@ -16,7 +18,7 @@ def gyt_index(root):
         if '激光' in f: continue
         nm = G.parse_name(os.path.basename(f)[:-4])
         if not nm: continue
-        if nm['no'].startswith('1-38819'): nm['no'] = '3-38819'          # 人工笔误
+        nm['no'] = next((new for old, new in RENAME.items() if nm['no'].startswith(old)), nm['no'])          # 文件名人工笔误
         idx[nm['no']].append((f, nm))
     return idx
 
@@ -27,7 +29,7 @@ def find_gyt(node, idx):
     if item:
         hit = [f for f, nm in fs if int(item) in nm['items']]
         if hit: return hit
-        # 只有一个自制件的图：工人拆图文件名不带件号（如 3-27022-12mm-2件）
+        # 只有一个自制件的图：工人拆图文件名不带件号（如 3-10006-12mm-2件）
         par = node.get('_par') or {}
         sibs = [k for k in par.get('kids', []) if k.get('k') == 'part' and k.get('c') != 'std']
         if len(sibs) == 1: return [f for f, nm in fs if not nm['items']]

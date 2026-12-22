@@ -55,7 +55,7 @@ def log(job, msg):
 
 def handle(sub, g, body):
     if sub == 'capabilities':
-        return {'version':2,'formats':list(import_batch.FORMATS.values()),'oda':bool(ODA)},200
+        return {'version':2,'cutScaleCheck':'mm-1to1-v1','formats':list(import_batch.FORMATS.values()),'oda':bool(ODA)},200
     if sub == 'check':
         code = g('code')
         if not body or not import_check.valid_code(code):

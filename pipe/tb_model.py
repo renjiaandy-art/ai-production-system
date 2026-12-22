@@ -514,6 +514,8 @@ def draw_missing(code, root, cache):
             raw = P['kids'][0]; kind = {'plate': 'plate', 'tube': 'tube', 'pipe': 'pipe', 'bar': 'bar'}.get(raw['sec'], 'plate')
             if os.path.exists('%s/%s.pdf' % (dw, P['code'])):
                 import sxdraw; sxdraw.own_copy('%s/%s.pdf' % (dw, P['code']), '%s/%s.pdf' % (PD, pn), code, S['code'], P['qty']); n1 += 1   # 一项目一号(工程师 12-12)
+                import site_rules
+                site_rules.hook('tower_sheet', '%s/%s.pdf' % (PD, pn), code, P['code'], P['path'])
                 prod[pn] = {'files': [{'f': pn, 'label': '零件图(客户原图)', 'qty': P['qty'], 'scale': '', 'size': '', 'cut': True, 'nodxf': True}], 'kind': kind, 'notes': ['客户零件图 %s 即生产用图' % P['code']], 'warn': [], 'src': '客户零件图', 'v': 1}
             elif P['code'] in cache:
                 import sxdraw

@@ -71,4 +71,4 @@ def build(code):
     json.dump(out, open('%s/%s/issues.json' % (W, code), 'w'), ensure_ascii=False, separators=(',', ':'))
     c = collections.Counter(x['type'] for x in out); print(code, len(out), dict(c))
 if __name__ == '__main__':
-    for c in (sys.argv[1:] or ['CAB210', 'CAB360']): build(c)
+    for c in (sys.argv[1:] or ['DEMO1', 'DEMO2']): build(c)

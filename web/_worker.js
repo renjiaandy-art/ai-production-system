@@ -37,11 +37,14 @@ const PERM_TPL = {
 };
 const permsOf = (u) => { const own = parse(u.perms, null); return Array.isArray(own) ? own.filter((x) => PERMS.includes(x)) : (PERM_TPL[u.role] || []); };
 const can = (u, p) => u.role === 'admin' || permsOf(u).includes(p);
-const pubUser = (u) => ({ id: u.id, username: u.username, name: u.name, role: u.role, trades: parse(u.trades, []), must_change: !!u.must_change, perms: permsOf(u), custom_perms: Array.isArray(parse(u.perms, null)), dept: u.dept || '', title: u.title || '', phone: u.phone || '', emp_no: u.emp_no || '' });
+// 会员功能单独开通，管理员、岗位模板和访客都不自动获得。
+const memberTools = u => !!u && !u.lan && u.member_tools === 1;
+const pubUser = (u) => ({ id: u.id, member_tools: memberTools(u), username: u.username, name: u.name, role: u.role, trades: parse(u.trades, []), must_change: !!u.must_change, perms: permsOf(u), custom_perms: Array.isArray(parse(u.perms, null)), dept: u.dept || '', title: u.title || '', phone: u.phone || '', emp_no: u.emp_no || '' });
 let USER_COLS = false;
 async function ensureUserCols(env) {         // 老库自动加花名册字段（只跑一次）
-  if (USER_COLS) return; USER_COLS = true;
-  for (const c of ['perms TEXT', 'dept TEXT', 'title TEXT', 'phone TEXT', 'emp_no TEXT']) { try { await env.DB.prepare('ALTER TABLE users ADD COLUMN ' + c).run(); } catch (e) {} }
+  if (USER_COLS) return;
+  for (const c of ['perms TEXT', 'dept TEXT', 'title TEXT', 'phone TEXT', 'emp_no TEXT', 'member_tools INTEGER NOT NULL DEFAULT 0']) { try { await env.DB.prepare('ALTER TABLE users ADD COLUMN ' + c).run(); } catch (e) {} }
+  USER_COLS = true;
 }
 const cn = () => new Date(Date.now() + 8 * 3600e3);
 const ym = (d = cn()) => d.toISOString().slice(0, 7);
@@ -56,12 +59,9 @@ async function userOf(req, env) {
     const su = await env.DB.prepare('SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.h=? AND s.expires>? AND u.active=1').bind(await sha256hex(tok), now()).first();
     if (su || a.startsWith('Bearer ')) return su;
   }
-  {
-    // 本机访问(127.0.0.1/localhost)：免登录按管理员；局域网其它设备：只读访客（车间大屏、看图纸三维），要改数据须登录
-    const host = (new URL(req.url).hostname || '').toLowerCase();
-    if (host === '127.0.0.1' || host === 'localhost' || host === '::1') { const ad = await env.DB.prepare('SELECT * FROM users WHERE role=? AND active=1 ORDER BY id LIMIT 1').bind('admin').first(); return ad || { id: 0, username: 'local', name: '本机管理员', role: 'admin', trades: '[]', active: 1 }; }
-    return { id: 0, username: 'lan', name: '局域网访客', role: 'screen', trades: '[]', active: 1, lan: 1 };
-  }
+  // 没有凭证一律是只读访客（车间大屏、看图纸三维）。Host 和来源 IP 请求头都能伪造，不能用来认定本机管理员。
+  // 本机免密登录走 start.sh：用本机令牌换一次性登录码，见 /api/node/local-code 与 /api/local。
+  return { id: 0, username: 'lan', name: '局域网访客', role: 'screen', trades: '[]', active: 1, lan: 1 };
 }
 async function nodeOf(req, env) {
   const a = req.headers.get('authorization') || '';
@@ -87,6 +87,9 @@ async function newSession(env, user, req, days) {
 const CH = 900 * 1024;
 function d1files(DB) {
   return {
+    async head(key) {
+      return DB.prepare('SELECT size FROM blob_meta WHERE key=?').bind(key).first();
+    },
     async get(key) {
       const meta = await DB.prepare('SELECT size,ctype FROM blob_meta WHERE key=?').bind(key).first(); if (!meta) return null;
       const rows = (await DB.prepare('SELECT data FROM blobs WHERE key=? ORDER BY idx').bind(key).all()).results;
@@ -110,6 +113,13 @@ export default {
     const p = url.pathname;
     try {
       if (p.startsWith('/api/')) return await api(req, env, url, p);
+      if (p === '/rk2/ship.js') {
+        if (!memberTools(await userOf(req, env))) return bad('未开通会员功能', 403);
+        const res = await env.ASSETS.fetch(req);
+        const out = new Response(res.body, res);
+        out.headers.set('Cache-Control', 'private, no-store');
+        return out;
+      }
       if (p.startsWith('/m/')) {                 // 三维模型代码：必须登录才能取（图纸保密）
         const u = await userOf(req, env);
         if (!u) return new Response('请先登录', { status: 401 });
@@ -128,6 +138,7 @@ async function api(req, env, url, p) {
   if (p === '/api/login' && M === 'POST') return login(req, env);
   if (p === '/api/ping') return J({ ok: true, ts: now() });
   if (p === '/api/node/register' && M === 'POST') return nodeRegister(req, env);
+  if (p === '/api/local' && M === 'GET') return localLogin(req, env, url);
   // ---- 车间后端(node)专用 ----
   if (p.startsWith('/api/node/')) {
     const n = await nodeOf(req, env);
@@ -139,6 +150,7 @@ async function api(req, env, url, p) {
   const u = await userOf(req, env);
   if (!u) return bad('请先登录', 401);
   if (u.lan && M !== 'GET' && p !== '/api/login') return bad('局域网访客只能查看；要修改请先登录', 403);
+  if (p === '/api/model-share' || p === '/api/model-share/identity') return modelPublisher(req, env, u);
   if (p === '/api/perms') return J({ perms: PERMS, tpl: PERM_TPL, roles: ROLES });
   if (p.startsWith('/api/ag/')) return agProxy(req, env, u, url, p, M);
   if (p === '/api/logout' && M === 'POST') { const c = req.headers.get('cookie') || ''; const t = (c.match(/(?:^|; )sid=([^;]+)/) || [])[1]; if (t) await env.DB.prepare('DELETE FROM sessions WHERE h=?').bind(await sha256hex(t)).run(); return J({ ok: true }, 200, { 'set-cookie': 'sid=; Path=/; Max-Age=0' }); }
@@ -154,7 +166,14 @@ async function api(req, env, url, p) {
   if (p === '/api/trades' && M === 'GET') return J({ trades: (await env.DB.prepare('SELECT * FROM trades WHERE active=1 ORDER BY seq').all()).results });
   if (p === '/api/projects' && M === 'GET') return projectsList(env);
   if (p === '/api/list' && M === 'GET') return tradeList(env, u, url);
-  if (p === '/api/progress' && M === 'GET') return progress(env, url);
+  if (p === '/api/progress' && M === 'GET') {
+    if (!memberTools(u) && !url.searchParams.get('assembly')) return bad('未开通会员功能', 403);
+    return progress(env, url);
+  }
+  if (p === '/api/model-status' && M === 'GET') {
+    if (!url.searchParams.get('project')) return bad('缺项目号', 400);
+    return progress(env, url, true);
+  }
   if (p === '/api/dashboard' && M === 'GET') { if (!canSee(u)) return bad('无权限', 403); return dashboard(env); }
   if (p === '/api/stats/monthly' && M === 'GET') return statsMonthly(env, u, url);
   let m;
@@ -178,7 +197,11 @@ async function api(req, env, url, p) {
   if (p === '/api/laser' && M === 'GET') return laserList(env, u);
   if (p === '/api/nesting' && M === 'GET') return nesting(env, u, url);
   if (p === '/api/shipping' && M === 'GET') { if (!canSee(u)) return bad('无权限', 403); return shipping(env, url); }
-  if (p === '/api/files' && M === 'GET') { if (!canSee(u)) return bad('无权限', 403); const px = url.searchParams.get('prefix') || ''; if (!/^(prod|cls|nest|step|orig)\//.test(px)) return bad('prefix 不对'); return J({ files: (await env.DB.prepare('SELECT key,name,size,created,kind FROM files WHERE key LIKE ? ORDER BY key').bind(px + '%').all()).results }); }
+  if (p === '/api/files' && M === 'GET') { if (!canSee(u)) return bad('无权限', 403); const px = url.searchParams.get('prefix') || ''; if (!/^(prod|cls|nest|step|orig)\//.test(px)) return bad('prefix 不对'); 
+    const rows=(await env.DB.prepare('SELECT key,name,size,created,kind FROM files WHERE key LIKE ? ORDER BY key').bind(px+'%').all()).results;
+    const retired = new Set((await env.DB.prepare("SELECT part_no FROM parts WHERE spec LIKE '冷拉扁钢 %锯床 %' AND route LIKE '%\"SAW\"%'").all()).results.map(x=>x.part_no));
+    return J({files:rows.filter(f=>!retired.has(cutPart(f.key)))});
+  }
   if (p === '/api/part3d' && M === 'GET') {       // 三视图相交法生成的零件实体（通过自动验收的才有）
     const r = await env.DB.prepare('SELECT p.part_no, pr.code pc FROM parts p JOIN projects pr ON pr.id=p.project_id WHERE p.id=?').bind(+url.searchParams.get('part')).first();
     const o = r && await env.FILES.get(`p3d/${r.pc}/${r.part_no}.json`); return J(o ? parse(await o.text(), null) || {} : {});
@@ -186,12 +209,12 @@ async function api(req, env, url, p) {
   // ---------- 待办（审图沟通/缺图/各部门事项）：设计师勾"解决了"，后台自动更新；每日工作汇报 ----------
   if (p === '/api/todos' && M === 'GET') {
     if (u.role === 'worker') return bad('无权限', 403);
-    const pc = (url.searchParams.get('project') || 'CAB210').replace(/[^A-Za-z0-9_-]/g, ''); const o = await env.FILES.get(`todo/${pc}.json`);
+    const pc = (url.searchParams.get('project') || 'DEMO1').replace(/[^A-Za-z0-9_-]/g, ''); const o = await env.FILES.get(`todo/${pc}.json`);
     return J({ items: o ? parse(await o.text(), []) : [] });
   }
   if (p === '/api/todos' && M === 'POST') {
     if (!['admin', 'manager', 'tech', 'boss'].includes(u.role)) return bad('无权限', 403);
-    const b = await req.json(); const pc = String(b.project || 'CAB210').replace(/[^A-Za-z0-9_-]/g, ''); const key = `todo/${pc}.json`;
+    const b = await req.json(); const pc = String(b.project || 'DEMO1').replace(/[^A-Za-z0-9_-]/g, ''); const key = `todo/${pc}.json`;
     const o = await env.FILES.get(key); const list = o ? parse(await o.text(), []) : [];
     if (b.add) { const t = b.add; list.push({ id: 'T' + Date.now().toString(36) + Math.floor(Math.random() * 99), kind: t.kind || 'comm', dept: t.dept || '设计', text: String(t.text || '').slice(0, 300), drawing_no: t.drawing_no || '', ask: t.ask || '', done: false, created: now(), by: u.name }); }
     else if (b.id) { const it = list.find((x) => x.id === b.id); if (!it) return bad('没有这条'); if (b.done !== undefined) { it.done = !!b.done; it.done_by = b.done ? u.name : null; it.done_ts = b.done ? now() : null; } if (b.note !== undefined) it.note = String(b.note).slice(0, 300); if (b.file) it.file = b.file; }
@@ -232,11 +255,24 @@ async function api(req, env, url, p) {
   }
   if (p === '/api/files' && M === 'DELETE') { if (!isAdmin(u)) return bad('无权限', 403); const k = url.searchParams.get('key') || ''; if (!/^(prod|cls|nest|step|orig|thumb|p3d|mz)\//.test(k)) return bad('key 不对'); await env.DB.batch([env.DB.prepare('DELETE FROM blobs WHERE key=?').bind(k), env.DB.prepare('DELETE FROM blob_meta WHERE key=?').bind(k), env.DB.prepare('DELETE FROM files WHERE key=?').bind(k)]); return J({ ok: true }); }
   if (p === '/api/projstats' && M === 'GET') { if (!canSee(u)) return bad('无权限', 403); return projStats(env, url.searchParams.get('project')); }
-  if (p.startsWith('/api/stock')) return stockApi(req, env, u, url, p, M);
+  if (p.startsWith('/api/stock')) {
+    if (!memberTools(u)) return bad('未开通会员功能', 403);
+    return stockApi(req, env, u, url, p, M);
+  }
+  if (p === '/api/buy/available' && M === 'GET') {
+    // 请购只读计算缺口所需字段，不提供库存日志、位置和管理操作。
+    await ensureStock(env);
+    const items = (await env.DB.prepare('SELECT type,grade,spec,L,W,qty FROM stock WHERE qty>0 ORDER BY type, grade, spec, L DESC').all()).results;
+    return J({ items });
+  }
+  if (p === '/api/inspection') return inspectionApi(req,env,u,url,M);
   if (p.startsWith('/api/issues')) return issuesApi(req, env, u, url, p, M);
   if (p.startsWith('/api/svc/')) {               // 本机服务：拍照识别(OCR)、新建项目导入 —— 转给 127.0.0.1:8791/svc/*
     const sub = p.slice(5); const write = M !== 'GET';
-    if (write && sub.startsWith('svc/proj/') && !(['admin', 'manager', 'tech'].includes(u.role))) return bad('只有技术员/管理员能新建项目', 403);
+    if (sub.startsWith('svc/proj/')) {
+      if (!['admin', 'manager', 'tech'].includes(u.role)) return bad('只有技术员或管理员能查看导入批次', 403);
+      if (!write && !['svc/proj/status','svc/proj/list','svc/proj/capabilities'].includes(sub)) return bad('请从导入窗口提交', 405);
+    }
     if (write && sub === 'svc/ocr' && !(canStock(u) || ['admin', 'manager', 'tech'].includes(u.role))) return bad('无权限', 403);
     let r; try { r = await fetch('http://127.0.0.1:8791/' + sub + url.search, { method: M, body: write ? await req.arrayBuffer() : undefined }); } catch (e) { return bad('本机服务没有启动（重新打开「AI生产系统」桌面图标即可）', 503); }
     return new Response(r.body, { status: r.status, headers: { 'content-type': r.headers.get('content-type') || 'application/json', 'cache-control': 'no-store' } });
@@ -266,7 +302,7 @@ async function api(req, env, url, p) {
   if ((m = p.match(/^\/api\/jobs\/(\d+)\/resolve$/)) && M === 'POST') { if (!isAdmin(u)) return bad('无权限', 403); return jobResolve(req, env, u, +m[1]); }
 
   if (!isMgr(u)) return bad('无权限', 403);
-  if (p === '/api/users' && M === 'GET') return J({ users: (await env.DB.prepare('SELECT id,username,name,role,trades,active,must_change,last_login,perms,dept,title,phone,emp_no FROM users ORDER BY id').all()).results.map((x) => ({ ...x, trades: parse(x.trades, []), perms: permsOf(x), custom_perms: Array.isArray(parse(x.perms, null)) })) });
+  if (p === '/api/users' && M === 'GET') return J({ users: (await env.DB.prepare('SELECT id,username,name,role,trades,active,must_change,last_login,perms,dept,title,phone,emp_no,member_tools FROM users ORDER BY id').all()).results.map((x) => ({ ...x, trades: parse(x.trades, []), perms: permsOf(x), custom_perms: Array.isArray(parse(x.perms, null)) })) });
   if (p === '/api/users' && M === 'POST') return userCreate(req, env, u);
   if (p === '/api/users/batch' && M === 'POST') return usersBatch(req, env, u);
   if ((m = p.match(/^\/api\/users\/(\d+)$/)) && M === 'PATCH') return userPatch(req, env, u, +m[1]);
@@ -305,6 +341,17 @@ async function login(req, env) {
   return J({ user: pubUser(u), token: b.token ? tok : undefined }, 200, { 'set-cookie': `sid=${tok}; Path=/; Max-Age=${days * 86400}; HttpOnly;${new URL(req.url).protocol === 'https:' ? ' Secure;' : ''} SameSite=Lax` });
 }
 
+async function localLogin(req, env, url) {
+  const [h, exp] = String(await setting(env, 'local_code', '')).split('|'); const code = url.searchParams.get('c') || '';
+  if (!h || !code || (await sha256hex(code)) !== h || +exp < now()) return bad('登录码无效或已过期，请重新双击启动图标', 401);
+  const used = await env.DB.prepare('DELETE FROM settings WHERE k=? AND v=?').bind('local_code', h + '|' + exp).run();   // 只能用一次
+  if (!used.meta || used.meta.changes !== 1) return bad('登录码已使用', 401);
+  const u = await env.DB.prepare('SELECT * FROM users WHERE role=? AND active=1 ORDER BY id LIMIT 1').bind('admin').first();
+  if (!u) return bad('还没有管理员账号', 404);
+  const tok = await newSession(env, u, req, SESSION_DAYS.default); await audit(env, u, 'local_login', '本机启动脚本');
+  return new Response(null, { status: 302, headers: { location: '/', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'set-cookie': `sid=${tok}; Path=/; Max-Age=${SESSION_DAYS.default * 86400}; HttpOnly; SameSite=Lax` } });
+}
+
 // ---------- 用户/工种/项目 管理 ----------
 const ROLES = ['admin', 'manager', 'boss', 'tech', 'buyer', 'store', 'qc', 'worker', 'screen'];
 async function userCreate(req, env, a) {
@@ -333,6 +380,11 @@ async function userPatch(req, env, a, id) {
   if (b.role !== undefined) { if (!ROLES.includes(b.role)) return bad('角色不对'); sets.push('role=?'); vals.push(b.role); }
   if (b.trades !== undefined) { sets.push('trades=?'); vals.push(JSON.stringify(b.trades)); }
   if (b.active !== undefined) { sets.push('active=?'); vals.push(b.active ? 1 : 0); }
+  if (b.member_tools !== undefined) {
+    if (!isAdmin(a)) return bad('仅管理员可开通或关闭会员功能', 403);
+    if (typeof b.member_tools !== 'boolean') return bad('会员开关无效', 400);
+    sets.push('member_tools=?'); vals.push(b.member_tools ? 1 : 0);
+  }
   if (b.perms !== undefined) { sets.push('perms=?'); vals.push(Array.isArray(b.perms) ? JSON.stringify(b.perms.filter((x) => PERMS.includes(x) && (isAdmin(a) || !['settings', 'users'].includes(x)))) : null); }
   for (const k of ['dept', 'title', 'phone', 'emp_no']) if (b[k] !== undefined) { sets.push(k + '=?'); vals.push(String(b[k]).slice(0, 30)); }
   if (b.reset_password) { newpw = genPw(); sets.push('pw=?', 'must_change=1'); vals.push(await hashPw(newpw)); }
@@ -590,7 +642,7 @@ async function myLogs(env, u, url) {
 }
 
 // ---------- 进度（三维模型/大屏/老板共用）----------
-async function progress(env, url) {
+async function progress(env, url, modelOnly = false) {
   const aid = url.searchParams.get('assembly'); const pcode = url.searchParams.get('project');
   let where = '1=1', vals = [];
   if (aid) { where = 'p.assembly_id=?'; vals = [aid]; } else if (pcode) { where = 'pr.code=?'; vals = [pcode]; }
@@ -608,6 +660,7 @@ async function progress(env, url) {
     for (const ref of String(x.model_ref || '').split(',').map((s) => s.trim()).filter(Boolean)) { const r = refs[ref] || (refs[ref] = { w: 0, s: 0, parts: [] }); r.w += x.w; r.s += x.w * frac; r.parts.push(x.id); }
     return x;
   });
+  if (modelOnly) return J({ parts: list.map(({part_no,frac,stage}) => ({part_no,frac,stage})) });
   const out = {}; for (const [k, r] of Object.entries(refs)) out[k] = { frac: r.w ? r.s / r.w : 0, parts: r.parts };
   return J({ pct: tw ? Math.round(1000 * dw / tw) / 10 : 0, parts: list, refs: out, ts: now() });
 }
@@ -660,16 +713,44 @@ async function statsMonthly(env, u, url) {
 }
 
 // ---------- 文件 ----------
+// 已退出下料的旧轮廓仅作归档，保留组焊图和带尺寸的制图 CAD。
+function cutPart(key) {
+  return /^prod\/[^/]+\/([^/]+?)(?:_[AB])?\.dxf$/i.exec(key)?.[1];
+}
+async function retiredCut(env,key) {
+  const part=cutPart(key);
+  if(!part || part.endsWith('_图'))return false;
+  return !!(await env.DB.prepare("SELECT id FROM parts WHERE part_no=? AND spec LIKE '冷拉扁钢 %锯床 %' AND route LIKE '%\"SAW\"%'").bind(part).first());
+}
 async function fileGet(env, u, url) {
   const key = url.searchParams.get('key'); if (!key) return bad('缺 key');
+  if (await retiredCut(env,key)) return bad('原切割轮廓已停用，请查看冷拉扁钢锯床下料图。',410);
   const f = await env.DB.prepare('SELECT * FROM files WHERE key=?').bind(key).first();
   if (!f) return bad('没有这个文件', 404);
   const trades = parse(u.trades, []);
   const ok = canSee(u) || u.role === 'worker' && (['drawing', 'model'].includes(f.kind) || (['dxf', 'laser_nc', 'laser_dxf', 'nest', 'orig'].includes(f.kind) && trades.includes('LASER')));
   if (!ok) return bad('无权限', 403);
+  if (url.searchParams.get('info')==='1') {
+    const meta=await env.FILES.head(key);
+    return J({available: !!meta && meta.size>0 && meta.size===f.size});
+  }
   const o = await env.FILES.get(key); if (!o) return bad('文件丢失', 404);
+  if (url.searchParams.get('inspection') === '1' && /^(prod|drawing)\/.+\.pdf$/i.test(key)) {
+    const data = await o.arrayBuffer();
+    return new Response(data, {headers:{'Content-Type':'application/pdf', 'Cache-Control':'private, no-store', 'X-Drawing-Digest':await drawingDigest(data)}});
+  }
+  const cad = /\.(?:dxf|dwg)$/i.test(key);
+  const expected = cad && url.searchParams.get('cutDigest');
+  let body = o.body;
+  if (expected) {
+    if (!/^[0-9a-f]{64}$/.test(expected)) return bad('无效的下料图版本', 400);
+    body = await o.arrayBuffer();
+    const value = await crypto.subtle.digest('SHA-256', body);
+    const current = Array.from(new Uint8Array(value), b => b.toString(16).padStart(2,'0')).join('');
+    if (current !== expected) return bad('下料图与本批核验版本不一致，请刷新复核', 409);
+  }
   const type = /\.pdf$/i.test(f.name || '') ? 'application/pdf' : /\.json$/i.test(f.name || '') ? 'application/json' : 'application/octet-stream';
-  return new Response(o.body, { headers: { 'content-type': type, 'content-disposition': `inline; filename*=UTF-8''${encodeURIComponent(f.name || 'file')}`, 'cache-control': 'private, max-age=300' } });
+  return new Response(body, { headers: { 'content-type': type, 'content-disposition': `inline; filename*=UTF-8''${encodeURIComponent(f.name || 'file')}`, 'cache-control': cad ? 'private, no-store' : 'private, max-age=300' } });
 }
 async function laserList(env, u) {
   if (!(canSee(u) || parse(u.trades, []).includes('LASER'))) return bad('无权限', 403);
@@ -736,6 +817,11 @@ async function nodeApi(req, env, url, p, n) {
     }
     return J({ job: job ? { ...job, payload: parse(job.payload, {}) } : null, playbook_version: pbver, server_ts: now() });
   }
+  if (p === '/api/node/local-code' && M === 'POST') {       // 本机启动脚本换取一次性登录码，60 秒内有效
+    const code = rnd(36);
+    await env.DB.prepare('INSERT OR REPLACE INTO settings(k,v) VALUES(?,?)').bind('local_code', (await sha256hex(code)) + '|' + (now() + 60)).run();
+    return J({ code });
+  }
   if (p === '/api/node/playbooks') return J({ playbooks: (await env.DB.prepare('SELECT name,text,updated FROM playbooks').all()).results });
   if ((m = p.match(/^\/api\/node\/jobs\/(\d+)\/update$/)) && M === 'POST') {
     const b = await req.json(); const id = +m[1];
@@ -744,7 +830,7 @@ async function nodeApi(req, env, url, p, n) {
     return J({ ok: true });
   }
   if (p === '/api/node/file' && M === 'GET') {
-    const key = url.searchParams.get('key'); const o = key && await env.FILES.get(key); if (!o) return bad('没有文件', 404);
+    const key = url.searchParams.get('key'); if (await retiredCut(env,key)) return bad('原切割轮廓已停用',410); const o = key && await env.FILES.get(key); if (!o) return bad('没有文件', 404);
     return new Response(o.body, { headers: { 'content-type': 'application/octet-stream' } });
   }
   if (p === '/api/node/put' && M === 'PUT') {
@@ -805,7 +891,13 @@ async function requisition(env, url) {
   const put = (cat, key, r, net, lossPct, note) => {
     let g = groups.get(cat + '|' + key); if (!g) { g = { cat, name: key, material: r.material || '', qty: 0, net: 0, loss: lossPct, from: [], note: note || '' }; groups.set(cat + '|' + key, g); }
     g.qty += r.qty; g.net += net; g.from.push(r.drawing_no || r.part_no);
-    if (cat === '板材') { const L = r.blank_l || r.dim_l, W = r.blank_w || r.dim_w; if (L && W) g.area = (g.area || 0) + L * W * r.qty; else g.noarea = (g.noarea || 0) + r.qty; }
+    if (cat === '板材') {
+      const L = r.blank_l || r.dim_l, W = r.blank_w || r.dim_w;
+      const bars = /^拼焊框 t[\d.]+ · A ([\d.]+)×([\d.]+)×2根 \+ B ([\d.]+)×([\d.]+)×2根$/.exec(r.spec || '');
+      if (bars) g.area = (g.area||0) + 2*(bars[1]*bars[2]+bars[3]*bars[4])*r.qty;
+      else if (L && W) g.area = (g.area || 0) + L * W * r.qty;
+      else g.noarea = (g.noarea || 0) + r.qty;
+    }
     if (cat === '型材' || cat === '圆钢/棒料') { const L = r.blank_l || r.dim_l; if (L) { g.pieces = g.pieces || []; g.pieces.push([r.drawing_no || r.part_no, L, r.qty]); } else g.nolen = (g.nolen || 0) + r.qty; }
     return g;
   };
@@ -815,6 +907,15 @@ async function requisition(env, url) {
     if (route.includes('GALV') && w) { galv += w; galvParts.push(r.drawing_no || r.part_no); }
     if (kind === 'assembly') continue;
     if (kind === 'standard' || kind === 'purchased') { put(kind === 'standard' ? '标准件' : '外购件', `${r.name}${r.spec ? ' ' + r.spec : ''}${r.drawing_no ? '（' + r.drawing_no + '）' : ''}`, r, w, 0, ''); continue; }
+    const bars = route.includes('SAW') && /^冷拉扁钢 (\d+)×(\d+) · 锯床 A (\d+)×2根 \+ B (\d+)×2根$/.exec(r.spec||'');
+    if (bars) {
+      const [,width,thickness,a,b]=bars;
+      for (const length of [+a,+b]) {
+        const strip={...r,qty:2*r.qty,blank_l:length,drawing_no:r.part_no};
+        put('型材',`冷拉扁钢 ${width}×${thickness} ${r.material || ''}`.trim(),strip,w*length/(+a + +b),cfg.loss_profile,'冷拉后锯床下料');
+      }
+      continue;
+    }
     const text = `${r.name}${r.spec || ''}${r.material || ''}`;
     const sec = section(text);
     if (sec && !/板/.test(r.name || '')) { const rd = /^圆钢/.test(sec); put(rd ? '圆钢/棒料' : '型材', `${sec} ${grade(text)}`.trim(), r, w, rd ? cfg.loss_round : cfg.loss_profile, '按定尺排料'); continue; }
@@ -1078,6 +1179,75 @@ async function stockApi(req, env, u, url, p, M) {
 }
 
 // ---------- 问题清单(v2)：静态问题列表 d/<项目>/issues.json + 这里存处理状态和设计师新增的问题 ----------
+// 检验气泡单独存档。每次保存追加一版，原 PDF、BOM、生产和报工数据均不改写。
+const inspectionSchema = `CREATE TABLE IF NOT EXISTS inspection_sheets (
+  code TEXT NOT NULL, part TEXT NOT NULL, file TEXT NOT NULL, digest TEXT NOT NULL,
+  batch TEXT NOT NULL, revision INTEGER NOT NULL, updated INTEGER NOT NULL,
+  editor INTEGER NOT NULL, sheet TEXT NOT NULL,
+  PRIMARY KEY(code,part,file,digest,batch,revision)
+)`;
+async function drawingDigest(bytes) {
+  const hash = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('');
+}
+function validInspection(s) {
+  const str = (v,n) => typeof v === 'string' && v.length <= n && !v.includes('\0');
+  if (!s || !str(s.inspector,50) || !str(s.date,10) || (s.date && !/^\d{4}-\d\d-\d\d$/.test(s.date))
+    || !Number.isSafeInteger(s.next) || s.next < 1 || !Array.isArray(s.items) || s.items.length > 500) return false;
+  const used = new Set();
+  for (const r of s.items) {
+    if (!r || !Number.isSafeInteger(r.no) || r.no < 1 || r.no >= s.next || used.has(r.no)
+      || !Number.isSafeInteger(r.page) || r.page < 1 || r.page > 10000
+      || ![r.x,r.y,r.bx,r.by].every(v => Number.isFinite(v) && v >= 0 && v <= 1)
+      || !str(r.name,80) || !str(r.tool,60) || !str(r.note,250) || !str(r.requirement,150)
+      || !['尺寸','符合性'].includes(r.type) || !['mm','°','μm'].includes(r.unit)
+      || !['','合格','不合格'].includes(r.manual)
+      || ![r.nominal,r.upper,r.lower,r.actual].every(v => str(v,24) && (!v || /^[+-]?(?:\d{1,12}(?:\.\d{0,6})?|\.\d{1,6})$/.test(v)))) return false;
+    used.add(r.no);
+  }
+  return true;
+}
+async function inspectionApi(req,env,u,url,M) {
+  const editable = !u.lan && ['admin','tech','manager','qc'].includes(u.role) && can(u,'issues') && can(u,'view_drawing');
+  if (!canSee(u) && !can(u,'view_drawing')) return bad('没有查看检验表的权限',403);
+  if (M !== 'GET' && (M !== 'POST' || !editable)) return bad('没有编辑检验表的权限',403);
+  const q = url.searchParams;
+  const code = q.get('code') || '', part = q.get('part'), file = q.get('file') || '', digest = q.get('digest') || '';
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(code) || part === null || part.length > 80 || !/^(?:\d+(?:\.\d+)*)?$/.test(part)
+      || file.length > 380 || !['prod/'+code+'/', 'drawing/'+code+'/'].some(prefix => file.startsWith(prefix))
+      || !/\.pdf$/i.test(file) || /[\\\0]|\.\./.test(file) || !/^[a-f0-9]{64}$/.test(digest)) return bad('图纸信息不完整');
+  const db = env.DB, key = [code,part,file,digest];
+  if (M === 'GET') {
+    const exists = await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='inspection_sheets'").first();
+    if (!exists) return J({ editable, batches:[], prior:false, record:null });
+    const batches = (await db.prepare(`SELECT batch,MAX(revision) AS revision,MAX(updated) AS updated FROM inspection_sheets
+      WHERE code=? AND part=? AND file=? AND digest=? GROUP BY batch ORDER BY updated DESC,batch`).bind(...key).all()).results;
+    const prior = !!(await db.prepare('SELECT 1 FROM inspection_sheets WHERE code=? AND part=? AND file=? AND digest<>? LIMIT 1').bind(...key).first());
+    const batch = q.get('batch') || batches[0]?.batch;
+    const row = batch && await db.prepare(`SELECT sheet,revision,updated,batch FROM inspection_sheets
+      WHERE code=? AND part=? AND file=? AND digest=? AND batch=? ORDER BY revision DESC LIMIT 1`).bind(...key,batch).first();
+    return J({ editable, batches, prior, record:row ? {...row, sheet:JSON.parse(row.sheet)} : null });
+  }
+  if (!/^application\/json\b/i.test(req.headers.get('Content-Type') || '')) return bad('检验表格式不正确',415);
+  if (Number(req.headers.get('content-length')) > 800000) return bad('检验表过大',413);
+  const body = await req.json().catch(()=>null);
+  if (!body || typeof body.batch !== 'string' || !body.batch.trim() || body.batch !== body.batch.trim() || body.batch.length > 60
+    || !Number.isSafeInteger(body.revision) || body.revision < 0 || !validInspection(body.sheet)) return bad('请检查批次、气泡位置与检验数据');
+  const sheet = JSON.stringify(body.sheet);
+  if (enc.encode(sheet).length > 750000) return bad('检验表过大',413);
+  const src = await env.FILES.get(file);
+  if (!src || await drawingDigest(await src.arrayBuffer()) !== digest) return bad('项目图纸已换版或停用，请先导出当前记录，再刷新核对',409);
+  await db.prepare(inspectionSchema).run();
+  const stamp = Date.now();
+  // 读版本与追加写在同一条 SQL，避免两台电脑相互覆盖。
+  const changed = await db.prepare(`INSERT OR IGNORE INTO inspection_sheets(code,part,file,digest,batch,revision,updated,editor,sheet)
+    SELECT ?,?,?,?,?,?,?,?,? WHERE COALESCE((SELECT MAX(revision) FROM inspection_sheets
+      WHERE code=? AND part=? AND file=? AND digest=? AND batch=?),0)=?`)
+    .bind(...key,body.batch,body.revision+1,stamp,u.id,sheet,...key,body.batch,body.revision).run();
+  if (!changed.meta.changes) return bad('该批次已有更新，请先导出当前记录，再刷新核对',409);
+  return J({revision:body.revision+1,updated:stamp});
+}
+
 let _issReady = false;
 async function issuesApi(req, env, u, url, p, M) {
   if (!_issReady) { await env.DB.batch([env.DB.prepare('CREATE TABLE IF NOT EXISTS issue_state(code TEXT, id TEXT, status TEXT, note TEXT, by TEXT, ts INTEGER, PRIMARY KEY(code,id))'), env.DB.prepare('CREATE TABLE IF NOT EXISTS issue_custom(id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT, path TEXT, no TEXT, title TEXT, text TEXT, by TEXT, ts INTEGER)')]); _issReady = true; }
@@ -1114,3 +1284,45 @@ async function equipApi(req, env, u, url, p, M) {
   if (b.id) { await env.DB.prepare('UPDATE equipment SET kind=?,name=?,brand=?,model=?,params=?,qty=?,note=?,ocr=?,updated=?,by=? WHERE id=?').bind(...v, +b.id).run(); return J({ ok: true, id: +b.id }); }
   const r = await env.DB.prepare('INSERT INTO equipment(kind,name,brand,model,params,qty,note,ocr,updated,by) VALUES(?,?,?,?,?,?,?,?,?,?)').bind(...v).run(); return J({ ok: true, id: r.meta.last_row_id });
 }
+
+// Private model publisher. The independent reader only has the verification key.
+async function modelPublisher(req, env, user) {
+  const no = (s,status=403)=>J({error:s},status,{'Cache-Control':'no-store'});
+  const target = 'https://model.yamaxun.ccwu.cc';
+  const incoming = new URL(req.url);
+  if (user.role !== 'admin' || user.lan || req.method !== 'POST') return no('请在生产系统使用管理员身份分享');
+  if (req.headers.get('Origin') !== incoming.origin || req.headers.get('X-Model-View') !== '1'
+      || (req.headers.get('Sec-Fetch-Site')||'same-origin')!=='same-origin'
+      || !['127.0.0.1','localhost','[::1]'].includes(incoming.hostname) && incoming.protocol!=='https:' && !req.headers.has('cookie')) return no('请在本机或已登录的生产系统内分享');
+  const identity = incoming.pathname === '/api/model-share/identity';
+  if (!identity && (req.headers.get('Content-Type')!=='application/octet-stream' || !/^[1-9]\d{0,7}$/.test(req.headers.get('Content-Length')||'') || Number(req.headers.get('Content-Length'))>4194304)) return no('模型分段过大',413);
+  try {
+    const c = crypto.subtle;
+    const getKey=()=>env.DB.prepare('SELECT priv,pub FROM view_signer WHERE id=1').first();
+    if (identity) {
+      await env.DB.prepare('CREATE TABLE IF NOT EXISTS view_signer(id INTEGER PRIMARY KEY, priv TEXT NOT NULL, pub TEXT NOT NULL)').run();
+      if (!(await getKey())) {
+        const k = await c.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
+        await env.DB.prepare('INSERT OR IGNORE INTO view_signer(id,priv,pub) VALUES(1,?,?)').bind(b64(await c.exportKey('pkcs8',k.privateKey)),b64(await c.exportKey('spki',k.publicKey))).run();
+      }
+      return J({pub:(await getKey()).pub},200,{'Cache-Control':'no-store'});
+    }
+    const config=await getKey();
+    if(!config)return no('尚未设置分享签名',503);
+    const key=await c.importKey('pkcs8',unb64(config.priv),{name:'ECDSA',namedCurve:'P-256'},false,['sign']);
+    const bytes=await req.arrayBuffer();
+    if (!bytes.byteLength||bytes.byteLength>4194304) return no('模型为空或分段过大',413);
+    const token=crypto.getRandomValues(new Uint8Array(32)),iv=crypto.getRandomValues(new Uint8Array(12));
+    const cipher=await c.importKey('raw',token,'AES-GCM',false,['encrypt']);
+    const encData=await c.encrypt({name:'AES-GCM',iv},cipher,bytes);
+    const body=new Uint8Array(12+encData.byteLength);body.set(iv);body.set(new Uint8Array(encData),12);
+    const hex=async buf=>[...new Uint8Array(await c.digest('SHA-256',buf))].map(v=>v.toString(16).padStart(2,'0')).join('');
+    const id=await hex(token), tick=String(Date.now()/1000|0);
+    const payload=new TextEncoder().encode(['model-v1',id,tick,await hex(body)].join('\n'));
+    const sig=b64(await c.sign({name:'ECDSA',hash:'SHA-256'},key,payload));
+    const result=await fetch(target+'/blob/'+id,{method:'PUT',redirect:'manual',headers:{'X-View-Time':tick,'X-View-Sig':sig,'Content-Type':'application/octet-stream'},body});
+    if (result.status!==201 || result.headers.get('X-View-Id')!==id) return no('分享服务暂时不可用（'+result.status+'）',502);
+    return J({key:b64(token).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''),exp:Number(tick)+604800},200,{'Cache-Control':'no-store'});
+  } catch (_) {return no('无法连接独立分享服务，请稍后重试',502);}
+}
+

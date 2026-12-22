@@ -116,7 +116,7 @@ def unf2(s, L, t):
 SOL = {}
 def unf_sec(p, L, t):
     """折弯件展开宽度：垂直于不折方向切 9 刀，截面周长 ≈ 2×中性层长 + 2t，取最大(避开开孔处)"""
-    k = (p['name'], round(L));
+    k = (p['name'], round(L)); 
     if k in SOL: return SOL[k]
     from OCP.Bnd import Bnd_OBB
     from OCP.BRepBndLib import BRepBndLib

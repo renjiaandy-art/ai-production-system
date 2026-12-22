@@ -1,6 +1,6 @@
 """AI生产系统 · 超宽板拆分（工程师 2026-12-07：超过 2 m 要拆，以折弯处为接点，从中间向两边拆，每块 ≤2 m）
 split_cuts(bend_positions, L)  → 切口位置（都在折弯线上）
-split_dxf(dxf_in, cuts, out_fmt) → 每块一个 DXF（CUT 外形/孔/开口，BEND 剩下的折弯线），返回 [(文件, 块宽, 块内折弯序号列表)]
+split_dxf(dxf_in, cuts, out_fmt) → 每块一个 DXF（仅外形、孔和开口，折弯记录独立保存），返回 [(文件, 块宽, 块内折弯序号列表)]
 process.json 可写 "split": {"1.1": [切口位置...]} 人工指定（覆盖自动）"""
 import ezdxf
 from shapely.geometry import box, Polygon, LineString
@@ -35,13 +35,18 @@ def side_cuts(Bs, maxw):
 
 def split_dxf(F, cuts, kind, out_paths):
     """F = asm3d.read_flat 结果(已平移到原点)；kind 'v' 折弯线竖直(沿 x 切) / 'h'；out_paths 每块输出文件"""
+    from cut_output import save_cut, require
     poly = F['poly']; x0, y0, x1, y1 = poly.bounds; L = (x1 if kind == 'v' else y1)
+    require(len(out_paths) == len(cuts)+1 and list(cuts)==sorted(set(cuts)) and all(0<v<L for v in cuts),'分片位置或数量有误')
+    for cx,cy,r in F['circles']:
+        require(all(abs((cx if kind=='v' else cy)-p)>r for p in cuts),'拼缝穿过或接触实切孔')
     edges = [0.0] + list(cuts) + [L]; res = []
     for n, (a, b) in enumerate(zip(edges, edges[1:])):
         cl = box(a, y0 - 1, b, y1 + 1) if kind == 'v' else box(x0 - 1, a, x1 + 1, b)
         pc = poly.intersection(cl)
-        if pc.geom_type != 'Polygon': pc = max(getattr(pc, 'geoms', [pc]), key=lambda g: g.area)
-        d = ezdxf.new('R2010'); ms = d.modelspace(); d.layers.add('CUT', color=7); d.layers.add('BEND', color=1)
+        require(pc.geom_type == 'Polygon' and not pc.is_empty, '分片产生多个不相连区域，禁止丢弃小块')
+        from cut_scale import new_cut_drawing
+        d = new_cut_drawing(); ms = d.modelspace(); d.layers.add('CUT', color=7); d.layers.add('BEND', color=1)
         sh = (lambda x, y: (x - a, y)) if kind == 'v' else (lambda x, y: (x, y - a))
         ms.add_lwpolyline([sh(*p) for p in pc.exterior.coords], close=True, dxfattribs={'layer': 'CUT'})
         for it in pc.interiors: ms.add_lwpolyline([sh(*p) for p in it.coords], close=True, dxfattribs={'layer': 'CUT'})
@@ -54,7 +59,8 @@ def split_dxf(F, cuts, kind, out_paths):
                 idx.append(i)
                 if kind == 'v': ms.add_line(sh(p, y0), sh(p, y1), dxfattribs={'layer': 'BEND'})
                 else: ms.add_line(sh(x0, p), sh(x1, p), dxfattribs={'layer': 'BEND'})
-        d.saveas(out_paths[n]); res.append((out_paths[n], b - a, idx))
+        save_cut(d, out_paths[n], [b-a, pc.bounds[3]-pc.bounds[1] if kind=='v' else pc.bounds[2]-pc.bounds[0]])
+        res.append((out_paths[n], b - a, idx))
     return res
 
 def flat_cuts(F, maxw=SPLIT_MAX, clear=10.0, frm='bottom'):

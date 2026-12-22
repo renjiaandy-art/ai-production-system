@@ -96,8 +96,13 @@ body.print .sheet{width:100%;height:auto;aspect-ratio:297/210}body.print .pcard{
 .mask{position:fixed;inset:0;background:rgba(10,14,22,.5);z-index:120;display:flex;align-items:center;justify-content:center}.box{background:#fff;border-radius:12px;padding:16px 18px;width:min(460px,94vw);max-height:90vh;overflow:auto}.box h3{margin:0 0 10px}.box label{display:flex;align-items:center;gap:10px;margin:7px 0;font-size:13px}.box label input,.box label select{flex:1;font:inherit;padding:5px 8px;border:1px solid var(--ln);border-radius:6px}.box .row{display:flex;gap:8px;margin-top:12px}
 .reqform .rqh{display:flex;justify-content:space-between;margin:8px 0}.reqform .grid th,.reqform .grid td{border:1px solid #333;padding:4px 6px}.sg2{width:100%;margin-top:18px}.sg2 td{padding:10px 0;width:25%}
 .tb3 button.hot{background:#2f6fe4;border-color:#2f6fe4;color:#fff}
-.expm{position:absolute;left:0;top:34px;width:min(440px,92vw);background:#fff;color:var(--ink);border-radius:10px;box-shadow:0 12px 36px rgba(0,0,0,.4);padding:6px;z-index:20;pointer-events:auto}.expm .eh{padding:6px 10px 8px;font-weight:600;border-bottom:1px solid var(--ln);margin-bottom:4px}.expm .eh small{display:block;font-weight:400;color:var(--mu);font-size:11.5px}
-.expm a{display:flex;flex-direction:column;padding:7px 10px;border-radius:7px;cursor:pointer;color:var(--ink)}.expm a:hover{background:var(--ac2)}.expm a span{font-size:12px;color:var(--mu)}
+.tb3 #exp3:disabled{cursor:default;opacity:.55}
+.expm{position:fixed;width:min(392px,calc(100vw - 16px));overflow:auto;overscroll-behavior:contain;background:#fff;color:var(--ink);border:1px solid var(--ln);border-radius:10px;box-shadow:0 12px 36px rgba(0,0,0,.32);padding:6px;z-index:120;overflow-wrap:anywhere}
+.expm .eh{padding:6px 10px 8px;font-weight:600;border-bottom:1px solid var(--ln);margin-bottom:4px}
+.expm small,.expm button span{display:block;font-size:12px;color:var(--mu);font-weight:400}
+.expm>small{border-top:1px solid var(--ln);padding:7px 10px 3px;margin-top:4px}
+.expm button{display:block;width:100%;padding:6px 10px;border-radius:7px;text-align:left;color:var(--ink);background:none;border:0;font:inherit;cursor:pointer}
+.expm button:hover,.expm button:focus-visible{background:var(--ac2)}
 .toast{position:fixed;left:50%;bottom:30px;transform:translateX(-50%);background:rgba(15,23,36,.92);color:#fff;padding:10px 18px;border-radius:8px;z-index:200;font-size:13px}
 .ovbar{position:absolute;left:8px;right:8px;bottom:34px;display:none;flex-wrap:wrap;align-items:center;gap:6px;background:rgba(60,42,10,.88);color:#ffe2b0;padding:6px 10px;border-radius:7px;font-size:12px;z-index:6}.ovbar span{flex:1;min-width:200px}.ovbar button{background:#fff;color:#4a3410;border:0;border-radius:5px;padding:3px 9px;font-size:12px}.ovbar button.hot{background:#2f6fe4;color:#fff}
 .tr .hov{font-style:normal;font-size:10px;color:#b86e00;border:1px solid #f0c890;border-radius:3px;padding:0 2px;margin-left:4px}
@@ -181,3 +186,14 @@ body.print .sheet{width:100%;height:auto;aspect-ratio:297/210}body.print .pcard{
 @media (max-width:700px){#revbar b{max-width:60vw}}
 
 .hfx{font-style:normal;font-size:10.5px;background:#f59e0b;color:#fff;border-radius:3px;padding:0 3px;margin-left:4px;cursor:help}
+
+/* 仅分享可见网格，客户页面不加载生产系统资源 */
+.tb3 #share3{background:#11645f;border-color:#30938a;color:#fff;font-weight:600;min-width:52px}
+.tb3 #share3:hover{background:#16847a}.tb3 #share3:disabled{opacity:.5;cursor:default}
+.modelShare{box-sizing:border-box;position:fixed;inset:0;margin:auto;width:min(442px,92vw);max-height:90vh;border:1px solid #d9e4ec;color:#1c3046;border-radius:16px;background:#fff;padding:22px 24px;box-shadow:0 18px 70px #07132642;font-size:14px;line-height:1.65}
+.modelShare::backdrop{background:#091b306e}.modelShare h3{font-size:18px;margin:0 0 10px}
+.modelShare .end{position:absolute;right:13px;top:12px;color:#526679;border:none;background:none;font-size:23px;cursor:pointer;line-height:25px}
+.modelShare .selection{display:block;color:#30445a;overflow-wrap:anywhere}.modelShare .desc{color:#516477;margin:8px 0}
+.modelShare .msg{color:#08665b;font-weight:600;margin:13px 0 8px}.modelShare .warn{color:#b3481e}
+.modelShare .result:not([hidden]){display:flex;gap:8px}.modelShare input{flex:1;min-width:0;padding:8px;border-radius:6px;background:#f5f8fa;color:#13395e;border:1px solid #cbdae4;font-size:14px}
+.modelShare .copy{border:0;border-radius:7px;background:#0a7166;color:white;cursor:pointer;padding:9px 12px;white-space:nowrap}.modelShare small{display:block;color:#66798a;font-size:12px;margin-top:14px}

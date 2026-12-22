@@ -202,7 +202,7 @@ def main(src):
     import_check.start()
     src = os.path.abspath(src)
     m = re.search(r'(100\d{7})-([A-Z])', os.path.basename(src))
-    if not m: raise ValueError('塔臂目录名应包含项目代号和版次，例如 1000000001-G')
+    if not m: raise ValueError('塔臂目录名应包含项目代号和版次，例如 1000000067-A')
     code, rev = m.group(1), m.group(2)
     if os.environ.get('RK_STAGE_ONLY') != '1':
         import rkpipe
@@ -221,7 +221,8 @@ def main(src):
         if pno_ in dxfs or g_.get('type') != 'box': continue
         f_ = '%s/projects/_cfg/tb_dxf/%s--T=%gMM(系统按零件图补).dxf' % (RKM, pno_, g_['t'])
         if not os.path.exists(f_):
-            import ezdxf; os.makedirs(os.path.dirname(f_), exist_ok=True); d_ = ezdxf.new(units=4); m_ = d_.modelspace()
+            from cut_scale import new_cut_drawing
+            os.makedirs(os.path.dirname(f_), exist_ok=True); d_ = new_cut_drawing(); m_ = d_.modelspace()
             m_.add_lwpolyline([(0, 0), (g_['L'], 0), (g_['L'], g_['W']), (0, g_['W'])], close=True)
             for h_ in g_.get('holes') or []: m_.add_circle((h_['x'], h_['y']), h_['d'] / 2)
             d_.saveas(f_)
@@ -264,7 +265,7 @@ def main(src):
         sen = en.get(sno, ''); szh = ZH.get(sen, sen or sno)
         S = {'path': str(i), 'find': str(i), 'mcode': sno, 'code': sno, 'dno': sno, 'rev': srev, 'drev': srev, 'name': sen or sno, 'zh': szh, 'spec': '', 'qty': prs[0]['sub_qty'],
              'L': 0, 'W': 0, 'H': 0, 'proc': '', 'cls': 'drawing', 'remark': '', 'uom': 'ST', 'kids': [],
-             'route': ['WELD', 'GRIND', 'BLAST'] + (['BORE', 'CLEAN'] if post.get(sno) else []) + ['PAINT', 'QC']}
+             'route': ['WELD', 'GRIND', 'BLAST'] + (['BORE', 'CLEAN'] if post.get(sno) else []) + ['PAINT', 'QC']}   # RJ 12-14：镗孔后不再二次喷砂，改清洗除油+孔口防护
         if sfix: S['fix'] = sfix
         sub_list = parts_list(dwg[sno]) if sno in dwg else {}
         for j, r in enumerate(prs, 1):
@@ -278,17 +279,12 @@ def main(src):
             elif sub_list: iss(pno, '零件不在部件图明细栏', '明细表的部件 %s 有零件 %s，部件图明细栏里没有（可能是版本不同）。' % (sub, r['part']))
             tol = re.sub(r'^\s*\d+(\.\d+)?', '', str(r['length'] or '')).strip() if sec != 'plate' else ''   # 钢板的“下料长度”是 长*宽，不是公差
             dx = dxfs.get(pno); note = []; rfix = []
+            stock_ref = [L, W] if L and W else None
             if sec == 'plate':
                 if dx and dx['size'][0]:
-                    if not L: L, W = dx['size']; kg = L * W * H * RHO; note.append('下料尺寸取自切割DXF外形 %g×%g' % (L, W))
-                    else:
-                        lw = sorted([L, W], reverse=True); ds = dx['size']
-                        if abs(ds[0] - lw[0]) > 3 or abs(ds[1] - lw[1]) > 3:
-                            if lw[0] >= ds[0] - 0.5 and lw[1] >= ds[1] - 0.5:     # 尺寸不闭合(工程师 12-12)：明细表给的是下料建议，成品不得小于 DXF 外形
-                                note.append('尺寸不闭合：明细表下料建议 %g×%g，成品外形(DXF) %g×%g，下料不得小于成品' % (lw[0], lw[1], ds[0], ds[1]))
-                            else:                                              # 工程师 12-12：明细表错误，按图纸纠正，改了的位置做标记
-                                rfix += [['L', lw[0], ds[0], '明细表写 %s，按图纸/切割 DXF 外形纠正' % r['length']], ['W', lw[1], ds[1], '明细表写 %s，按图纸/切割 DXF 外形纠正' % r['length']]]
-                                L, W = ds; kg = L * W * H * RHO; note.append('明细表下料尺寸 %s 有误，已按图纸改为 %g×%g' % (r['length'], ds[0], ds[1]))
+                    # 禁止把待验证 DXF 外形反写为尺寸依据。
+                    if not stock_ref or sorted(stock_ref) != sorted(dx['size']):
+                        note.append('明细与图纸外形需复核，未自动覆盖原尺寸')
                     if dx['t'] and abs(dx['t'] - H) > 0.1: note.append('板厚按零件图 T=%g(DXF 文件名写 T%g，图纸经过审核、尺寸闭环，以图纸为准)' % (H, dx['t']))
                     if dx['mat'] and mat and dx['mat'] != mat and not mat.startswith(dx['mat']): iss(pno, '材质不一致：明细表 %s，DXF %s' % (mat, dx['mat']), 'DXF 文件名「%s」。' % dx['name'])
                 elif not L: iss(pno, '钢板没有下料尺寸也没有切割DXF', '明细表 %s %s 没写下料尺寸，资料里也没有这个件的 DXF。' % (pno, r['spec']))
@@ -311,7 +307,9 @@ def main(src):
             raw = {'path': '%d.%d.1' % (i, j), 'find': '1', 'mcode': '%s-M' % pno, 'name': r['spec'], 'zh': SEC_ZH.get(sec, '') + (size if sec != 'plate' else ' ' + size),
                    'spec': '%s,%s' % (SEC_ZH.get(sec, ''), mat), 'qty': 1, 'L': L, 'W': W if sec == 'plate' else 0, 'H': H if sec == 'plate' else 0,
                    'tw': round(kg, 3), 'uw': round(kg, 3), 'proc': '激光切割' if 'LASER' in route else '', 'cls': 'raw', 'remark': tol, 'uom': 'ST', 'sec': sec, 'size': size, 'kids': []}
-            if dx and sec == 'plate': raw['dxf'] = dx['name']
+            if dx and sec == 'plate':
+                raw['dxf'] = dx['name']
+                raw['stock_ref'] = stock_ref
             if rfix: raw['fix'] = rfix
             P = {'path': '%d.%d' % (i, j), 'find': r['find'] or str(j), 'mcode': pno, 'code': pno, 'dno': pno, 'rev': prev, 'drev': prev, 'name': pen or r['spec'], 'zh': pzh or SEC_ZH.get(sec, r['spec']),
                  'spec': '', 'qty': r['qty'], 'L': 0, 'W': 0, 'H': 0, 'tw': round(kg * r['qty'], 3), 'uw': round(kg, 3), 'proc': '', 'cls': 'drawing',
@@ -346,8 +344,24 @@ def main(src):
         for P in S['kids']:
             pn = '%s-%s-%s' % (code, S['code'], P['path']); raw = P['kids'][0]; dx = dxfs.get(P['code'])
             if raw['sec'] == 'plate' and dx:
-                shutil.copy(dx['f'], '%s/%s.dxf' % (PD, pn)); cut_sheet(dx['f'], '%s/%s.pdf' % (PD, pn), P, raw, S, code); shutil.copy(dx['f'], '%s/out/dxf/%s' % (R, dx['name'].rsplit('.', 1)[0] + '.DXF'))
-                prod[pn] = {'files': [{'f': pn, 'label': '切割图 %s' % raw['size'], 'qty': P['qty'], 'scale': '', 'size': '', 'cut': True}], 'kind': 'plate', 'notes': ['客户切割 DXF：' + dx['name'] + ('(本订单资料里没有，借用 %s 同零件号的)' % dx['borrowed'] if dx.get('borrowed') else '')], 'warn': [], 'src': dx['name'], 'v': 1}
+                import ezdxf
+                from cut_output import save_cut, digest
+                output_dxf = '%s/%s.dxf' % (PD, pn)
+                try:
+                    if not raw.get('stock_ref'):
+                        raise ValueError('缺独立的下料尺寸依据')
+                    save_cut(ezdxf.readfile(dx['f']), output_dxf, raw['stock_ref'], external=True)
+                except Exception as exc:
+                    issue = pn+' 下料 DXF 待核，未进入下料包 '+str(exc)[:220]
+                    reviews = os.path.join(R, 'source-review.json')
+                    prior = json.load(open(reviews)) if os.path.exists(reviews) else []
+                    with open(reviews,'w') as review:
+                        json.dump(list(dict.fromkeys(prior+[issue])),review,ensure_ascii=False)
+                    iss(P['code'], '下料 DXF 待核，未进入下料包', str(exc)[:220])
+                    continue
+                cut_sheet(dx['f'], '%s/%s.pdf' % (PD, pn), P, raw, S, code)
+                shutil.copy(output_dxf, '%s/out/dxf/%s' % (R, dx['name'].rsplit('.', 1)[0] + '.DXF'))
+                prod[pn] = {'files': [{'f': pn, 'label': '切割图 %s' % raw['size'], 'cutSize': raw['stock_ref'], 'cutName': dx['name'].rsplit('.', 1)[0]+'.DXF', 'cutDigest': digest(output_dxf), 'qty': P['qty'], 'scale': '', 'size': '', 'cut': True}], 'kind': 'plate', 'notes': ['客户切割 DXF：' + dx['name'] + ('(本订单资料里没有，借用 %s 同零件号的)' % dx['borrowed'] if dx.get('borrowed') else '')], 'warn': [], 'src': dx['name'], 'v': 1}
                 g = LIB.get(P['code'], {})
                 if (g.get('type') == 'sheet' or g.get('bore') or g.get('cuts') or g.get('hole_cone')) and P['code'] in dwg:   # 折弯件/机加工件：第二页附客户零件图(折弯、镗孔、倒角按原图)
                     import sxdraw; sxdraw.own_copy(dwg[P['code']], '%s/%s-2.pdf' % (PD, pn), code, S['code'], P['qty'])   # 一项目一号
@@ -377,10 +391,7 @@ def main(src):
            'blank': [P['kids'][0]['L'], P['kids'][0]['W']], 'mat': P['kids'][0]['spec'].split(',')[-1], 'dxf': P['kids'][0].get('dxf', ''), 'kg': P['uw']}
           for S in root['kids'] for P in S['kids'] if P['kids'][0]['sec'] == 'plate']
     json.dump(pl, open(out + '/plates.json', 'w'), ensure_ascii=False, indent=0)
-    with zipfile.ZipFile('%s/%s_下料图DXF.zip' % (out, code), 'w', zipfile.ZIP_DEFLATED) as z:
-        for f in sorted(glob.glob(R + '/out/dxf/*.DXF')): z.write(f, os.path.basename(f))
-    try: sh([PY, 'export_all.py', code])
-    except SystemExit as e: print('跳过 一键导出', e)
+    sh([PY, 'export_all.py', code])
     print('准备区生成完成',code,name)
 
 if __name__ == '__main__': main(*sys.argv[1:])

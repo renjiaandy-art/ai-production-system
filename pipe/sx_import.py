@@ -1,4 +1,4 @@
-"""AI生产系统 · 茵梦达(三鑫)项目一键导入（本机离线）
+"""AI生产系统 · PL 清单项目一键导入（本机离线）
 用法: python3 sx_import.py <项目资料目录(含 *-PL-*.xls 和图纸 PDF/TIF/STP)> [项目代号]
 流程: PL BOM → BOM 树(有层级) → 车间清单+工艺 → 原图入系统 → 系统数据(book/geo/inst) → 黑湖 BOM + 下料图清单 → 导入
 先在 jobs/<批次>/build/projects/<代号> 生成检查单。通过后从网页最近批次确认入库。"""
@@ -53,7 +53,7 @@ def main(src, code=None, family=None):
         for k in node.get('kids', []): put_dw(k)
     put_dw(root)
     sh([PY, 'to_mes.py', code], env)
-    HM = RKM + '/projects/histmatch.json'; LIB = os.environ.get('SX_LIB', os.path.expanduser('~/mnt/sanxin/图纸库/00 西门子/2026'))
+    HM = RKM + '/projects/histmatch.json'; LIB = os.environ.get('SX_LIB', os.path.expanduser('~/drawing-library'))
     stps = [str(stp)] if stp else []
     if stps: sh([PY, '-W', 'ignore', 'sx_step.py', code, stps[0]], env)      # 客户三维 → 平板件几何
     sh([PY, '-W', 'ignore', 'sx_dxf.py', code, HM, LIB], env)          # 下料图 + 生产图纸 + 零件三维
@@ -67,7 +67,7 @@ def main(src, code=None, family=None):
     for s in ('gen_issues.py', 'gen_bomxls.py'):
         try: sh([PY, s, code], env)
         except SystemExit as e: print('跳过', s, e)
-    # 三鑫专用输出：黑湖有层级 BOM + 下料图清单（按人工拆图命名规则）
+    # 工厂输出：黑湖有层级 BOM + 下料图清单（按人工拆图命名规则）
     out = '%s/mes/web/d/%s' % (R, code)
     heihu_bom.write(root, '%s/%s_黑湖BOM_有层级.xlsx' % (out, code))
     pl = [{'parent': par['code'], 'drawing': par.get('dno') or par['code'], 'rev': par.get('drev'), 'find': k['find'], 't': k['H'], 'qty_per_parent': k['qty'], 'qty_per_unit': q,
@@ -76,11 +76,15 @@ def main(src, code=None, family=None):
     for f in stps:
         if os.path.realpath(os.path.dirname(f)) != os.path.realpath(R+'/src'):
             shutil.copy(f, R+'/src/')
-    import zipfile                                                       # 全部下料图打包，车间一次下载
-    with zipfile.ZipFile('%s/%s_下料图DXF.zip' % (out, code), 'w', zipfile.ZIP_DEFLATED) as z:
-        for f in sorted(glob.glob(R + '/out/dxf/*.DXF')): z.write(f, os.path.basename(f))
-    try: sh([PY, 'export_all.py', code], env)                          # 一键导出：整个项目资料打成一个 zip(RJ 12-08)
-    except SystemExit as e: print('跳过 一键导出', e)
+    # 审批过的修订件也可能沿用旧格式，只转换本批输出副本。
+    from dxf2007 import normalize_output
+    for folder in (R + '/out/dxf', R + '/out/prod/' + code):
+        for f in glob.glob(folder + '/*'):
+            if f.lower().endswith('.dxf'):
+                normalize_output(f)
+    import site_rules
+    site_rules.hook('finish', code, R, None)
+    sh([PY, 'export_all.py', code], env)
     print('准备区生成完成',code,name)
 
 if __name__ == '__main__': main(*sys.argv[1:])

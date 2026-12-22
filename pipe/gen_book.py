@@ -212,4 +212,4 @@ if __name__ == '__main__':
     import import_check
     import_check.start()
     print('若单独更新目录，完成资料上传后运行 pipe/import_check.py 项目代号。')
-    for c in (sys.argv[1:] or ['CAB210', 'CAB360']): build(c)
+    for c in (sys.argv[1:] or ['DEMO1', 'DEMO2']): build(c)

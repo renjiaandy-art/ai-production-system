@@ -1,4 +1,4 @@
-"""荣凯 CAD 导出服务(本机 127.0.0.1:8791)：GET /cad?code=CAB360&p=1.2&fmt=step|igs → 按需生成真实 CAD 实体，带缓存（模型更新后自动失效）"""
+"""CAD 导出服务(本机 127.0.0.1:8791)：GET /cad?code=DEMO2&p=1.2&fmt=step|igs → 按需生成真实 CAD 实体，带缓存（模型更新后自动失效）"""
 import http.server, os, sys, urllib.parse, threading, json, time, shutil
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 os.environ.setdefault('RK_D', os.path.expanduser('~/AI生产系统/web/d'))

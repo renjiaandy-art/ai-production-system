@@ -92,6 +92,8 @@ def link_drawings(root, code):
     book = load(path,{})
     if book.get('code') != code or not isinstance(book.get('tree'),dict):
         return 0
+    if book.get('cutRelease') or (path.parent/'cut-release.json').exists():
+        return 0
     changes = 0
     for node in nodes(book['tree']):
         for f in (node.get('prod') or {}).get('files',[]):
@@ -168,6 +170,13 @@ def _scan(root, code, live):
     if book.get('code') != code or not book.get('tree'):
         missing.append('项目 BOM 目录缺失、损坏或代号不符，请先重建 book.json')
         return report
+    release = None
+    if book.get('cutRelease') or (live/'cut-release.json').exists():
+        from cut_release import checked_release
+        try:
+            release = checked_release(root, code, live, book)
+        except Exception as err:
+            missing.append('生产下发校验未通过 ' + str(err))
     geo = load(live/'geo.json') or {}
     mesh_data = load(live/'mesh.json') or {}
     mesh = mesh_data.get('parts', {})
@@ -214,12 +223,18 @@ def _scan(root, code, live):
         for item in issues:
             if isinstance(item, dict) and item.get('title'):
                 review.append('问题清单 · '+str(item['title']))
-    review.extend(load(root/'source-review.json',[]) or [])
+    for reason in load(root/'source-review.json',[]) or []:
+        (missing if '下料 DXF 待核' in reason else review).append(reason)
     if book.get('draft'):
         review.append('工艺路线含草稿，核对加工分类和进度页是否可用')
     for file in ['BOM_'+code+'.xlsx', code+'_黑湖BOM_有层级.xlsx', code+'_全部图纸.pdf', code+'_全部资料.zip']:
         if not has(live/file):
             missing.append('项目资料缺少 '+file)
+    try:
+        from hh_quality import check_export
+        check_export(live,code,archive=True)
+    except Exception as exc:
+        missing.append('黑湖和工序表未通过核对 '+str(exc)[:180])
     payload = load(root/'work'/(code+'_payloads.json')) or []
     all_rows = [r['part_no'] for a in payload for r in a.get('parts',[]) if r.get('part_no')]
     if len(all_rows)!=len(set(all_rows)):
@@ -364,9 +379,9 @@ def _scan(root, code, live):
                                 review.append(tag+'核对单页是否包含展开图 '+pdf)
                     except Exception:
                         errors.append('生产 PDF 无法读取 '+pdf)
-                if not file_ok(prod, stem+'_图.dxf'):
+                if (not release or book.get('cadSet')) and not file_ok(prod, stem+'_图.dxf'):
                     errors.append('缺制图 CAD '+stem+'_图.dxf')
-                elif not f.get('cad'):
+                elif (not release or book.get('cadSet')) and not f.get('cad'):
                     review.append(tag+'核对制图 CAD 下载入口 '+stem)
                 if f.get('developed') or '展开' in str(f.get('label','')):
                     developed = True
@@ -378,9 +393,11 @@ def _scan(root, code, live):
                         has_cut = True
                     else:
                         errors.append('缺下料 DXF '+stem)
-            if cutting and not has_cut:
+            if cutting and not has_cut and not (release and o.get('releaseExcluded')):
                 errors.append('无可用下料图')
-            if bend and not developed:
+            if bend and release and has_cut and not developed:
+                review.append(tag+'核对生产 PDF 的折弯方向、定位和展开尺寸')
+            elif bend and not developed:
                 available = any(file_ok(prod,(f.get('f') or '')+'_展开_图.dxf') for f in files)
                 errors.append('已有展开 CAD，未关联' if available else '缺折弯展开图')
             for warning in spec.get('warn') or []:
@@ -397,6 +414,13 @@ def _scan(root, code, live):
         review.append('加工清单未在 BOM 匹配到 '+pn)
     if need_cut and not has(live/(code+'_下料图DXF.zip')):
         missing.append('缺下料 DXF 合集')
+    if not release and not book.get('cutRelease') and not (live/'cut-release.json').exists():
+        from cut_output import verify_exports
+        try:
+            verify_exports(root,code,live,book)
+        except Exception as error:
+            if not any('缺下料 DXF' in message for message in missing):
+                missing.append('下料 DXF 1:1 或导出包校验未通过 '+str(error))
     report['review'] = list(dict.fromkeys(review))
     return report
 

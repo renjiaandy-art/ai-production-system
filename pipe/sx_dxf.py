@@ -1,4 +1,4 @@
-"""AI生产系统 · 茵梦达项目下料图（DXF）+ 生产图纸(PDF) + 零件三维(平板实体) 生成
+"""AI生产系统 · PL 清单项目下料图（DXF）+ 生产图纸(PDF) + 零件三维(平板实体) 生成
 python3 sx_dxf.py <项目代号> <历史匹配 histmatch.json> <图纸库根目录>
 每块钢板按优先级取几何：
   A 同图号同序号的历史下料图 → 原样复用
@@ -12,27 +12,32 @@ import ezdxf
 from shapely.geometry import LineString, Polygon, Point
 from shapely.ops import polygonize, unary_union
 HERE = os.path.dirname(os.path.abspath(__file__)); RKM = os.path.dirname(HERE)
-sys.path.insert(0, HERE); import sxbom, proddraw, sx_split
+sys.path.insert(0, HERE); import sxbom, proddraw, sx_split, sx_blank, site_rules
+from cut_output import save_cut, inspect_cut, CutError, digest
 def q(v): return round(float(v), 3)
 # ---------- 读历史 DXF → 几何 ----------
 def read_geo(path):
     doc = ezdxf.readfile(path); ms = doc.modelspace()
+    if doc.units != 4 or ms.block_record.dxf.units not in (0,4):
+        raise CutError('历史图单位未明确为毫米')
+    # 旧图只作候选，不对块或圆弧作近似离散化后下发。
+    for e in ms:
+        if e.dxftype() not in ('LINE','CIRCLE','LWPOLYLINE','POLYLINE') or e.dxf.layer.upper() not in ('CUT','0','BEND'):
+            raise CutError('历史图含非切割图元或待确认曲线')
+        if e.dxftype() in ('POLYLINE','LWPOLYLINE') and e.has_arc:
+            raise CutError('历史多段线带凸度，请按原图复核')
+        if e.dxf.layer.upper()=='BEND' and e.dxftype()!='LINE':
+            raise CutError('折弯图元异常')
     segs, circles, bends, arcs = [], [], [], []
     def add_seg(a, b, red):
         (bends if red else segs).append(((a[0], a[1]), (b[0], b[1])))
     for e in ms:
-        t = e.dxftype(); red = e.dxf.get('color', 7) == 1
+        t = e.dxftype(); red = e.dxf.layer.upper() == 'BEND' or e.dxf.get('color', 7) == 1
         if t == 'LINE': add_seg(e.dxf.start, e.dxf.end, red)
         elif t == 'CIRCLE': circles.append(((e.dxf.center[0], e.dxf.center[1]), e.dxf.radius))
-        elif t == 'ARC':
-            c = e.dxf.center; r = e.dxf.radius; a0, a1 = math.radians(e.dxf.start_angle), math.radians(e.dxf.end_angle)
-            if a1 <= a0: a1 += 2 * math.pi
-            n = max(4, int((a1 - a0) / (math.pi / 18)))
-            pts = [(c[0] + r * math.cos(a0 + (a1 - a0) * i / n), c[1] + r * math.sin(a0 + (a1 - a0) * i / n)) for i in range(n + 1)]
-            for i in range(n): add_seg(pts[i], pts[i + 1], red)
         elif t in ('LWPOLYLINE', 'POLYLINE'):
             pts = [(p[0], p[1]) for p in (e.get_points('xy') if t == 'LWPOLYLINE' else [v.dxf.location for v in e.vertices])]
-            if e.closed: pts.append(pts[0])
+            if (e.closed if t == 'LWPOLYLINE' else e.is_closed) and pts[-1] != pts[0]: pts.append(pts[0])
             for i in range(len(pts) - 1): add_seg(pts[i], pts[i + 1], red)
     return dict(segs=segs, circles=circles, bends=bends)
 def loops(g):
@@ -52,10 +57,10 @@ def loops(g):
     outer = Polygon(U.exterior)
     inner = [Polygon(i) for i in U.interiors]
     return outer, inner
-def fits(g, L, W, tol=0.06):
-    """历史图外形与 BOM 下料尺寸是否对得上（允许 6% 或 20mm；任一方向）"""
+def fits(g, L, W):
+    """历史图仅允许长宽互换，不放宽尺寸匹配、不拉伸凑数"""
     x0, y0, x1, y1 = bbox_of(g); a, b = sorted([x1 - x0, y1 - y0]); c, d = sorted([L, W])
-    ok = lambda u, v: abs(u - v) <= max(20, tol * v)
+    ok = lambda u, v: math.isclose(u, v, abs_tol=0.0001, rel_tol=0)
     return ok(a, c) and ok(b, d)
 # ---------- 拉伸 ----------
 def stretch(g, axis, at, d):
@@ -90,16 +95,17 @@ def rect_geo(L, W):
     P = [(0, 0), (L, 0), (L, W), (0, W)]
     return dict(segs=[(P[i], P[(i + 1) % 4]) for i in range(4)], circles=[], bends=[])
 # ---------- 写 DXF / PDF ----------
-def write_dxf(g, f, title):
-    doc = ezdxf.new('R2010', setup=True); doc.header['$INSUNITS'] = 4; ms = doc.modelspace()
+def write_dxf(g, f, title, expected=None):
+    from cut_scale import new_cut_drawing
+    doc = new_cut_drawing(); ms = doc.modelspace()
     for n, c in (('CUT', 7), ('BEND', 1), ('TEXT', 3)): doc.layers.add(n, color=c)
     x0, y0, x1, y1 = bbox_of(g); m = lambda p: (p[0] - x0, p[1] - y0)
-    for a, b in g['segs']: ms.add_line(m(a), m(b), dxfattribs={'layer': 'CUT'})
+    for a, b in g['segs']:
+        if math.dist(a, b) > 1e-6: ms.add_line(m(a), m(b), dxfattribs={'layer': 'CUT'})      # 矢量提取偶有重合端点，零长度不是切割边
     for c, r in g['circles']: ms.add_circle(m(c), r, dxfattribs={'layer': 'CUT'})
     for a, b in g['bends']: ms.add_line(m(a), m(b), dxfattribs={'layer': 'BEND', 'color': 1})
-    h = max(8, min(40, (y1 - y0) / 25))
-    for i, t in enumerate(title): ms.add_text(t, height=h, dxfattribs={'layer': 'TEXT', 'insert': (0, -h * 2 * (i + 1))})
-    doc.saveas(f)
+    return save_cut(doc, f, expected)
+
 def write_pdf(g, f, info):
     import matplotlib; matplotlib.use('Agg'); import matplotlib.pyplot as plt
     from matplotlib import font_manager
@@ -153,6 +159,8 @@ def main(code, hm_file, libroot):
             if f: return f
         return None
     for par, k, qty, name in sxbom.plate_list(root):
+        # 个别项目已签审的整件图（私有）。返回 True 表示本件已处理。
+        if site_rules.hook('plate', code, R, par, k, qty, name, prod, flat, index, want, default=False): continue
         dno = par.get('dno') or par['code']; r = hm.get((dno, k['find']), {})
         path = k['path']; pn = pn_of.get(path) or '%s-%s-%s' % (code, par['code'], path)
         if not want(path): continue
@@ -167,26 +175,23 @@ def main(code, hm_file, libroot):
                 cls = 'R'; src_txt = src[:60]; cf = {'high': '高', 'medium': '中', 'low': '低'}.get(g.get('confidence', ''), '?')
                 flag = '读原图生成(把握%s)：%s' % (cf, g.get('flag', '')) if g.get('confidence') != 'high' or g.get('flag') else ''
             else: cls = 'S'; src_txt = '客户三维 ' + src; flag = g.get('flag', '')
+            if g.get('pending_flat') or '展开尺寸和折弯线待核' in flag:
+                cls = 'D'
             g = dict(segs=[tuple(map(tuple, s)) for s in g['segs']], circles=[(tuple(c), rr) for c, rr in g['circles']], bends=[tuple(map(tuple, s)) for s in g.get('bends', [])])
         else:
             cls = None
-            cands = [('A', sp, None) for sp in r.get('same_part', [])] + [('B', sp, None) for _, _, sp in r.get('same_size', [])] + [('C', s[4], s) for s in r.get('stretch', [])]
-            for c_, sp, st in cands:
+            # 禁止由其他件的相近尺寸或拉伸生成新的切割图。
+            for sp in r.get('same_part', []):
                 sp = sp[0] if isinstance(sp, list) else sp
-                try: g = read_geo(os.path.join(libroot, sp))
-                except Exception: continue
-                if c_ == 'C':
-                    par2, f2, Ls, Ws, _ = st; x0, y0, x1, y1 = bbox_of(g); bw, bh = x1 - x0, y1 - y0
-                    if not fits(g, Ls, Ws): continue
-                    if abs(bw - Ls) + abs(bh - Ws) <= abs(bw - Ws) + abs(bh - Ls): tx, ty = L - Ls, W - Ws
-                    else: tx, ty = W - Ls, L - Ws
-                    if abs(tx) > 0.5: g = stretch(g, 0, x0 + bw / 2, tx)
-                    if abs(ty) > 0.5: g = stretch(g, 1, y0 + bh / 2, ty)
-                    src_txt = '同系列 %s-%s 拉伸' % (par2, f2); flag = '由同系列历史图拉伸(%+g/%+g)，请核对孔距' % (round(tx), round(ty))
-                elif not fits(g, L, W): continue
-                else:
-                    src_txt = '历史图 ' + os.path.basename(sp)[:40]; flag = '' if c_ == 'A' else '参考同系列同尺寸历史图，请核对孔位'
-                cls = c_; break
+                try:
+                    candidate = read_geo(os.path.join(libroot, sp))
+                except Exception as err:
+                    print('历史图不能复用', pn, str(err)[:140])
+                    continue
+                if fits(candidate, L, W):
+                    cls, g = 'A', candidate
+                    src_txt = '历史图 ' + os.path.basename(sp)[:40]
+                    break
             if cls is None:
                 cls = 'D'; g = rect_geo(L, W); src_txt = 'BOM 下料尺寸'; flag = '只有外形：孔、缺口、折弯线待按原图补'
         fe = (PROC.get('flange_ext') or {}).get(path)
@@ -213,28 +218,47 @@ def main(code, hm_file, libroot):
             nh_ = sum(1 for c, rr in g['circles'] if abs(2 * rr - hd['from']) < 0.05)
             g['circles'] = [(c, hd['to'] / 2 if abs(2 * rr - hd['from']) < 0.05 else rr) for c, rr in g['circles']]
             if nh_: xnote.append('%d-Ø%s 孔改为 Ø%s(%s)' % (nh_, fmt_n(hd['from']), fmt_n(hd['to']), hd.get('src', '审图意见')))
+        # BOM 毛坯是取整值，只作合理性检查。下料依据取图纸或三维的真实展开，误差过大时只扣住本件。
+        blank_ref = (L, W)
+        if cls != 'D':
+            x0_, y0_, x1_, y1_ = bbox_of(g); real = (x1_ - x0_, y1_ - y0_)
+            size, gap = sx_blank.settle(real, blank_ref)
+            if size is None:
+                cls = 'D'; flag = (flag + '；' if flag else '') + '外形实测 %s，与 BOM 毛坯 %s 相差 %.2f mm，停发待核' % (sx_blank.text(real), sx_blank.text(blank_ref), gap)
+                g = rect_geo(*blank_ref)
+            else:
+                L, W = size
+                if gap > sx_blank.NOTE: flag = (flag + '；' if flag else '') + '下料实测 %s，BOM 毛坯 %s' % (sx_blank.text(size), sx_blank.text(blank_ref))
         info = dict(name=k['zh'], dno=dno, find=k['find'], t=t, qty=qty, L=L, W=W, dxf=name, flag=flag, src_txt=src_txt)
         title = [name.replace('.DXF', ''), '%s  %s' % (src_txt, flag)]
-        write_dxf(g, '%s/out/dxf/%s' % (R, name), title)
         base = '%s/out/prod/%s/%s' % (R, code, pn)
-        shutil.copy('%s/out/dxf/%s' % (R, name), base + '.dxf')
-        files = [{'f': pn, 'label': '', 'qty': qty, 'scale': '', 'size': 'A3', 'cut': True}]; nsplit = 0
+        write_dxf(g, base + '.dxf', title, [L, W])
+        if cls != 'D':
+            shutil.copy(base + '.dxf', '%s/out/dxf/%s' % (R, name))
+        files = [{'f': pn, 'label': '', 'qty': qty, 'scale': '', 'size': 'A3', 'cut': True, 'cutSize': [L, W], 'cutName': name}]; nsplit = 0
         try:
             from asm3d import read_flat
             F = read_flat(base + '.dxf'); kg = round((F['poly'].area - sum(math.pi * r * r for _, _, r in F['circles'])) * t * 7.85e-6, 2)
             head = name.split(' - ', 1)[1].split(' ')[0]; fd = fold_of(path)
             pinfo = dict(solid=(code, path), name=k['zh'], dno=head, mat=(k.get('spec') or 'EN,S235JR').split(',')[-1].strip('_ '), t=t, qty=qty, kg=kg, fold=fd, tap=(PROC.get('tap') or {}).get(path), bend_r=(PROC.get('bend_r') or {}).get(path), flange_ext=fe, mesh=(PROC.get('mesh') or {}).get(path),
                          notes_extra=xnote + ([PROC['mesh'][path]['note']] if path in (PROC.get('mesh') or {}) else []))              # 待核信息只进核对清单，不上生产图(工程师 12-08：零件图不能出现待核/见原图)
-            proddraw.plate_drawing_checked(base + '.dxf', base, pinfo)   # 出图后自检，有问题自动换方案重出
-            if pinfo.get('size'): files[0]['size'] = pinfo['size']
             bx0, by0, bx1, by1 = F['poly'].bounds; kd = None; cuts = None; flat_split = False
             if F['bends']:                                                # 折弯板：跨折弯方向展开超 2m 就在折弯线上拆(工程师 12-07，进风罩 U 形围板也要拆)
                 kd = F['bends'][0][0]; Lf = bx1 if kd == 'v' else by1
                 cuts = (PROC.get('split') or {}).get(path) or sx_split.split_cuts([b for _, b in F['bends']], Lf)
-            elif not F['bends']:                                          # 超 2m 平板(管板)：拼缝避开孔区
+            elif not F['bends'] and cls != 'D':                                          # 超 2m 平板(管板)：拼缝避开孔区
                 r_ = sx_split.flat_cuts(F, frm=(PROC.get('split_from') or {}).get(path, 'bottom'))
                 if r_: kd, cuts = r_; flat_split = True
             fs_ = (PROC.get('frame_split') or {}).get(path)
+            if cls == 'D':
+                write_pdf(g, base + '.pdf', info)
+            elif not cuts and not (fs_ and F['poly'].interiors):
+                proddraw.plate_drawing_checked(base + '.dxf', base, pinfo)
+                if pinfo.get('size'): files[0]['size'] = pinfo['size']
+            else:
+                # Overview is a new drawing. Never take its finished side view for a hole sheet.
+                for suffix in ('_孔位_图.dxf','_孔位.pdf','_坐标.pdf','_坐标_图.dxf','_展开_图.dxf'):
+                    if os.path.isfile(base+suffix): os.remove(base+suffix)
             if fs_ and not cuts and F['poly'].interiors:                   # 框形厚板：4 根条料组焊(上下通长 + 左右夹中间)，省料
                 from shapely.geometry import box as _box
                 w_ = fs_['w']; P_ = F['poly']; X1, Y1 = bx1, by1
@@ -242,38 +266,39 @@ def main(code, hm_file, libroot):
                 os.remove('%s/out/dxf/%s' % (R, name)); files = [{'f': pn, 'label': '组焊总图', 'qty': qty, 'scale': '', 'size': 'A3', 'cut': False}]
                 for tag, bb, nq, lab in strips:
                     pc = P_.intersection(bb); x0_, y0_ = pc.bounds[0], pc.bounds[1]
-                    d_ = ezdxf.new('R2010'); ms_ = d_.modelspace(); d_.layers.add('CUT', color=7)
+                    from cut_scale import new_cut_drawing
+                    d_ = new_cut_drawing(); ms_ = d_.modelspace(); d_.layers.add('CUT', color=7)
                     ms_.add_lwpolyline([(x - x0_, y - y0_) for x, y in pc.exterior.coords], close=True, dxfattribs={'layer': 'CUT'})
                     for cx, cy, rr in F['circles']:
                         if pc.buffer(-0.1).contains(Point(cx, cy)): ms_.add_circle((cx - x0_, cy - y0_), rr, dxfattribs={'layer': 'CUT'})
-                    fo = '%s_%s.dxf' % (base, tag); d_.saveas(fo)
+                    fo = '%s_%s.dxf' % (base, tag); piece_size = save_cut(d_, fo, [pc.bounds[2]-pc.bounds[0], pc.bounds[3]-pc.bounds[1]])
                     h2 = '%s.%s' % (head, tag); n2 = name.replace(head, h2).replace(',%g件' % qty, ',%g件' % (qty * nq)) if (',%g件' % qty) in name else name.replace(head, h2)
                     shutil.copy(fo, '%s/out/dxf/%s' % (R, n2))
                     F2 = read_flat(fo); kg2 = round((F2['poly'].area - sum(math.pi * r * r for _, _, r in F2['circles'])) * t * 7.85e-6, 2)
                     proddraw.plate_drawing_checked(fo, fo[:-4], dict(pinfo, solid=None, name='%s %s' % (k['zh'], lab), dno=h2, kg=kg2, qty=qty * nq,
                                            notes_extra=pinfo['notes_extra'] + ['本件为 %s 的组焊条料 %s(每件 %d 根)：A 上下通长、B 左右夹在 A 之间；对接处开坡口焊透、磨平，焊后钻底孔攻丝' % (head, tag, nq)]))
-                    files.append({'f': '%s_%s' % (pn, tag), 'label': '条料 %s ×%d' % (tag, nq), 'qty': qty * nq, 'scale': '', 'size': 'A3', 'cut': True})
+                    files.append({'f': '%s_%s' % (pn, tag), 'label': '条料 %s ×%d' % (tag, nq), 'qty': qty * nq, 'scale': '', 'size': 'A3', 'cut': True, 'cutName': n2, 'cutSize': piece_size})
                 proddraw.frame_weld_drawing(base + '.dxf', base, pinfo, w_)   # 组焊总图：焊缝符号 + 跨焊缝孔距(工程师 12-09)
                 nsplit = 2
             if cuts:
                 if True:
                     outs = ['%s_%d.dxf' % (base, i + 1) for i in range(len(cuts) + 1)]
                     pcs = sx_split.split_dxf(F, cuts, kd, outs); nsplit = len(pcs)
-                    os.remove('%s/out/dxf/%s' % (R, name)); files = [{'f': pn, 'label': '拆分总图(不下料)', 'qty': qty, 'scale': '', 'size': 'A2' if (fd or {}).get('deg') else 'A3', 'cut': False}]
+                    os.remove('%s/out/dxf/%s' % (R, name)); files = [{'f': pn, 'label': '拆分总图(不下料)', 'qty': qty, 'scale': '', 'size': 'A3', 'cut': False}]
                     proddraw.split_overview(base + '.dxf', base, dict(pinfo, solid=None, name=k['zh'] + ' 拆分总图'), kd, cuts, ['%s.%d' % (head, j + 1) for j in range(len(pcs))])
                     degs = (fd or {}).get('deg') or []
                     for i, (fo, wpc, idx) in enumerate(pcs):
                         h2 = '%s.%d' % (head, i + 1); n2 = name.replace(head, h2)
                         shutil.copy(fo, '%s/out/dxf/%s' % (R, n2))
                         F2 = read_flat(fo); kg2 = round((F2['poly'].area - sum(math.pi * r * r for _, _, r in F2['circles'])) * t * 7.85e-6, 2)
-                        proddraw.plate_drawing_checked(fo, fo[:-4], dict(pinfo, solid=None, name='%s 第%d块' % (k['zh'], i + 1), dno=h2, kg=kg2,
+                        proddraw.plate_drawing_checked(fo, fo[:-4], dict(pinfo, solid=None, split_dims=True if 8 <= len(F2['circles']) <= 156 else None, name='%s 第%d块' % (k['zh'], i + 1), dno=h2, kg=kg2,
                                                fold={'deg': [degs[j] for j in idx]} if degs else None,
                                                notes_extra=[n_ for n_ in pinfo['notes_extra'] if not (xh and ('Ø%s' % fmt_n(xh['d'])) in n_ and not any(abs(2 * r_ - xh['d']) < 0.05 for _, _, r_ in F2['circles']))] + [('超 2m 拆分：从下边往上 2000 处一条拼缝(本图坐标 %s=%s；碰孔时落在两排孔正中)，共 %d 块，开坡口对接焊，焊后磨平、校平' % ('y' if kd == 'h' else 'x', '/'.join('%g' % c for c in cuts), len(pcs))) if flat_split else ('超 2m 拆分：共 %d 块，在折弯线处拼接，拼接处按原折弯角度坡口焊接' % len(pcs))]))
-                        files.append({'f': '%s_%d' % (pn, i + 1), 'label': '拆分 %d/%d' % (i + 1, len(pcs)), 'qty': qty, 'scale': '', 'size': 'A3', 'cut': True})
+                        files.append({'f': '%s_%d' % (pn, i + 1), 'label': '拆分 %d/%d' % (i + 1, len(pcs)), 'qty': qty, 'scale': '', 'size': 'A3', 'cut': True, 'cutName': n2, 'cutSize': inspect_cut(fo)})
             files2 = []                                                   # 孔位图单独列一张(RJ 12-12：孔位藏在第 2 页看不到，像漏标)
             for fe_ in files:
                 files2.append(fe_); fb_ = '%s/out/prod/%s/%s' % (R, code, fe_['f'])
-                if os.path.exists(fb_ + '_孔位_图.dxf') and os.path.exists(fb_ + '.pdf'):
+                if fe_.get('cut') and os.path.exists(fb_ + '_孔位_图.dxf') and os.path.exists(fb_ + '.pdf'):
                     import fitz
                     d_ = fitz.open(fb_ + '.pdf')
                     if d_.page_count >= 2:
@@ -284,8 +309,18 @@ def main(code, hm_file, libroot):
                         if os.path.exists(fb_ + '_坐标.pdf'): files2.append(dict(fe_, f=fe_['f'] + '_坐标', label=fe_['label'][:-2] + '孔位坐标图(定位边 + 孔号 + 坐标表)', cut=False))
                     else: d_.close()
             files = files2
+        except CutError:
+            raise
         except Exception as e:
             print('生产图纸失败(退回简图)', pn, repr(e)[:200]); write_pdf(g, base + '.pdf', info)
+        if cls == 'D':
+            # 只有包络的占位图只能做预览，不能出现在下料单张或合集。
+            for item in files:
+                if item.get('cut'):
+                    item.update(cut=False,nodxf=True)
+        for item in files:
+            if item.get('cut'):
+                item['cutDigest'] = digest('%s/out/prod/%s/%s.dxf' % (R,code,item['f']))
         outer, inner = loops(g); x0, y0, x1, y1 = bbox_of(g)
         if outer is None: outer = Polygon([(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
         prof = [[q(x - x0), q(y - y0)] for x, y in list(outer.exterior.coords)[:-1]]
@@ -310,11 +345,24 @@ def main(code, hm_file, libroot):
                 else: continue
                 if not kd['L']: continue
                 try:
-                    proddraw.profile_drawing('%s/out/prod/%s/%s' % (R, code, pn), inf)
+                    if not site_rules.hook('profile', pn, '%s/out/prod/%s/%s' % (R, code, pn), inf, default=False):
+                        proddraw.profile_drawing('%s/out/prod/%s/%s' % (R, code, pn), inf)
                     prod[pn] = {'files': [{'f': pn, 'label': '', 'qty': q2, 'scale': '', 'size': 'A3', 'cut': False}], 'kind': 'profile', 'notes': ['型材生产图'], 'warn': [], 'src': 'BOM', 'v': 5}
                 except Exception as e: print('型材生产图失败', pn, repr(e)[:200])
             elif kd['cls'] == 'drawing': prof(kd, mult * kd['qty'])
     prof(root, 1)
+    # 不再批量改写全项目 DXF 单位。专用修订件也须附上下料依据和版本。
+    ix_by_pn = {row['pn']: row for row in index}
+    for group in prod.values():
+        for f in group.get('files',[]):
+            if not f.get('cut') or f.get('nodxf'):
+                continue
+            ix = ix_by_pn.get(f['f'])
+            if ix and ix.get('L') and ix.get('W'):
+                f.setdefault('cutSize', [ix['L'],ix['W']])
+                f.setdefault('cutName', ix.get('dxf'))
+            if 'cutDigest' not in f and ix and want(f['f'].split('-')[-1]):
+                f['cutDigest'] = digest('%s/out/prod/%s/%s.dxf' % (R,code,f['f']))
     json.dump(prod, open('%s/work/%s_prod.json' % (R, code), 'w'), ensure_ascii=False)
     md = '%s/mes/web/d/%s' % (R, code); os.makedirs(md, exist_ok=True)
     json.dump(flat, open(md + '/flat.json', 'w'), ensure_ascii=False, separators=(',', ':'))

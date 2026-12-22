@@ -12,7 +12,8 @@ LAYERS = {'轮廓': (7, 'CONTINUOUS', 50), '孔': (7, 'CONTINUOUS', 50), '螺纹
           '中心线': (1, 'CENTER', 13), '虚线': (6, 'DASHED', 18), '标注': (3, 'CONTINUOUS', 13), '文字': (7, 'CONTINUOUS', 18), '图框': (7, 'CONTINUOUS', 35)}
 
 def new_doc():
-    doc = ezdxf.new('R2010', setup=True, units=4)
+    from cut_scale import new_metric_sheet
+    doc = new_metric_sheet()
     for n, (c, lt, lw) in LAYERS.items():
         if lt not in doc.linetypes: lt = 'CONTINUOUS'
         doc.layers.add(n, color=c, linetype=lt, lineweight=lw)
@@ -192,7 +193,7 @@ def frame(S, info, notes, x0=0, y0=0):
 def notes_for(pd, var):
     n = []; kind = pd['kind']; v = var['views'][0]
     if kind in ('plate', 'bent'):
-        n.append('外形及孔按本图 1:1 下料（DXF 可直接用于激光切割）')
+        n.append('切割请使用已复核的独立 1:1 下料图，禁止直接切割标注图')
         if any(vv.get('marks') for vv in var['views']): n.append('红色线为位置线：激光轻划一道痕迹，不切透，焊接定位用')
         if any(h.get('thread') for vv in var['views'] for h in vv['holes']): n.append('螺纹孔激光只切底孔，下料后攻丝')
         if any(h.get('cbore') for vv in var['views'] for h in vv['holes']): n.append('沉孔：激光只切通孔，沉孔下料后锪出')
@@ -207,7 +208,7 @@ def notes_for(pd, var):
     return n
 
 def make_copy(pd, info, out_base, var):
-    """车削件等：拆图视图和尺寸原样搬进荣凯标准图框"""
+    """车削件等：拆图视图和尺寸原样搬进工厂标准图框"""
     from ezdxf.addons import Importer
     from ezdxf import bbox as _bb
     src = ezdxf.readfile(var.get('src_path') or pd['src_path'])

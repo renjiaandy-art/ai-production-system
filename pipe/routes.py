@@ -7,25 +7,14 @@ TRADES = {'LEAK': '气密性试验', 'SEAL': '打密封胶', 'PURCH': '外购/�
           'WELD': '焊接', 'GRIND': '打磨', 'BLAST': '喷砂', 'PAINT': '喷漆', 'GALV': '镀锌', 'OXID': '发黑/氧化', 'ASSY': '装配', 'QC': '检验'}
 LASER_MAX_CS, LASER_MAX_SS = 35, 12
 
-# 2026-10-23 设计师核对 + RJ 意见（按图号；'*' 表示该图号自身那一行）
-OVERRIDE = {
-    '3-32167': ['SAW', 'TURN', 'QT', 'QC'],                 # 调节螺杆：锯床/切管机下料→车削→调质（不喷漆）
-    '2-33720-2': ['SAW', 'MILL', 'QC'],                     # 锯床或切管机下料→铣床
-    '2-33720-3': ['SAW', 'TURN', 'QC'],                     # 锯床或切管机下料→车削倒角
-    '4-41150': ['SAW', 'TURN', 'MILL', 'QT', 'GALV', 'QC'], # 螺母：锯床→车→铣→调质→镀锌（原来给的喷漆不对）
-    '3-27039': ['SAW', 'TURN', 'MILL', 'QT', 'QC'],         # 链轮4
-    '4-27040': ['SAW', 'TURN', 'MILL', 'QT', 'QC'],         # 轴
-    '3-28656': ['SAW', 'TURN', 'MILL', 'QT', 'QC'],         # 转换法兰
-    '4-22505-1': ['LASER', 'MILL', 'QC'],                   # 止动挡板件1：激光下料→铣
-    '3-27045-1': ['SAW', 'TURN', 'MILL', 'QC'],             # 调整螺栓件1
-    '3-31186-8': ['SAW', 'MILL', 'QC'],                     # M24 丝杆：锯床下料→铣
-    '4-27424-1': ['TUBE', 'QC'],                            # 原材料改为 Ø75×2 管料，切管
-}
-BUY_BY_DRAWING = {'3-33721', '3-33722', '4-49729', '3-33724', '3-45332', '3-49730', '3-23712', '3-49913', '3-23733', '3-27056', '3-41145',
-                  '3-33521', '3-20373', '3-20374', '3-14906', '3-14907', '3-20377'}          # "出图可购买"：整件外协/外购，按原图
-STANDARD = {'3-41145'}                                                                       # 同步带轮 30-S5M-24 = 标准件
-SYSTEM_BUY = {'4-40733'}                                                                     # 压缩空气系统：整套外购
-EXCLUDE = {'2-49719-10'}                                                                     # 图纸错误，不要
+# 设计师逐图核对过的路线（按图号；'图号-件号' 表示明细行）。属于项目资料，放 projects/_cfg/routes_design.json
+import site_rules
+_D = site_rules.data('routes_design.json', {})
+OVERRIDE = _D.get('OVERRIDE', {})
+BUY_BY_DRAWING = set(_D.get('BUY_BY_DRAWING', []))      # 整件外协/外购，按原图
+STANDARD = set(_D.get('STANDARD', []))
+SYSTEM_BUY = set(_D.get('SYSTEM_BUY', []))              # 整套外购
+EXCLUDE = set(_D.get('EXCLUDE', []))                    # 设计确认不生产
 
 def key_of(o):
     no = o.get('dwr') or o.get('no'); it = o.get('item')

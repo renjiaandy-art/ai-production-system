@@ -17,7 +17,7 @@ Check the cross-section of the exported solid before accepting the drawing.
    thickness-based defaults in drawing code are provisional.
 4. Identify the fixed face, flange side, bend direction and outside dimensions. Derive the blank
    and bend line from the agreed shop bend allowance. Check both distances to the bend line.
-   Keep the 1:1 blank in millimetres, with cutting contours on `CUT` and forming marks on `BEND`.
+   Keep the 1:1 blank in millimetres. Use `BEND` only in the working drawing. Send bend marks in the PDF and only the actual cut paths in the [1:1 cutting CAD](cad-cut-1to1.md).
    A scaled drawing sheet, even one with millimetre units, is unsuitable as cutter input.
 
 ## Select an exact solid in the assembly

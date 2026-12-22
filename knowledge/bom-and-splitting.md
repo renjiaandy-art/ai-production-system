@@ -9,7 +9,7 @@ technicians do it by hand.
 - ✅ Material is shown **as on the customer BOM** (`S235JR`) in BOM, routing and drawings (engineer review 2026-12-07).
   ❌ Earlier rule "show S235JR as Q235B" was wrong for the BOM/drawings. The cutting-file *names* keep the factory's
   historical pattern with `Q235B` — ⏳ to be confirmed.
-- ✅ The blank size to cut is the BOM **Raw Measure**, not the finished size.
+- ✅ Record **Raw Measure** separately from the finished size. Verify the approved cut size. Laser precision cuts use the signed value without extra stock. A welded frame’s bounding box does not give its individual bar lengths.
 - 🟡 Multi-level BOMs must be matched per sub-assembly; matching flat across the whole tree gives wrong find numbers.
 - ✅ The hierarchical BOM format ("有层级") is the one the MES import uses (agreed with the factory).
 
@@ -35,7 +35,7 @@ technicians do it by hand.
 
 ## Open questions
 
-- ✅ Plates wider than 2 m: bent plates split at bend lines, flat plates one seam 2 m from the bottom; thick frames from 4 strips (rules in production-drawings.md, code pipe/sx_split.py, pipe/sx_dxf.py).
+- 🟡 Historical split examples only. Verify permission and seam locations for this order. Plates wider than 2 m: bent plates split at bend lines, flat plates one seam 2 m from the bottom; thick frames from 4 strips (rules in production-drawings.md, code pipe/sx_split.py, pipe/sx_dxf.py).
 - ⏳ When to combine small strips into one blank (nesting/production habit) — waiting for engineer input.
 
 - ✅ Order quantity (units per order) is the project "sets" value (project list in the web UI, stored in web/d/index.json). Re-import keeps it; MES tasks are imported per unit × sets (qty_is_total false). BOM, drawings (n件/套) and DXF names stay per unit.

@@ -41,3 +41,4 @@ def update(root,pays):
             n=idx.get(r['part_no'].rsplit('-',1)[-1])
             if n and r.get('kind')=='part':
                 convert(r,n.get('size') or '')
+

@@ -3,7 +3,10 @@
 填法(照样例)：每行物料号；图号 = 顶层号-层级(去掉开头的 1.)；工艺路线、产品编码 = 图号-层级；工序用中文逗号；单位“件”；外购件工序填“外购”"""
 import sys, json, copy, openpyxl, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import sxbom
+from hh_quality import label, current
 def proc(n, top=False):
+    if n.get("route") and n.get("cls") not in ("std","buy"):
+        return "，".join(label(k) for k in n["route"])
     if n.get('laser_strip'): return '激光下料'
     if top: return '组装，喷漆，质检'
     c, sec = n['cls'], n.get('sec')
@@ -15,6 +18,8 @@ def proc(n, top=False):
         return '锯床下料'
     return ''
 def rows(root):
+    if current(root["code"]):
+        raise ValueError("已有核准黑湖资料，禁止用旧模板覆盖。请使用本批复核的有层级表")
     out = []; heads = {}
     for par, k, q, name in sxbom.plate_list(root):
         try: heads[id(k)] = name.split(' - ', 1)[1].split(' ')[0]

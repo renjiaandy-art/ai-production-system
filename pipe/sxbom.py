@@ -1,6 +1,6 @@
-"""AI生产系统 · 茵梦达(Innomotics) Teamcenter PL BOM(xls) → 系统 BOM 树 (与 bom.read 同格式)
+"""AI生产系统 · Teamcenter PL BOM(xls) → 系统 BOM 树 (与 bom.read 同格式)
 用法: python3 sxbom.py <PL.xls> <项目代号> <输出json>
-规则(来自三鑫 图纸库/00 西门子/2026 人工拆图学习, 2026-12-04):
+规则(来自工厂历史人工拆图学习, 2026-12-04):
 - Plate EN10029-<t>A-EN10025-2-S235JR → 钢板 t<t>, 材质换 Q235B, 下料尺寸 = Raw Measure 1×2, 每块板一张下料图
 - 下料图名: 平板型式 - <上级图号>A_<版本>-<Find No.> Q235B,<件数>件,t<板厚>.DXF
 - 螺栓/垫圈/焊接螺母/接地端子/管接头 = 标准件(外购); 凡士林等 = 外购; 型材(扁钢/管/圆钢) = 原材料下料
@@ -104,7 +104,7 @@ def read(xls, code, pdfdir=None, roles=None, fixes=None, family=''):
             docs = ' '.join(str(g(r, k)) for k in ('Represented By', 'Documentation'))
             revs = re.findall(re.escape(item) + r'A/RS-([A-Z]{2})/', docs)
             n['dno'] = item
-            if not revs:   # 没有自己的图：用「Represented By」里代表它的那张图（三鑫下料图按那张图的图号命名，库里已核实）
+            if not revs:   # 没有自己的图：用「Represented By」里代表它的那张图（工厂下料图按那张图的图号命名，库里已核实）
                 stem = name.split()[0].lower()
                 reps = [(c, rv) for c, rv, desc in re.findall(r'([A-Z0-9]{8,})A/RS-([A-Z]{2})/\d+;\d+-([^,]+)', docs)
                         if desc.lower().startswith(stem) and 'add.' not in desc.lower() and c != item]
@@ -148,11 +148,13 @@ def read(xls, code, pdfdir=None, roles=None, fixes=None, family=''):
         par['kids'].append(n); stack[lv] = n
         for k in [k for k in stack if k > lv]: del stack[k]
     if not root or not root['kids']: raise ValueError('PL 没有可用的 BOM 明细')
+    import site_rules
+    site_rules.hook('bom', code, root)          # 个别项目签认过的清单调整（私有）
     import product_rules
     product_rules.annotate(root)
     return root
 def dxf_name(parent, n, qty, single=False, sep='-'):
-    """三鑫人工拆图命名。sep: '-'(2026-12 新包) 或 '_'(库里较早的写法)。单板部件不带序号。"""
+    """工厂人工拆图命名。sep: '-'(2026-12 新包) 或 '_'(库里较早的写法)。单板部件不带序号。"""
     rev = parent.get('drev') or parent.get('rev') or 'AA'
     head = '%sA%s%s' % (parent.get('dno') or parent['code'], sep, rev) + ('' if single else '-' + n['find'])
     return '平板型式 - %s Q235B,%g件,t%g.DXF' % (head, qty, n['H'])

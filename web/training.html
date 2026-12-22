@@ -1,0 +1,38 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>客户原图对照 · AI 生产系统</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eef3f7;color:#133044;font:14px/1.6 system-ui,"Microsoft YaHei",sans-serif}header,nav,.row{display:flex;align-items:center;flex-wrap:wrap;gap:12px}header{background:#102c40;color:white;padding:16px 3vw}header span{color:#b6ccd8}a{color:#006563;text-decoration:none;font-weight:600}header a{color:#85e2d0;margin-left:auto}button{background:white;color:inherit;font:inherit;cursor:pointer;border:1px solid #c9d9e2;padding:9px 14px;border-radius:6px;text-align:left}button:hover{background:#e3f3f2}button.active{background:#006e69;color:white;border-color:#006e69}nav{padding:16px 3vw}nav a{margin-left:auto}main{padding:0 3vw 24px;display:grid;grid-template-columns:300px 1fr;gap:16px}aside,article{background:white;border:1px solid #d7e3ea;border-radius:10px;min-width:0;padding:15px}h2{font-size:16px;margin:0 0 10px}p{margin:4px 0 12px;color:#506476}aside button{display:block;width:100%;margin:5px 0;font-size:13px;word-break:break-all}aside button small{display:block;opacity:.8}#list{max-height:calc(100vh - 288px);overflow:auto}iframe{border:0;background:#e2eaf0;width:100%;height:calc(100vh - 256px);min-height:460px}.row{margin-bottom:14px}.row strong{margin-right:auto;overflow-wrap:anywhere}details{border-top:1px solid #d9e4eb;padding:12px 0 0;margin-top:10px}summary{color:#006563;font-weight:650;cursor:pointer}#answers{margin-top:12px}#answers p{margin-top:4px}#answers a{display:inline-block;margin:0 14px 8px 0}#answers h2{margin-top:14px}@media(max-width:800px){main{grid-template-columns:1fr}#list{max-height:172px}nav a{margin:0}iframe{height:62vh}}
+</style>
+<header><strong>AI 生产系统　/　历史训练</strong><span>历史资料　·　仅供复核</span><a href="/训练项目复核清单.xlsx" target="_blank">塔臂复核清单 Excel</a><a href="/">返回系统</a></header>
+<div style="padding:12px 3vw 0;display:flex;gap:12px;align-items:center;flex-wrap:wrap"><a id="batch1217" style="background:#006e69;color:white;border-radius:6px;padding:9px 14px" href="/d/_training/1217/">12-17 训练资料　塔臂 4 组 · 空冷器 2 组　→</a><span style="color:#506476">按图号查客户原图、工厂图和三维模型</span></div><nav id="projects"></nav>
+<main><aside><h2 id="count">客户原图</h2><p>先看客户资料，判断毛坯、孔位和折弯方向。再展开右侧工厂对照，核对当时的做法。</p><div id="list"></div></aside>
+<article><div class="row"><strong id="filename"></strong><a target="_blank" id="open">新窗口查看 ↗</a><a id="raw" target="_blank">查看这组原图</a></div>
+<iframe title="客户原图" id="paper"></iframe><details id="panel"><summary>查看工厂对照、三维及复核记录</summary><section id="answers"></section></details></article></main>
+<script src="/rk2/read-links.js?v=read1"></script><script>
+const $=s=>document.getElementById(s);
+const get=async f=>{let r=await fetch(f,{cache:'no-cache'});if(!r.ok)throw Error(f);return r.json()};
+const link=(box,name,url)=>{const a=document.createElement('a');a.href=url;a.textContent=name;a.target='_blank';box.append(a)};
+const active=b=>[...b.parentElement.children].forEach(c=>c.classList.toggle('active',c===b));
+let current;
+async function show(p,b){
+ active(b);current=p;$('panel').open=false;const c=p.code,d='/d/'+c+'/';
+ const [files,issues,book]=await Promise.all(['reference/index.json','issues.json','book.json'].map(f=>get(d+f)));
+ if(p!==current)return;
+ $('list').replaceChildren();$('count').textContent='客户原图 · '+files.length+' 份';$('raw').href=d+c+'_客户原图.zip';
+ let nodes={};(function walk(o){nodes[o.no]=o;nodes["p"+o.p]=o;(o.kids||[]).forEach(walk)})(book.tree);
+ for(const f of files){
+  const row=document.createElement('button');row.textContent=f.name;const small=document.createElement('small');small.textContent=f.pages+' 页';row.append(small);$('list').append(row);
+  row.onclick=()=>{
+   active(row);$('filename').textContent=f.name;$('paper').src=$('open').href=d+f.file;
+   const out=$('answers');out.replaceChildren();const o=(book.mountedTraining?nodes['p'+f.path]:nodes[f.name.slice(0,10)])||book.tree;
+   if(book.mountedTraining){link(out,'查看整机装配','/#/n/'+c+'/');link(out,'总装 GLB',d+c+'.glb');link(out,'工厂资料与原生模型',d+'records?p='+encodeURIComponent(f.path||''))}
+   link(out,'对应图纸和实体','/#/n/'+c+'/'+o.p+'?tab=生产图纸');link(out,'总装与 BOM','/#/n/'+c+'/');link(out,'加工分类','/#/cls/'+c+'/laser');link(out,'请购模拟','/#/buy/'+c+'/');link(out,'问题清单','/#/iss/'+c+'/');
+   link(out,'A3 合并图',d+c+'_全部图纸.pdf');link(out,'原尺寸下料 DXF',d+c+'_下料图DXF.zip');if(!book.mountedTraining){link(out,'总装 STEP',d+c+'.step');link(out,'完整资料',d+c+'_全部资料.zip')}else link(out,'项目对照表',d+'BOM_'+c+'.xlsx');
+   let h=document.createElement('h2');h.textContent=o.no+' · '+o.n;out.append(h);let text=document.createElement('p');text.textContent=o.mnote;out.append(text);
+   for(const it of issues){let label=document.createElement('strong');label.textContent='件 '+it.paths.join('、')+'　'+it.title;let t=document.createElement('p');t.textContent=it.text;out.append(label,t)}
+  };
+ }
+ $('list').firstChild.click()
+}
+get('/d/index.json').then(ps=>{for(const p of ps.filter(x=>x.training)){const b=document.createElement('button');b.textContent=p.code+'　'+p.short.replace('训练 · ','');$('projects').append(b);b.onclick=()=>show(p,b).catch(()=>$('count').textContent='资料未能载入，请刷新')}([...$('projects').children].find(t=>t.textContent.startsWith(location.hash.slice(1)))||$('projects').firstChild)?.click()})
+</script></html>

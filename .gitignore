@@ -37,7 +37,7 @@ tunnel.*
 backup/
 __pycache__/
 .DS_Store
-# 旧项目(容凯/迈兹)的客户知识与智能体任务记录、内网加入脚本
+# 旧项目的客户知识与智能体任务记录、内网加入脚本
 ag/kb/
 gate/approved/
 gate/asmtmp_*/
@@ -48,3 +48,13 @@ web/join/
 web/m/
 pipe/bends_spec.json
 pipe/fonts/
+# 按单个客户资料编写的脚本，仅存本机。通用代码经 pipe/site_rules.py 调用 projects/_cfg
+pipe/vp_import.py
+pipe/vp_model.py
+pipe/routes_vp.py
+pipe/hole_marks.json
+gate/
+pipe/tools/equip_merge.py
+web/*.xlsx
+# 商业字体不随代码分发，请自备
+pipe/simhei.ttf

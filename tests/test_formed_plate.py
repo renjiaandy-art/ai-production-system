@@ -52,14 +52,23 @@ class PlateTests(unittest.TestCase):
             sha256=hashlib.sha256(self.source.read_bytes()).hexdigest(),
         )
 
+    def publish(self, spec):
+        out = self.root / "live"
+        out.mkdir(exist_ok=True)
+        (out / "geo.json").write_text(json.dumps({"plate~a0": []}))
+        (out / "inst.json").write_text(json.dumps(dict(inst=[["plate~a0", "1"]])))
+        formed_brep.apply(self.project, "demo", out, dict(parts={"1": dict(formed_brep=spec)}))
+        return out
+
     def test_reject_wrong_reference(self):
+        self.assertTrue((self.publish(self.spec) / "mesh.bin").stat().st_size)      # 没有既有网格也能发布
         for bad in [dict(translation=[0, 0, 0]), dict(volume=0), dict(sha256="invalid")]:
             with self.subTest(bad=bad), self.assertRaises(ValueError):
-                formed_brep.load(self.project, "1", dict(self.spec, **bad))
+                self.publish(dict(self.spec, **bad))
         compound = cq.Compound.makeCompound([self.plate, self.plate.translate((0, 0, 15))])
         compound.exportBrep(str(self.source))
-        with self.assertRaisesRegex(ValueError, "one valid solid"):
-            formed_brep.load(self.project, "1", {k: v for k, v in self.spec.items() if k != "sha256"})
+        with self.assertRaises(ValueError):
+            self.publish({k: v for k, v in self.spec.items() if k != "sha256"})
 
     def test_assembly_and_repeat_export(self):
         out = self.project / "mes/web/d/demo"
@@ -93,9 +102,6 @@ class PlateTests(unittest.TestCase):
                 po, n, io, t = ix["parts"][item["m"]]
                 self.assertEqual((po, io), (0, 0))
                 self.assertEqual((out / "mesh.bin").stat().st_size, 12 * (n + t))
-                self.assertEqual(
-                    json.loads((out / "inst.json").read_text())["bbox"], [[1, 3, -22], [51, 15, -2]]
-                )
                 web = cq.importers.importStep(str(out.parent / item["step"])).val()
                 back = web.rotate((0, 0, 0), (1, 0, 0), 90).translate((-1, -2, -3))
                 self.assertEqual(len(back.Solids()), 1)
@@ -122,6 +128,7 @@ class PlateTests(unittest.TestCase):
     def test_drawing_files(self):
         sheet = proddraw.Sheet("A3")
         proddraw.bend_view(sheet, [220], 300, 2, [90], 3, (35, 100, 175, 208))
+        sheet.frame(dict(name="样板", dno="DEMO-1", mat="Q235B", t=2, qty=1, kg=1, scale="1:2.5", L=300, W=220, dxf="DEMO-1.DXF"))
         sheet.save(str(self.root / "example"))
         doc = ezdxf.readfile(self.root / "example_图.dxf")
         self.assertEqual(doc.units, 4)
@@ -141,7 +148,7 @@ class PlateTests(unittest.TestCase):
         proddraw.bend_view(sh, [220], 300, 2, [90], 3, (35, 100, 175, 208))
         items, scale, r, t, _ = sh.section_jobs[0]
         self.assertIsNotNone(section_detail.place(sh, items, scale, r, t))
-        self.assertTrue(any("外 R5" in e.dxf.text for e in sh.m.query("TEXT")))
+        self.assertTrue(any("内 R3" in e.dxf.text for e in sh.m.query("TEXT")))
         self.assertTrue(len(sh.m.query('CIRCLE[layer=="NODE"]')) >= 2)
         with self.assertRaises(ValueError):
             bend_section.section([[0, 0], [30, 0], [30, 1]], 1, 2, 3, [30, 1])

@@ -6,8 +6,10 @@ from shapely import affinity
 import gytread as G, threads as T
 
 LDIMS = {}; CO = {}
-PIPE_OVERRIDE = {'4-27424-1': (75, 2, 20)}      # 设计师核对：弹簧挡块件1 用 Ø75×2 管料
-CBORE_DEPTH = {'3-49914-3': 5, '3-49915-3': 5, '4-32164-2': 6, '3-49725-2': 5}      # 2026-10-23 设计师核对表
+import site_rules
+_D = site_rules.data('routes_design.json', {})            # 设计师逐图核对值，本机私有
+PIPE_OVERRIDE = {k: tuple(v) for k, v in _D.get('PIPE_OVERRIDE', {}).items()}
+CBORE_DEPTH = _D.get('CBORE_DEPTH', {})
 BEND_SPEC = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'bends_spec.json'))) if os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'bends_spec.json')) else {}
 STD_SCALES = [1, 2, 2.5, 3, 4, 5, 10, 0.5, 0.4, 0.2, 0.1]
 

@@ -1,6 +1,7 @@
 """BOM Excel 导出：web/d/<项目>/BOM_<项目>.xlsx —— 层次=BOM序号，按 BOM 顺序，带分级折叠和「核对结果/问题描述」空栏，给设计师现场核对填写"""
 import json, sys, datetime
 import os as _os; RKR = _os.environ.get('RK_ROOT', '/root/rk')
+from hh_quality import label
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from openpyxl.comments import Comment
@@ -33,7 +34,7 @@ def build(code):
         if o.get('dwr') and not o.get('dw'): note.append('见上级图 %s 件%s' % (o['dwr'], (o.get('item') or '').split('.')[-1]))
         L = o.get('dim_l') or o.get('L') or None; Wd = o.get('dim_w') or o.get('W') or None; T = o.get('thickness') or o.get('H') or None
         uw = o.get('uw'); row = [o['p'] or '总装', dep, o.get('no') or '', ('　' * max(0, dep - 1)) + o['n'], o.get('en') or '', k, o.get('q'), o.get('tq'), o.get('material') or '', o.get('sp2') or o.get('sp') or '', L, Wd, T, uw, round(uw * o['tq'], 2) if uw else (o.get('tw') or None),
-               '→'.join(TR.get(t, t) for t in (o.get('rt') or [])), o.get('pr') or '', '有' if o.get('dw') else '', MS.get(o.get('ms'), o.get('ms') or ('有' if o.get('g') else '')), '；'.join(note), '', '', '']
+               '→'.join(label(t,TR) for t in (o.get('rt') or [])), o.get('pr') or '', '有' if o.get('dw') else '', MS.get(o.get('ms'), o.get('ms') or ('有' if o.get('g') else '')), '；'.join(note), '', '', '']
         fx = o.get('fix') or []
         if fx: row[19] = '；'.join([x for x in [row[19]] if x] + ['明细表已按图纸修正：' + '；'.join('%s %s→%s' % (FX.get(f[0], f[0]), f[1], f[2]) for f in fx)])
         if any(f[0] == 'rev' for f in fx) or o.get('rv'): row[2] = '%s-%s' % (row[2], o.get('rv')) if o.get('rv') and row[2] else row[2]
@@ -55,4 +56,4 @@ def build(code):
     s2.column_dimensions['A'].width = 110
     f = '%s/%s/BOM_%s.xlsx' % (W, code, code); wb.save(f); print(code, ws.max_row - 2, '行 →', f)
 if __name__ == '__main__':
-    for c in (sys.argv[1:] or ['CAB210', 'CAB360']): build(c)
+    for c in (sys.argv[1:] or ['DEMO1', 'DEMO2']): build(c)

@@ -16,7 +16,7 @@
 - **AG 助手**：对接国内外大模型（API Key 本机加密保存）
 - **黑湖小工单对接（开发中）**：导出黑湖「有层级」BOM 导入表
 
-## 茵梦达（Innomotics）项目导入
+## Teamcenter PL 清单项目导入
 `pipe/sx_import.py <资料目录>`：读 Teamcenter 导出的 `*-PL-*.xls`，按工厂人工拆图规则生成：
 - 有层级 BOM（钢板 S235JR→Q235B，下料尺寸取 Raw Measure）
 - 每块钢板一张下料图，命名 `平板型式 - <图号>A-<版本>-<序号> Q235B,<件数>件,t<板厚>.DXF`
@@ -28,7 +28,8 @@
 # Node 20 + wrangler 4（Cloudflare Pages 本地模式，数据库为本地 D1/SQLite）
 npm i wrangler@4.86.0
 # Python 3.9+：cadquery 2.4、ezdxf、PyMuPDF、xlrd、openpyxl、shapely、numpy<2
-./start.sh            # 打开 http://127.0.0.1:8789/ （本机免登录=管理员；局域网其它设备只读）
+# 中文字体：自备黑体放到 pipe/simhei.ttf（字体不随代码分发）
+./start.sh            # 打开 http://127.0.0.1:8789/ （start.sh 用本机令牌自动登录管理员；其他设备未登录时只读）
 ```
 服务：8789 网页与 API，8791 CAD 导出服务（cad_srv.py），8792 AG 助手（ag/agsrv.py）。
 
@@ -37,6 +38,12 @@ npm i wrangler@4.86.0
 - `pipe/` 资料导入、BOM 解析、工艺、三维、出图
 - `ag/` AG 助手服务
 - `schema.sql` 数据库结构
+- `docs/本厂专用规则.md` 客户代号和专用特例怎样留在本机，不进公开代码
+- `tests/` 自动测试
 
 ## 知识库
 `knowledge/`（英文）：所有经验、规则和工程师核对结果。智能体工作前先读 `knowledge/AGENT_GUIDE.md`。
+
+## 许可证
+
+本仓库自有代码采用 MIT（见 `LICENSE`）。随附的第三方文件保留各自许可证。`web/rk2/viewer/` 的 DWG 预览含 GPL-3.0 的 LibreDWG 组件，连同它一起分发时须遵守 GPL，详见 `web/rk2/viewer/THIRD-PARTY.txt`。

@@ -17,7 +17,6 @@ print('hist plates', len(hist), 'with dxf', sum(1 for h in hist if h['dxf']))
 res = {}
 for f in sorted(glob.glob('aips/L1D*.json')):
     code = os.path.basename(f)[:-5]
-    if code in ('L1D30697268',): pass
     root = json.load(open(f))['root']; rows = []
     for par, k, q, nm in sxbom.plate_list(root):
         dno = par.get('dno') or par['code']

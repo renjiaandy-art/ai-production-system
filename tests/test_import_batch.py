@@ -103,12 +103,12 @@ class BatchTest(unittest.TestCase):
             self.assertEqual(call('commit',job=a)[1],409)
 
     def test_tower_revision(self):
-        folder=self.src/'塔臂 1000000001-G'
+        folder=self.src/'塔臂 1000000063-G'
         folder.mkdir()
-        (folder/'1000000001物料BOM.PDF').touch()
-        self.assertEqual(batch.detect(self.src,'1000000001')[2],'G')
-        with self.assertRaises(ValueError):batch.detect(self.src,'1000000001','F')
-        with self.assertRaises(ValueError):batch.detect(self.src,'1000000002')
+        (folder/'1000000063物料BOM.PDF').touch()
+        self.assertEqual(batch.detect(self.src,'1000000063')[2],'G')
+        with self.assertRaises(ValueError):batch.detect(self.src,'1000000063','F')
+        with self.assertRaises(ValueError):batch.detect(self.src,'1000000064')
 
     def test_erp_real_offline(self):
         self.sheet(self.erp_rows([['1','S.28.74.A','标准件',3]]))
@@ -145,7 +145,7 @@ class BatchTest(unittest.TestCase):
 
     def test_tower_distinct_drawings(self):
         import tb_import
-        for name in ['1000000001_G.pdf','1000000001_F.pdf']:
+        for name in ['1000000063_G.pdf','1000000063_F.pdf']:
             (self.src/name).write_text(name)
         with self.assertRaisesRegex(ValueError,'核版'):tb_import.drawing_index(str(self.src),[])
 

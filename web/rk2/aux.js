@@ -1,4 +1,4 @@
-/* 荣凯 v3 新功能：拍照识别(库存单/铭牌)、加工设备与能力检查、新建项目导入 —— 识别全部在本机离线完成 */
+/* AI生产系统：拍照识别(库存单/铭牌)、加工设备与能力检查、新建项目导入 —— 识别全部在本机离线完成 */
 (function () {
   const U = () => window.RKU;
   const api = async (p, body, method) => { const r = await fetch('/api' + p, { method: method || (body !== undefined && body !== null ? 'POST' : 'GET'), headers: body instanceof Blob || body instanceof ArrayBuffer ? {} : { 'content-type': 'application/json' }, body: body instanceof Blob || body instanceof ArrayBuffer ? body : body != null ? JSON.stringify(body) : undefined }); const j = await r.json().catch(() => ({})); if (!r.ok || j.error) throw new Error(j.error || ('HTTP ' + r.status)); return j; };
@@ -184,14 +184,14 @@
     d.innerHTML=`<div class="box wide" style="max-height:92vh;overflow:auto">
       <div class="row"><h3>新建项目 · 试导入</h3><span class="grow"></span><button id="closeImport" class="btn sm ghost">关闭</button></div>
       <div id="importForm">
-        <p class="sm">选一份订单的文件夹或 ZIP。支持 ERP 层级 BOM（XLS / XLSX）、三鑫 PL 和塔臂物料表。先按件检查，确认入库前不改正式项目。</p>
+        <p class="sm">选一份订单的文件夹或 ZIP。支持 ERP 层级 BOM（XLS / XLSX）、PL 清单 和塔臂物料表。先按件检查，确认入库前不改正式项目。</p>
         <div class="row"><label class="btn sm" style="cursor:pointer">选整个文件夹<input type="file" id="fd" webkitdirectory directory multiple hidden></label>
           <label class="btn sm ghost" style="cursor:pointer">选压缩包或文件<input type="file" id="fz" multiple accept=".zip,.xls,.xlsx,.pdf,.dwg,.dxf,.step,.stp,.tif,.tiff,.png,.jpg,.jpeg" hidden></label></div>
         <p id="fn" class="sm">未选择资料</p>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:0 12px">
-          <label>项目代号<input name="code" autocomplete="off" maxlength="80" placeholder="如 DEMO01"></label>
+          <label>项目代号<input name="code" autocomplete="off" maxlength="80" placeholder="如 CAB420"></label>
           <label>项目名称（可选）<input name="name" maxlength="120" placeholder="默认沿用项目名称或代号"></label>
-          <label>三鑫产品组<select name="family"><option value="">自动判断</option><option>空冷器</option><option>冷却器</option><option>进风罩</option></select></label>
+          <label>产品组<select name="family"><option value="">自动判断</option><option>空冷器</option><option>冷却器</option><option>进风罩</option></select></label>
           <label>塔臂版次（可选）<input name="rev" maxlength="1" placeholder="如 G，优先识别文件夹"></label>
         </div>
         <label class="sm"><input type="checkbox" name="replace" style="width:auto;vertical-align:middle"> 核对已有项目的新版本</label>

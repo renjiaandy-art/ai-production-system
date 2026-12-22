@@ -21,7 +21,7 @@ for f in sorted(glob.glob(out + '/pd/*.json')):
         q = var.get('qty') or n.get('tq')
         info = {'name': pd['name'] + (('  (%s)' % var['label'].split('/')[-1].strip()) if len(pd['variants']) > 1 else ''), 'no': '%s-%s' % (pd['no'], pd['item']) if pd.get('item') else pd['no'],
                 'p': pd['p'], 'qty': '%s 件' % D.fmt(q or 0) if q else '', 'mat': pd.get('mat') or 'Q235B', 'spec': spec(pd, n), 'route': '→'.join(ROUTE.get(x, x) for x in (n.get('rt') or [])),
-                'proj': 'CAB210', 'kg': '', 'src': pd.get('src', '')}
+                'proj': 'DEMO1', 'kg': '', 'src': pd.get('src', '')}
         base = '%s/draw/%s%s' % (out, pd['pn'], '_v%d' % (vi + 1) if len(pd['variants']) > 1 else '')
         try:
             D.make(pd, info, base, vi); D.to_pdf(base + '.dxf', base + '.pdf', base + '.png')

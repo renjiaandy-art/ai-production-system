@@ -27,7 +27,7 @@
     if (st.units[code]) return st.units[code];
     const [b, inst] = await Promise.all([U().book(code), fetch('/d/' + code + '/inst.json').then((r) => (r.ok ? r.json() : null)).catch(() => null)]);
     let L = 0, W = 0, H = 0;
-    if (inst && inst.bbox) { const [a, c] = inst.bbox; L = c[0] - a[0]; H = c[1] - a[1]; W = c[2] - a[2]; }
+    if (inst && inst.bbox) { const [a, c] = inst.bbox; L = c[0] - a[0]; H = c[1] - a[1]; W = c[2] - a[2]; if (inst.upAxis === "Z") [H,W]=[W,H]; }
     if (W > L) [L, W] = [W, L];
     const roll = (n, top) => (n.uw && !top ? n.uw : (n.kids || []).reduce((s, k) => s + roll(k) * (k.q || 1), 0));
     const kg = b.tree.uw || roll(b.tree, true);
@@ -98,7 +98,10 @@
 
   // ---------- 页面 ----------
   async function page(root, code, preset) {
-    const { esc } = U(); const P = window.RK.projects;
+    const route=location.hash;
+    const { esc } = U(); const training=!!RK.projects.find(p=>p.code===code)?.training;
+    const P=RK.projects.filter(p=>!!p.training===training && !p.development);
+    if(st.sel && [...st.sel].some(c=>!P.some(p=>p.code===c))) st.sel=null;
     if (preset) st.sel = new Set(decodeURIComponent(preset).split(',').filter((c) => P.some((p) => p.code === c)));   // 链接带项目：#/ship/<当前>/<代号,代号>
     if (!st.sel) { st.sel = new Set([code]); }
     P.forEach((p) => { if (st.qty[p.code] == null) st.qty[p.code] = p.sets || 1; });
@@ -111,6 +114,7 @@
     </aside><section class="sv"><div class="cv" id="scv"></div><div class="sbar"><button id="splay" class="hot">▶ 装车演示</button><button id="sgo">🚚 发车</button><button id="stop">俯视</button><button id="siso">轴测</button><span id="sinfo"></span></div></section></div>`;
     const $ = (s) => root.querySelector(s);
     const units = await Promise.all(P.map((p) => unitOf(p.code).catch(() => ({ ok: false }))));
+    if (route!==location.hash) return;
     const drawList = () => {
       $('#spl').innerHTML = `<table class="sm"><tr><th></th><th>项目</th><th>外形 长×宽×高 mm</th><th>单台kg</th><th>台数</th></tr>${P.map((p, i) => { const u = units[i];
         return `<tr><td><input type="checkbox" data-c="${p.code}" ${st.sel.has(p.code) ? 'checked' : ''} ${u.ok ? '' : 'disabled'}></td><td><i class="sw" style="background:${PAL[i % PAL.length]}"></i><b>${p.code}</b><br><span class="mute">${esc((p.short || p.name).replace(/（.*$/, ''))}</span></td><td class="n">${u.ok ? `${u.L}×${u.W}×${u.H}` : '没有三维'}</td><td class="n">${u.ok ? u.kg + (u.est ? '<sup title="BOM 没写整机重量，按一级件累加估算">估</sup>' : '') : ''}</td><td><input class="sq" type="number" min="0" data-q="${p.code}" value="${st.qty[p.code]}"></td></tr>`; }).join('')}</table>`;

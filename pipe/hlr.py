@@ -114,9 +114,11 @@ def project(parts, view, pix, zr=None, win=None):
                 iu = np.round(pu).astype(np.int64); iv = np.round(pv).astype(np.int64)
                 if zr or win:
                     m_ = (pz >= zc0) & (pz <= zc1) & (iu >= 0) & (iu < nx) & (iv >= 0) & (iv < ny); iu, iv, pz = iu[m_], iv[m_], pz[m_]
-                k = iu * ny + iv
-                o = np.argsort(-pz, kind='stable'); kk = k[o]; zz = pz[o].astype(np.float32)
-                cur = Z[kk]; w = zz < cur; Z[kk[w]] = zz[w]; ID[kk[w]] = pi
+                # 先丢掉被已有面挡住的点，只排剩下的。稳定排序，结果和全部排序后再筛选逐位相同。
+                k = iu * ny + iv; w = pz.astype(np.float32) < Z[k]
+                if not w.any(): continue
+                k = k[w]; pz = pz[w]; o = np.argsort(-pz, kind='stable'); k = k[o]
+                Z[k] = pz[o].astype(np.float32); ID[k] = pi
     Z = Z.reshape(nx, ny); ID = ID.reshape(nx, ny)
     eps = 2.2 * pix
     segs = collections.defaultdict(list)

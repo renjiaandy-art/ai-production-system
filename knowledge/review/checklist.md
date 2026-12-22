@@ -1,5 +1,12 @@
 # Production drawing review checklist
 
+**最高优先级法则　CAD 下料图必须 1:1。** 模型空间 1 单位 = 1 mm。未逐张实测、依据不清或实测不符，禁止下发生产。按[下料图最高法则](../cad-cut-1to1.md)检查实际交付文件。
+
+- [ ] 核实本批下料依据，直接量外形、孔径、孔距和局部特征，逐件记录件号、版次、应有值与实测值。
+- [ ] 只留实切轮廓和实切孔，核对单张、分组包与一键导出包的版本，待核图不得进入生产包。
+
+每批先按[新项目导入必读](../import-reading.md)重新读库。空冷器对照[七项必查](../products/air-water-cooler.md)，在交接单列明版本、适用和排除规则、图页与实测结果。交接前按[产品知识库模板](../products/new-product-template.md)回读本单专题和案例，核对归档路径、版本变化与未核项。以下为制图检查，另须复核生产下料文件。
+
 Every item below came from a real engineer review comment (rounds 1–10).
 - **[S]** items are enforced by `pipe/drawcheck.py`, the script gate.
 - **[V]** items need judgement. The visual review agent checks them on the rendered sheet.

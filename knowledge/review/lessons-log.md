@@ -225,3 +225,18 @@ Source: the factory's engineers checked every BOM item of the 6 generated produc
   Keep the opening radius separate. Record both bend radii and the sheet thickness on the detail.
 - Use the same verified solid for web and STEP. Compare the regenerated blank, formed views,
   adjacent contacts and merged sheets using the [formed plate checklist](../formed-plates.md).
+
+
+## 空冷器复核补充 · 新项目逐批读库
+
+- ✅ [每批重读知识库](../import-reading.md)，按[空冷器产品规律](../products/air-water-cooler.md)核对。先认总装与子件，再沿基准、孔群、接触面检查位置。成形件与下料分片分开计数。
+- ✅ 冷拉条框逐角核接缝，明确通长、内嵌或错缝，逐根锯切，不出激光图。普通钢带按签认尺寸精切，模型长与下料长分列。核对页内模型、STEP 和整包，实例数没变也要实测最新位置。
+- 🟡 本机 AG《空冷器项目复核案例》保留按件依据和待核项。历史记录只反映当时条件。
+
+- ❌ 早期“坡口扁钢一律加 2 mm”“上下通长”“整板切框”的做法不能套作通则。该批图样与模型的 2940 mm 是设计长度，实际下料查签认明细。已取消补偿的件不得自行加回。旧记录保留供追溯。
+
+## 多产品导入复盘 · 产品专题与项目案例分开
+
+- ✅ 每次来新产品，都要按[模板](../products/new-product-template.md)留下独立总结。开工先读库，先查[产品目录](../products/README.md)，交接前回读新文档。
+- 🟡 跨产品易错点包括同号多种长度、同一轮廓反向折弯、预孔与焊后孔混淆、标准件模型数量与供货范围不同、只有子总成模型却缺整机定位。分别用实际接口、孔型、生产阶段和物料层级复核。
+- ⏳ 历史工艺、评审方案、训练资料和估算不代表其他产品已放行。未验证的经验写明适用条件和待核问题，不能升级成通则。

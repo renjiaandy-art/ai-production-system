@@ -1,11 +1,31 @@
-# Product Types
+# 产品知识库目录
 
-One file per product type. Each file describes the structure, the dimensioning conventions of the
-customer's drawings, and the mistakes seen — with status tags. Add a new file when a new type is verified.
+**先查类型，再查项目。** 每次导入先读[新项目导入必读](../import-reading.md)。下面按结构和工艺寻找专题，名称相近时再看供货清单、安装基准和关键接口。每单另按代号查本机 AG《产品知识库索引》及对应案例。
 
-| File | Product type | Status |
+| 产品专题 | 如何区分、重点查什么 | 建议先核的代表件 |
 |---|---|---|
-| [air-water-cooler.md](air-water-cooler.md) | Motor-mounted air-to-water cooler (welded sheet-metal enclosure + tube bundle) | 6 products generated, engineer review in progress |
-| [tower-boom.md](tower-boom.md) | Aerial work platform boom weldments (rectangular tubes + pivot bushings + plates), shop-prepared order folders | 3 orders imported, not yet reviewed |
+| [空冷器](air-water-cooler.md) | 管束穿过多块管板，查有效孔、后焊顺序、连续折弯和拼焊框 | 取一块端管板核孔心，再用一件装配附件核朝向 |
+| [冷却器](cooler-enclosure.md) | 端板、折流板、顶板及盖板，查积水区、拼缝、端部避让和运输固定 | 取折流板剖面核连续底部和拼缝位置 |
+| [水冷器机壳总成](water-cooler-housing.md) | 外购水冷器配自制机壳，查接口、密封、加孔与焊母 | 把相邻隔板、加强筋和侧板按同一版试合 |
+| [进风罩](inlet-cowl.md) | 围板、加强环、斜管及支架，查整折、卷圆和锯切 | 核围板断面和后板风口同心关系 |
+| [塔臂](tower-boom.md) | 多级臂架，查杆件端部、镜向、铰距和焊后镗孔 | 选一组铰点，叠合主管、轴套及耳板 |
+| [上立柱焊接总成](upper-column.md) | 折边立柱与加强板，查侧板孔型和组焊加工基准 | 把加强板下料轮廓与焊后孔分开核 |
+| [转向主轴焊接总成](steering-spindle.md) | 主销配托板及左右侧撑，查反折、镀后尺寸和扩孔归属 | 核主销与托板孔同轴、两侧撑反向折弯 |
+| [左右主轴焊接总成](spindle-weldment.md) | 折弯背板配主销和电缆支架，查内外筋、孔向及伸出量 | 从三个方向核支架和翼板偏置孔 |
+| [发动机托盘焊接总成](engine-tray.md) | 折弯托盘、铰管、衬套和混合牙制焊母，核板厚与压装 | 查一组铰管端面和两种焊母 |
+| [左右电池箱焊接总成](battery-box.md) | 左右配对箱体，查共图界限、耳板、轴套和手柄 | 独立核两侧耳板穿轴及手柄方向 |
+| [发动机机架套件](engine-frame-kit.md) | 版本报告与数字模型配套，查梁系、垫片和安装面 | 由纵梁实截面复核横梁净长和安装面 |
+| [链式斗式提升机](bucket-elevator.md) | 机头、机尾、机壳、料斗链组，查分段接口、标准件和供货边界 | 沿接合面检查相邻两段和一组紧固件 |
+| [双轴焊接胎](welding-fixture.md) | 研发工装，查主销、定位桥、快夹、退销和试装件排除 | 逐状态查定位、撤桥、退销与取件空间 |
+| [油箱侧罩支架焊接总成](tank-hood-support.md) | 薄围板、斜方管与翻脚安装板 | 核对比装配、背面错台及四角贴合 |
+| [排气尾管支架焊接总成](tailpipe-support.md) | 多折支板、隔套和端部安装槽 | 先核不同高度的隔套轴线与伸出方向 |
+| [小齿轮配重板焊接总成](pinion-counterweight.md) | 带双孔和齿形的主板、双侧配重板 | 以孔轴、齐边和总厚检查双侧叠装 |
 
-Template for a new type: copy `air-water-cooler.md`, keep the headings, fill in only what was observed.
+## 每次来新产品怎么积累
+
+1. **新类型**　按[新产品知识库模板](new-product-template.md)新建独立专题，写清识别、拆分、定位、工艺、常错处、证据和例外。在本表、[分组规则](groups-zh.md)及本机 AG 入口补齐对应关系。
+2. **已有类型的新产品**　每个新代号单独建本机案例。比较本批和最近同类产品的差异，把确定可复用的方法补到专题。不得把旧单的材料、尺寸、夹具选型或放行结论直接复制到新单。
+3. **同代号换版**　在原案例追加变更，保留旧依据和失效范围。同批重跑查重。若产品结构和验证方法已不适用原专题，应独立成篇并说明区分方法。
+4. **交接**　回读专题和案例。按产品名、代号检索验证，列出新增内容与待核项。仅获只读权限时，在待审包里交付两个文档或增补建议，不直接写系统。
+
+前述项目分组用于选方法，训练、研发、待审和已下发属于用途或状态。不能通过改分组来改变状态。

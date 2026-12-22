@@ -68,7 +68,7 @@ Parts with no geometry or no spec are left **unplaced** and listed in `note` —
   exact, and avoids flat-pattern orientation mistakes (the extracted DXF of that sheet was upside down relative to the model).
   Check: number of hole centres = BOM tube quantity (1806 = 1806).
 - ✅ Bodies the automatic BOM matcher missed can be mapped by hand (`"map"`). One unmatched 20×8 bar had length 2940,
-  matching the engineer's chain 1346 + 4 + 1590 — while the customer BOM raw length said 2696. ⏳ BOM vs drawing conflict, reported.
+  matching the engineer's chain 1346 + 4 + 1590 — while the customer BOM raw length said 2696. Use the drawing length for the model and check the separately signed cutting length for the batch.
 - ✅ Parts that the STEP does not contain (bottom flat bars) are added as boxes from the drawing (`"boxes"`), Z-up STEP coordinates.
 - ✅ Standard parts (weld nuts, earthing pieces) are rendered **semi-transparent** (`"std"`, material `std`).
 - Check tool for mesh-based assemblies: `pipe/tools/meshcheck.py web/d/<code> out.png "<skip paths>" iso`.

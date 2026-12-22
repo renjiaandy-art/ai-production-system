@@ -48,10 +48,13 @@ def build(code):
             row['name'] = ('' if n.get('role') or not pzh else pzh + '·') + zh + ((' ' + sfx) if sfx and sfx not in zh else '')   # 有部位名时不再加上级名(工程师 12-07)
             if sec == 'plate' and n['L']: row.update(dim_l=max(n['L'], n['W']), dim_w=min(n['L'], n['W']), dim_h=(t or 0), blank_l=max(n['L'], n['W']), blank_w=min(n['L'], n['W']))
             elif n['L']: row.update(dim_l=n['L'])
+            if n.get('strip_cut'):
+                import site_rules
+                site_rules.hook('strip_row', row, n['path'])
             P['parts'].append(row); return
         # 有图号的节点
         kids = [k for k in n['kids'] if k['cls'] != 'skip']; raws = [k for k in kids if k['cls'] == 'raw']
-        if len(kids) == 1 and raws:          # 单件零件图：图号=零件，材料取唯一的原材料行
+        if (len(kids) == 1 and raws) or (n.get('one_piece_frame') and len(raws) == 1):          # 单件零件图：图号=零件，材料取唯一的原材料行
             k = raws[0]; sec = k.get('sec'); t = k['H'] if sec == 'plate' else None; st = k['mcode'].startswith('S.27.15')
             row.update(kind='part', category='自制件', drawing_no=n['code'], material=mat(k['spec']) + ('(不锈钢)' if st else ''), thickness=t,
                        spec='%s %s' % (CN.get(sec, ''), ('t%g' % t) if sec == 'plate' else k.get('size', '')),
@@ -61,6 +64,12 @@ def build(code):
             if sec == 'plate' and k['L']: row.update(dim_l=max(k['L'], k['W']), dim_w=min(k['L'], k['W']), dim_h=(t or 0), blank_l=max(k['L'], k['W']), blank_w=min(k['L'], k['W']))
             elif k['L']: row.update(dim_l=k['L'])
             P['parts'].append(row)
+            if n.get('one_piece_frame'):
+                import site_rules
+                site_rules.hook('one_piece_row', row)
+                for child in kids:
+                    if child['cls'] == 'buy':
+                        add(P, child, tq * child['qty'], n['code'])
             return
         nd = len([k for k in kids if k['cls'] in ('drawing', 'sp')]); welded = bool(raws) and len(raws) >= nd; allst = raws and all(k['mcode'].startswith('S.27.15') for k in raws)
         row.update(kind='assembly', category='部件', drawing_no=n['code'], route=list(n['route']) if n.get('route') else (['WELD', 'GRIND'] + ([] if allst else ['PAINT']) + ['QC']) if welded else ['ASSY', 'QC'])
@@ -79,6 +88,6 @@ def build(code):
 def spec_of(n):
     m = re.search(r'(M\d+[Xx×]?\d*|\d+(?:\.\d+)?)(?=\s*[一-鿿])', n['name']); return (m.group(1) if m else '')
 if __name__ == '__main__':
-    for code in (sys.argv[1:] or ['CAB210', 'CAB360']):
+    for code in (sys.argv[1:] or ['DEMO1', 'DEMO2']):
         ps = build(code); json.dump(ps, open(RKR + '/work/%s_payloads.json' % code, 'w'), ensure_ascii=False, indent=0)
         print(code, [(p['assembly']['code'], p['assembly']['name'], len(p['parts'])) for p in ps])

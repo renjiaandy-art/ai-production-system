@@ -47,7 +47,7 @@
         <button data-q="jobs">📊 查进度</button>
         ${can('ai_run') ? '<button data-q="review">🧐 AI 审查问题清单</button><button data-q="lib">🔩 标准件自动入库</button><button data-q="kb">📚 整理知识库</button>' : ''}
       </div>
-      <div class="agin"><textarea id="agq" rows="2" placeholder="${can('ai_chat') ? '跟 AG 说要干什么，比如：给 CAB210 报价 20 套；CAB360 的 1.2.3 是什么件；导入新图纸……（Enter 发送，Shift+Enter 换行）' : '你没有 AI 对话权限'}" ${can('ai_chat') ? '' : 'disabled'}></textarea><button class="btn" id="agsend">发送</button></div></div></div>
+      <div class="agin"><textarea id="agq" rows="2" placeholder="${can('ai_chat') ? '跟 AG 说要干什么，比如：给 DEMO1 报价 20 套；DEMO2 的 1.2.3 是什么件；导入新图纸……（Enter 发送，Shift+Enter 换行）' : '你没有 AI 对话权限'}" ${can('ai_chat') ? '' : 'disabled'}></textarea><button class="btn" id="agsend">发送</button></div></div></div>
       <div class="agr"><div class="agcard"><h3>任务进度</h3><div id="agjobs"><div class="em">读取中…</div></div></div>
       <div class="agcard"><h3>项目 <small>套数改了以后，材料请购和报价自动按套数算</small></h3><div id="agproj"></div></div></div></div>`;
     drawMsgs(); jobsPanel(); projPanel(code);
@@ -107,14 +107,14 @@
       const { jobs } = await api('/jobs');
       box.innerHTML = jobs.length ? jobs.slice(0, 12).map((j) => `<div class="agjob ${j.state}"><div class="t"><b>${esc(j.title)}</b><span>${STATE[j.state] || j.state}</span><small>${fmtT(j.updated)}</small></div>
         <div class="pb"><i style="width:${j.state === 'done' ? 100 : j.pct || 2}%"></i></div><div class="m">${esc(j.msg || '')}${j.steps && j.state === 'running' ? `<span class="sm"> · 第 ${(j.step || 0) + 1}/${j.steps.length} 步</span>` : ''}
-        ${j.result && j.result.file ? ` <a class="btn sm" href="/api/ag/file?name=${encodeURIComponent(j.result.file)}" download>⬇ 下载报价单</a>` : ''}${j.result && j.result.plan ? `<div class="sm">${j.result.plan.map(esc).join('<br>')}</div>` : ''}</div></div>`).join('') : '<div class="em">还没有任务。导入图纸或报价后，进度会显示在这里。</div>';
+        ${j.result && j.result.file ? ` <a class="btn sm" href="/api/ag/file?name=${encodeURIComponent(j.result.file)}" target="_blank">查看报价单 ↗</a>` : ''}${j.result && j.result.plan ? `<div class="sm">${j.result.plan.map(esc).join('<br>')}</div>` : ''}</div></div>`).join('') : '<div class="em">还没有任务。导入图纸或报价后，进度会显示在这里。</div>';
       if (jobs.some((j) => j.state === 'running' || j.state === 'queued')) setTimeout(() => { if ($('#agjobs') === box) jobsPanel(); }, 3000);
     } catch (e) { box.innerHTML = `<div class="em">${esc(e.message)}</div>`; }
   }
   async function projPanel() {
     const box = $('#agproj'); if (!box) return;
     const { projects } = await api('/projects');
-    box.innerHTML = projects.map((p) => `<div class="agp" data-c="${p.code}"><div class="n"><a href="#/n/${p.code}/"><b>${p.code}</b></a> ${esc(p.name)}<small>${p.weight ? p.weight + ' kg/套 · ' : ''}更新 ${fmtT(p.updated)}</small></div>
+    box.innerHTML = (RK.projects.some(p=>p.training)?'<div class="agp"><a href="/training.html" target="_blank">历史训练 · 客户原图与工厂资料对照 ↗</a></div>':'')+projects.map((p) => `<div class="agp"  data-c="${p.code}"><div class="n"><a href="#/n/${p.code}/"><b>${p.code}</b></a> ${esc(p.name)}<small>${p.weight ? p.weight + ' kg/套 · ' : ''}更新 ${fmtT(p.updated)}</small></div>
       <label>套数 <input type="number" min="1" value="${p.sets || 1}" ${can('import_project') ? '' : 'disabled'}></label>
       ${can('quote') ? '<button class="btn sm ghost" data-a="quote">报价</button>' : ''}${can('delete_project') ? '<button class="btn sm ghost danger" data-a="del">删除</button>' : ''}</div>`).join('');
     box.onchange = async (e) => { const r = e.target.closest('.agp'); if (!r || e.target.type !== 'number') return; try { const { sets } = await api('/projects/sets', { code: r.dataset.c, sets: +e.target.value }); setSets(r.dataset.c, sets); toast(`${r.dataset.c} 改为 ${sets} 套`); } catch (er) { alert(er.message); } };
@@ -130,7 +130,7 @@
     try { const r = await api('/projects/delete', { code: c }); toast(r.msg, 4000); if (window.RK) RK.projects = RK.projects.filter((p) => p.code !== c); setTimeout(() => location.reload(), 1200); } catch (e) { alert(e.message); }
   }
   async function quoteDialog(code) {
-    const ps = (window.RK && RK.projects) || []; let tpl = false; try { tpl = (await api('/quote/template')).has; } catch (e) {}
+    const ps = ((window.RK && RK.projects) || []).filter(p=>!p.training&&!p.development); let tpl = false; try { tpl = (await api('/quote/template')).has; } catch (e) {}
     const d = mask(`<h3>报价</h3><label>项目<select name="code">${ps.map((p) => `<option value="${p.code}" ${p.code === code ? 'selected' : ''}>${p.code} ${esc(p.short || p.name)}</option>`).join('')}</select></label>
       <label>套数<input name="sets" type="number" min="1" value="${(ps.find((p) => p.code === code) || {}).sets || 1}"></label>
       <div class="sm"><label style="display:inline-flex"><input type="checkbox" name="tpl" ${tpl ? 'checked' : 'disabled'} style="width:auto;flex:none"> 套用公司报价模板</label> ${tpl ? '（已上传）' : '（还没上传，可在下面上传，或用系统默认格式）'} <a id="uptpl" style="cursor:pointer">上传公司模板 Excel</a></div>
@@ -138,7 +138,7 @@
       <div class="row"><span class="grow"></span><button class="btn sm ghost" data-x>取消</button><button class="btn sm" data-go>开始报价</button></div>`);
     $('[data-x]', d).onclick = () => d.remove();
     $('#uptpl', d).onclick = async () => { const [f] = await pickFiles({ accept: '.xlsx' }); if (!f) return; await api('/quote/template', f); toast('模板已上传'); d.remove(); quoteDialog(code); };
-    $('[data-go]', d).onclick = async () => { const v = { code: $('[name=code]', d).value, sets: +$('[name=sets]', d).value || 1, template: $('[name=tpl]', d).checked }; d.remove(); await run('/quote', v, '报价已开始，完成后在「任务进度」点下载'); if (!$('#agjobs')) location.hash = '#/home/'; };
+    $('[data-go]', d).onclick = async () => { const v = { code: $('[name=code]', d).value, sets: +$('[name=sets]', d).value || 1, template: $('[name=tpl]', d).checked }; d.remove(); await run('/quote', v, '报价已开始，完成后在「任务进度」查看'); if (!$('#agjobs')) location.hash = '#/home/'; };
   }
   async function quoteUpload() {
     const d = mask(`<h3>上传资料只报价（不建模，几十秒出单）</h3><p class="sm">适合还不确定做不做的询价单：把客户资料（含 BOM 表 xls）选进来，系统只解析 BOM 算报价。确定要做了再用「导入图纸（全自动）」。</p>
@@ -249,9 +249,10 @@
     const RN = { admin: '管理员', boss: '老板', manager: '厂长/主管', tech: '技术/设计', buyer: '采购', store: '仓管', qc: '质检', worker: '工人', screen: '车间大屏' };
     box.innerHTML = `<div class="agcard"><h3>人员花名册 <small>拍照或上传 Excel 花名册，自动识别并按岗位配好权限；也可以逐个改</small></h3>
       <div class="row"><button class="btn sm" id="ppho">📷 拍照导入花名册</button><button class="btn sm" id="pxls">📄 Excel 导入花名册</button><span class="grow"></span><span class="sm">共 ${users.length} 人</span></div><div id="ppre"></div>
-      <table class="agt" id="ptab"><tr><th>姓名</th><th>账号</th><th>部门</th><th>岗位</th><th>角色</th><th>权限（点击开关）</th><th>状态</th><th></th></tr>${users.map((u) => `<tr data-id="${u.id}"><td><b>${esc(u.name)}</b></td><td class="mono">${esc(u.username)}</td><td>${esc(u.dept || '')}</td><td>${esc(u.title || '')}</td>
+      <table class="agt" id="ptab"><tr><th>姓名</th><th>账号</th><th>部门</th><th>岗位</th><th>角色</th><th>权限（点击开关）</th>${A.me?.role === 'admin' ? '<th>会员功能</th>' : ''}<th>状态</th><th></th></tr>${users.map((u) => `<tr data-id="${u.id}"><td><b>${esc(u.name)}</b></td><td class="mono">${esc(u.username)}</td><td>${esc(u.dept || '')}</td><td>${esc(u.title || '')}</td>
         <td><select data-a="role">${P.roles.map((r) => `<option value="${r}" ${r === u.role ? 'selected' : ''}>${RN[r] || r}</option>`).join('')}</select></td>
         <td class="pchips">${P.perms.map((x) => `<i data-p="${x}" class="${u.perms.includes(x) ? 'on' : ''}" title="${esc(PN[x] || x)}">${esc(PN[x] || x)}</i>`).join('')}${u.custom_perms ? ' <a data-a="tpl" class="sm" title="恢复按角色的默认权限">↺默认</a>' : ''}</td>
+        ${A.me?.role === 'admin' ? `<td><label class="sm" title="库存管理、生产进度、运输。开通后刷新生效"><input type="checkbox" data-a="member" ${u.member_tools === 1 ? 'checked' : ''}>会员</label></td>` : ''}
         <td><label class="sm"><input type="checkbox" data-a="act" ${u.active ? 'checked' : ''}>在职</label></td><td><a data-a="pw" class="sm">重置密码</a></td></tr>`).join('')}</table></div>`;
     const patch = async (id, b) => { const r = await wapi('/users/' + id, b, 'PATCH'); if (r.password) alert('新密码：' + r.password + '（让他登录后改掉）'); people(box); };
     box.onclick = async (e) => {
@@ -260,7 +261,16 @@
       if (a && tr && a.dataset.a === 'pw' && confirm('重置这个人的密码？')) await patch(tr.dataset.id, { reset_password: true });
       if (a && tr && a.dataset.a === 'tpl') await patch(tr.dataset.id, { perms: null });
     };
-    box.onchange = async (e) => { const tr = e.target.closest('tr[data-id]'); if (!tr) return; if (e.target.dataset.a === 'role') await patch(tr.dataset.id, { role: e.target.value, perms: null }); if (e.target.dataset.a === 'act') await patch(tr.dataset.id, { active: e.target.checked }); };
+    box.onchange = async (e) => { const tr = e.target.closest('tr[data-id]'); if (!tr) return; if (e.target.dataset.a === 'role') await patch(tr.dataset.id, { role: e.target.value, perms: null }); if (e.target.dataset.a === 'member') {
+        const cb = e.target; cb.disabled = true;
+        try {
+          await patch(tr.dataset.id, { member_tools: cb.checked });
+          if (+tr.dataset.id === A.me.id) location.reload();
+          else toast('会员功能已更新，对方刷新页面后生效');
+        } catch (err) { cb.checked = !cb.checked; cb.disabled = false; toast(err.message); }
+        return;
+      }
+      if (e.target.dataset.a === 'act') await patch(tr.dataset.id, { active: e.target.checked }); };
     const preview = (rows, by) => {
       const pre = $('#ppre'); if (!rows.length) { pre.innerHTML = '<div class="em">没识别出人员（表里要有「姓名」列；照片要清楚、正对）。</div>'; return; }
       pre.innerHTML = `<div class="agcard sub"><b>识别出 ${rows.length} 人</b> <span class="sm">（${esc(by)}；角色和权限按岗位自动配好，可以先改再建号）</span><table class="agt">${rows.map((r, i) => `<tr data-i="${i}"><td><input value="${esc(r.name)}" data-k="name"></td><td><input value="${esc(r.username)}" data-k="username" class="mono"></td><td>${esc(r.dept)}</td><td>${esc(r.title)}</td>
@@ -293,7 +303,7 @@
       const { items } = await api('/lib?kind=' + kind + '&q=' + encodeURIComponent($('#lq').value)); const ok = items.filter((e) => e.status === 'ok').length;
       $('#lres').innerHTML = `<div class="sm" style="margin-bottom:6px">共 ${items.length} 项，已建模 ${ok}，待建模 ${items.length - ok}</div><table class="agt"><tr><th>名称</th><th>规格</th><th>标准</th><th>状态</th><th>来源</th><th>用在</th><th></th></tr>${items.map((e) => `<tr data-id="${esc(e.id)}"><td><b>${esc(e.name)}</b><div class="sm mono">${esc(e.partNo || e.id)}</div></td><td>${esc(e.spec || '')}<div class="sm">${esc(e.material || '')}</div></td><td>${esc(e.std || '')}</td>
         <td>${e.status === 'ok' ? '<span class="chip ok">✓ 已建模</span>' : '<span class="chip">待建模</span>'}</td><td class="sm">${esc(e.src || '')}</td><td class="sm">${(e.used || []).slice(0, 3).map(esc).join('<br>')}${(e.used || []).length > 3 ? '<br>…共 ' + e.used.length : ''}</td>
-        <td>${e.status === 'ok' ? `<a data-a="view">预览</a> · <a href="/api/ag/lib/file?id=${encodeURIComponent(e.id)}&f=model.step" download>STEP</a>` : can('edit_model') ? '<a data-a="up">上传模型</a>' : ''}</td></tr>`).join('')}</table>`;
+        <td>${e.status === 'ok' ? `<a data-a="view">预览</a> · <a href="/api/ag/lib/file?id=${encodeURIComponent(e.id)}&f=model.step" target="_blank">STEP ↗</a>` : can('edit_model') ? '<a data-a="up">上传模型</a>' : ''}</td></tr>`).join('')}</table>`;
     };
     $('#lq').oninput = () => { clearTimeout(lib.t); lib.t = setTimeout(draw, 200); }; draw();
     if ($('#lscan')) $('#lscan').onclick = async () => { await run('/lib/scan', { code: RK.code }, '开始扫描 BOM'); setTimeout(draw, 4000); };

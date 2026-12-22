@@ -48,9 +48,9 @@
     else {
       // 常用的放顶栏，其余收进「更多」，按角色只给各自需要的
       const R = me.role; add('#/home', '首页');
-      if (R === 'boss') { add('#/proj/CAB210', '请购/发货'); add('#/mz/CAB210', '生产对账'); add('#/drawings', '图纸'); add('#/stats', '月统计'); addMore('#/dash', '车间总览'); addMore('#/orig/CAB210', '原图'); addMore('#/projects', '项目'); }
-      else if (R === 'tech') { add('#/drawings', '图纸'); add('#/orig/CAB210', '原图'); add('#/split/CAB210', '拆图状态'); add('#/jobs', '图纸/任务'); addMore('#/cls/CAB210', '分类/黑件'); addMore('#/mz/CAB210', '生产对账'); addMore('#/bom/GN', 'BOM'); addMore('#/laser', '激光'); addMore('#/dash', '车间总览'); addMore('#/projects', '项目'); }
-      else { add('#/dash', '总览'); add('#/lists', '加工清单'); add('#/drawings', '图纸'); add('#/mz/CAB210', '生产对账'); add('#/cls/CAB210', '分类/外协'); addMore('#/list/PURCH', '采购件清单'); addMore('#/orig/CAB210', '原图'); addMore('#/bom/GN', 'BOM'); addMore('#/split/CAB210', '拆图状态'); addMore('#/laser', '激光'); addMore('#/stats', '月统计'); addMore('#/projects', '项目'); addMore('#/jobs', '图纸/任务'); addMore('#/users', '用户'); addMore('#/trades', '工种单价'); if (R === 'admin') { addMore('#/nodes', '后端'); addMore('#/settings', '设置'); } }
+      if (R === 'boss') { add('#/proj/DEMO1', '请购/发货'); add('#/mz/DEMO1', '生产对账'); add('#/drawings', '图纸'); add('#/stats', '月统计'); addMore('#/dash', '车间总览'); addMore('#/orig/DEMO1', '原图'); addMore('#/projects', '项目'); }
+      else if (R === 'tech') { add('#/drawings', '图纸'); add('#/orig/DEMO1', '原图'); add('#/split/DEMO1', '拆图状态'); add('#/jobs', '图纸/任务'); addMore('#/cls/DEMO1', '分类/黑件'); addMore('#/mz/DEMO1', '生产对账'); addMore('#/bom/GN', 'BOM'); addMore('#/laser', '激光'); addMore('#/dash', '车间总览'); addMore('#/projects', '项目'); }
+      else { add('#/dash', '总览'); add('#/lists', '加工清单'); add('#/drawings', '图纸'); add('#/mz/DEMO1', '生产对账'); add('#/cls/DEMO1', '分类/外协'); addMore('#/list/PURCH', '采购件清单'); addMore('#/orig/DEMO1', '原图'); addMore('#/bom/GN', 'BOM'); addMore('#/split/DEMO1', '拆图状态'); addMore('#/laser', '激光'); addMore('#/stats', '月统计'); addMore('#/projects', '项目'); addMore('#/jobs', '图纸/任务'); addMore('#/users', '用户'); addMore('#/trades', '工种单价'); if (R === 'admin') { addMore('#/nodes', '后端'); addMore('#/settings', '设置'); } }
     }
     if (more.length) nav.push(h('details', { class: 'more' }, h('summary', null, '更多 ▾'), h('div', { class: 'moreList' }, more)));
     return h('div', null,
@@ -241,7 +241,7 @@
 
   // ---------- 分类清单 / 黑件生产（报价分类：镀锌件、焊接件(黑件)、网格架(线槽)、铝合金不锈钢件；紧固件不算我们的） ----------
   async function viewCls(pcode, cat) {
-    const pj = await api('/projects'); pcode = pcode || 'CAB210'; cat = decodeURIComponent(cat || '焊接件');
+    const pj = await api('/projects'); pcode = pcode || 'DEMO1'; cat = decodeURIComponent(cat || '焊接件');
     const fk = (k) => '/api/file?key=' + encodeURIComponent(k);
     let d = null; try { const r = await fetch(fk(`cls/${pcode}.json`), { credentials: 'same-origin' }); if (r.ok) d = await r.json(); } catch (e) { /* 还没有 */ }
     const dw = await api('/drawings?project=' + encodeURIComponent(pcode)); const byNo = {}; dw.assemblies.forEach((a) => a.items.forEach((x) => { if (x.drawing_no && !byNo[x.drawing_no]) byNo[x.drawing_no] = { ...x, asm: a.id }; }));
@@ -267,9 +267,9 @@
         rows.map((r, i) => h('tr', null, h('td', null, i + 1), h('td', null, `${r.asm_name || ''} ${r.asm_no || ''}`), h('td', null, r.name), h('td', null, r.drawing_no || '—'), h('td', null, r.material || ''), h('td', { class: 'n' }, r.unit_kg ?? ''), h('td', { class: 'n' }, r.qty_per_set), h('td', { class: 'n' }, h('b', null, r.total_qty)), h('td', { class: 'n' }, r.total_kg ?? ''), h('td', { class: 'noprint' }, link(r))))))));
   }
 
-  // ---------- 生产对账：迈兹要做的内容（镀锌件/黑件/网格架/铝合金不锈钢），和我们系统逐项对照，有问题的标颜色 ----------
+  // ---------- 生产对账：主机厂要做的内容（镀锌件/黑件/网格架/铝合金不锈钢），和我们系统逐项对照，有问题的标颜色 ----------
   async function viewMz(pcode) {
-    pcode = pcode || 'CAB210'; const fk = (k) => '/api/file?key=' + encodeURIComponent(k); let d = null;
+    pcode = pcode || 'DEMO1'; const fk = (k) => '/api/file?key=' + encodeURIComponent(k); let d = null;
     try { const r = await fetch(fk(`mz/${pcode}/plan.json`), { credentials: 'same-origin' }); if (r.ok) d = await r.json(); } catch (e) { /* 还没有 */ }
     if (!d) return mount(shell('#/mz', h('h2', null, '生产对账'), h('div', { class: 'card mute' }, '这个项目还没有导入生产对账计划表。')));
     const BG = { red: '#ffd9d9', orange: '#ffe3c2', yellow: '#fff6bf' }, RK = ['red', 'orange', 'yellow'];
@@ -302,7 +302,7 @@
       } else if (tab === 'issues') {
         const rs = d.issues.filter((x) => (!fl || x.level === fl) && (!q || (x.drawing_no + x.name + x.text).includes(q)));
         body.replaceChildren(h('div', { class: 'row noprint', style: 'gap:8px' }, h('select', { onchange: (e) => { fl = e.target.value; draw(); } }, [['', '全部等级'], ['red', '红：数量/重量对不上'], ['orange', '橙：缺图/缺项'], ['yellow', '黄：需核对']].map(([v, t]) => h('option', { value: v, selected: v === fl }, t))), h('input', { placeholder: '搜图号/说明', value: q, oninput: (e) => { q = e.target.value; } , onchange: () => draw() }),
-          h('button', { class: 'btn sm', onclick: () => download(`${pcode}_生产对账问题.csv`, csv(['等级', '来源表', '图号', '名称', '问题', '迈兹表数量', '我们数量'], d.issues.map((x) => [x.level, x.sheet, x.drawing_no, x.name, x.text, x.mz_qty ?? '', x.ours_qty ?? '']))) }, '导出(Excel可开)')),
+          h('button', { class: 'btn sm', onclick: () => download(`${pcode}_生产对账问题.csv`, csv(['等级', '来源表', '图号', '名称', '问题', '客户表数量', '我们数量'], d.issues.map((x) => [x.level, x.sheet, x.drawing_no, x.name, x.text, x.mz_qty ?? '', x.ours_qty ?? '']))) }, '导出(Excel可开)')),
           h('div', { class: 'card', style: 'overflow:auto' }, h('div', { class: 'mute sm' }, `显示 ${rs.length}/${d.issues.length} 条`), h('table', { class: 'sm' }, h('tr', null, ['等级', '来源表', '图号', '名称', '问题'].map((x) => h('th', null, x))), rs.map((x) => h('tr', { style: `background:${BG[x.level]}` }, h('td', null, { red: '红', orange: '橙', yellow: '黄' }[x.level]), h('td', null, x.sheet), h('td', { style: 'white-space:nowrap' }, x.drawing_no || '—'), h('td', null, x.name), h('td', null, x.text))))));
       } else {
         const sh = d.sheets.find((x) => x.key === tab); const hd = sh.header; const ci = colOf(hd, '单套塔筒所需数量', '单套量', '单套数量'); const wi = colOf(hd, '单件重量', '单重'); const base = sh.sets || 13;
@@ -327,7 +327,7 @@
 
   // ---------- 拆图状态明细：拆图/建模中有问题、缺失的全部汇总 ----------
   async function viewSplit(pcode) {
-    const pj = await api('/projects'); pcode = pcode || 'CAB210'; const j = await api('/splitstatus?project=' + encodeURIComponent(pcode));
+    const pj = await api('/projects'); pcode = pcode || 'DEMO1'; const j = await api('/splitstatus?project=' + encodeURIComponent(pcode));
     const LV = { 严重: '#ffd9d9', 一般: '#fff6bf', 提示: '#eef1f5' }; const sel = h('select', { onchange: (e) => go('#/split/' + e.target.value) }, pj.projects.map((p) => h('option', { value: p.code, selected: p.code === pcode }, p.name)));
     let ft = '', fl = '', fa = '', q = ''; const body = h('div'); const types = Object.keys(j.by_type);
     const draw = () => { const rs = j.items.filter((x) => (!ft || x.type === ft) && (!fl || x.level === fl) && (!fa || x.asm_code === fa) && (!q || (x.drawing_no + x.name + x.detail).includes(q))); const ord = { 严重: 0, 一般: 1, 提示: 2 }; rs.sort((a, b) => ord[a.level] - ord[b.level]);
@@ -344,7 +344,7 @@
 
   // ---------- BOM：全部零件按总成列出，信息不全/不确定的用颜色标出 ----------
   async function viewBom(pcode) {
-    const pj = await api('/projects'); pcode = pcode || 'CAB210'; const j = await api('/bom?project=' + encodeURIComponent(pcode));
+    const pj = await api('/projects'); pcode = pcode || 'DEMO1'; const j = await api('/bom?project=' + encodeURIComponent(pcode));
     const COL = { red: ['#ffd9d9', '数据缺失'], orange: ['#ffe3c2', '无零件图·需补画'], yellow: ['#fff6bf', '需核对'], blue: ['#d9ecff', '未建模'] }; const KN = { part: '自制件', assembly: '组焊件', standard: '标准件', purchased: '外购件' };
     const sel = h('select', { onchange: (e) => go('#/bom/' + e.target.value) }, pj.projects.map((p) => h('option', { value: p.code, selected: p.code === pcode }, p.name)));
     const on = { red: true, orange: true, yellow: true, blue: true }; let only = false; const body = h('div'); const cnt = {}; j.rows.forEach((r) => { new Set(r.flags.map((x) => x[0])).forEach((k) => (cnt[k] = (cnt[k] || 0) + 1)); });
@@ -382,7 +382,7 @@
 
   // ---------- 原图：每个项目的全部原 PDF 按原文件夹顺序合成合集，核对用 ----------
   async function viewOrig(pcode) {
-    const pj = await api('/projects'); pcode = pcode || 'CAB210'; const fk = (k) => '/api/file?key=' + encodeURIComponent(k);
+    const pj = await api('/projects'); pcode = pcode || 'DEMO1'; const fk = (k) => '/api/file?key=' + encodeURIComponent(k);
     const sel = h('select', { onchange: (e) => go('#/orig/' + e.target.value) }, pj.projects.map((p) => h('option', { value: p.code, selected: p.code === pcode }, p.name)));
     let ix = null; try { const r = await fetch(fk(`orig/${pcode}/index.json`), { credentials: 'same-origin' }); if (r.ok) ix = await r.json(); } catch (e) { /* 还没有 */ }
     const view = h('div'); let cur = 0; const vbar = h('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap;margin:6px 0' });
@@ -399,7 +399,7 @@
 
   // ---------- 首页：按角色（老板/厂长/设计师）直接展示各自要看的内容 ----------
   async function viewHome(pcode, tab) {
-    const pj = await api('/projects'); pcode = pcode || 'CAB210';
+    const pj = await api('/projects'); pcode = pcode || 'DEMO1';
     const view = tab || ({ boss: 'boss', manager: 'mgr', tech: 'tech' }[me.role] || 'boss');
     const sel = h('select', { onchange: (e) => go(`#/home/${e.target.value}/${view}`) }, pj.projects.map((p) => h('option', { value: p.code, selected: p.code === pcode }, p.name)));
     const tabs = me.role === 'admin' ? h('div', { class: 'row', style: 'gap:6px' }, [['boss', '老板看到的'], ['mgr', '厂长看到的'], ['tech', '设计师看到的']].map(([k, t]) => h('a', { class: 'btn sm' + (k === view ? '' : ' ghost'), href: `#/home/${pcode}/${k}`, style: 'text-decoration:none' }, t))) : null;

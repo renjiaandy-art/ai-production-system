@@ -27,9 +27,23 @@ def main(code, v3out):
             for d in ds:
                 base = os.path.basename(d)[:-4]; vi = int(base.split('_v')[-1]) - 1 if '_v' in base else 0
                 for ext in ('.pdf', '.dxf'):
-                    if os.path.exists(d[:-4] + ext): shutil.copy(d[:-4] + ext, '%s/%s%s' % (od, base, ext))
+                    if os.path.exists(d[:-4] + ext):
+                        from dxf2007 import copy_dxf
+                        copy_file = copy_dxf if ext == '.dxf' else shutil.copy
+                        copy_file(d[:-4] + ext, '%s/%s%s' % (od, base, '_图.dxf' if ext=='.dxf' else ext))
                 var = pd['variants'][vi] if vi < len(pd['variants']) else {}
-                items.append({'f': base, 'label': (var.get('label') or '').split('/')[-1].strip() if len(pd['variants']) > 1 else '', 'qty': var.get('qty')})
+                item = dict(f=base, label=(var.get('label') or '').split('/')[-1].strip() if len(pd['variants']) > 1 else '', qty=var.get('qty'), cut=False, nodxf=True, cad=os.path.isfile(od+'/'+base+'_图.dxf'))
+                if pd['kind'] in ('plate','bent') and var.get('views') and not var.get('copy'):
+                    from cut_output import export_variant, digest
+                    target = od+'/'+base+'.dxf'
+                    try:
+                        row = bom_nodes.get(pn,{})
+                        dims = export_variant(var['views'][0],target,var.get('src_path') or pd.get('src_path'),
+                                              [row.get('blank_l'),row.get('blank_w')])
+                        item.update(cut=True, nodxf=False, cutSize=dims, cutName=base+'.DXF',cutDigest=digest(target))
+                    except Exception as exc:
+                        pd.setdefault('warn',[]).insert(0,'下料 DXF 待核 '+str(exc)[:160])
+                items.append(item)
             prod[pn] = {'files': items, 'kind': pd['kind'], 'notes': pd.get('notes', [])[:8], 'warn': pd.get('warn', [])[:8], 'src': pd.get('src')}
             stats['drawings'] += len(items)
         # ---- 三维 ----

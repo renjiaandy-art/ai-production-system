@@ -2,7 +2,7 @@
 import pymupdf, json, glob, os, numpy as np
 import os as _os; RKR = _os.environ.get('RK_ROOT', '/root/rk')
 import sys
-for code in (sys.argv[1:] or ['CAB210', 'CAB360']):
+for code in (sys.argv[1:] or ['DEMO1', 'DEMO2']):
     out = {}
     for f in sorted(glob.glob(RKR + '/out/drawing/%s/*.pdf' % code)):
         d = pymupdf.open(f); p = d[0]; z = 0.25; pm = p.get_pixmap(matrix=pymupdf.Matrix(z, z), colorspace=pymupdf.csGRAY)

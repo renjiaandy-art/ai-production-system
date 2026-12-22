@@ -1,0 +1,53 @@
+.ev{margin:9px 0 6px;cursor:default;container-type:inline-size;color:#253c52}
+.evTask{display:flex;align-items:baseline;gap:10px;background:#edf4fb;color:#183f62;font-size:14px;line-height:1.55;padding:9px 12px;border-radius:5px;margin-bottom:10px}
+.evTask strong{flex:none;color:#115990}
+.evMedia{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(236px,100%),1fr));gap:10px;align-items:start}
+.evView{border:1px solid #ccd8e3;margin:0;border-radius:7px;overflow:hidden;max-width:415px;background:#fff}
+.evView figcaption{padding:7px 9px;display:flex;align-items:baseline;gap:8px;justify-content:space-between;font-size:12px;line-height:1.5;border-top:1px solid #e1e8ef}
+.evView figcaption b{overflow-wrap:anywhere;font-weight:550}
+.evView figcaption a,.evDialog a{white-space:nowrap;color:#125aa4;font-weight:600}
+.evZoom{width:100%;position:relative;display:block;cursor:zoom-in;border:0;padding:0;background:white}
+.evZoom:hover .evPlus,.evZoom:focus-visible .evPlus{background:#16579e}
+.evPlus{position:absolute;right:7px;top:7px;background:#19324bd1;color:white;font-size:18px;line-height:22px;width:22px;border-radius:5px}
+.evFrame{display:block;position:relative;width:100%;background:#fff}
+.evFrame img{display:block;width:100%;height:auto;aspect-ratio:12/7}
+.evRing{display:block;position:absolute;transform:translate(-50%,-50%);border:3px solid #ed172c;border-radius:50%;box-shadow:0 0 0 1px #fffb,inset 0 0 0 1px #fffb;pointer-events:none}
+.evAssets,.evRow,.evLinks{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.evAssets{font-size:12px;color:#47647e;padding:10px 0 5px}
+.evRow{border-top:1px solid #e7ecf1;padding:5px 0;gap:7px}
+.evRow a,.evAssets a{display:inline-block;color:#175896;background:#f1f6fb;padding:3px 8px;border-radius:5px;font-size:12px;line-height:1.6;overflow-wrap:anywhere}
+.evRow a:hover,.evAssets a:hover{background:#e1edfa;text-decoration:underline}
+.evRow .evPart{font-weight:600;color:#174e6c;background:#e5f3f4}
+.evLinks{flex:1 1 315px}
+.evAssets .evCell{background:#fffbfa;border:2px solid #d62838;border-radius:22px;color:#75221b}
+.ev summary{padding:5px 0;color:#145692;cursor:pointer}
+.evDialog{width:min(1030px,96vw);max-width:96vw;border:0;box-shadow:0 22px 90px #07122260;border-radius:10px;padding:0;overflow:auto;background:white}
+.evDialog::backdrop{background:#0c1c30b8}
+.evDialog header,.evDialog footer{display:flex;align-items:center;justify-content:space-between;gap:10px;background:white;color:#1f384f;padding:11px 15px;height:auto;position:static}
+.evDialog header b{font-size:15px}
+.evDialog button{padding:6px 12px;background:#eff4fa;border:1px solid #d7e3ee;color:#174573;border-radius:6px;white-space:nowrap;cursor:pointer}
+.evDialog button:disabled{opacity:.45;cursor:default}
+.evStage{background:#edf2f7}
+.evStage .evFrame{max-width:116vh;margin:auto}
+.evStage .evRing{border-width:4px}
+.evPrint{height:auto;overflow:visible;background:white;color:black}
+.evPrint .ev{container-type:normal}
+.evPrint .evView{break-inside:avoid}
+.evPrint .evMedia{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
+.evPrint .evRing{border-width:2px}
+.evPrint .iss{break-inside:avoid}
+.evPrint .evRow,.evPrint .evRow a,.evPrint .evView figcaption{font-size:10px;break-inside:avoid}
+.evPrint .evRow a,.evPrint .evAssets a{padding:1px 2px}
+.evPrint .evFrame,.evPrint .evRing,.evPrint .evCell{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.evPrint{page:issues}
+@page issues{size:A4 portrait;margin:9mm}
+.iss .ity.t3,.iss .ity.t4,.iss .ity.t-1{color:#934609;background:#fff1d9}
+#ilist .iss.done{opacity:1}
+#ilist .iss{padding:13px 16px;margin-bottom:15px}
+#ilist .iss .ih b{font-size:16px}
+#ilist .iss .it{font-size:13px;color:#47596a}
+#ilist .iss .ip{overflow-wrap:anywhere}
+.evPage .tabs2,.evPage .kpis{flex-wrap:wrap;height:auto;row-gap:5px}
+.evPage .kpis>div{min-width:98px}
+.evPage h2{flex-wrap:wrap}
+@media(max-width:760px){.evPage{padding:9px}.evTask{flex-direction:column;gap:2px}.evPage .tabs2 a{font-size:12px;padding:5px}.evPage .kpis{display:flex}.evPage .kpis>div{flex:1 1 30%}.evPage .kpis span{font-size:11px}.evPage .evView{max-width:none}#ilist .iss{padding:10px}.evPage h2 small{line-height:1.6}}

@@ -7,11 +7,13 @@ import zipfile
 from collections import Counter
 from pathlib import Path
 
+import site_rules
+
 ERP = {'层次', '物料代码', '物料名称', '件数'}
 PL = {'Level', 'Find No.', 'Item Id', 'Quantity'}
 FAMILIES = ('空冷器', '冷却器', '进风罩')
 # 见 knowledge/products/groups-zh.md。同为 Cooling unit，实际分组不同。
-GROUPS = {}  # Optional, site-specific family mapping
+GROUPS = {c: site_rules.rule(c, 'family') for f in FAMILIES for c in site_rules.codes('family', f)}
 DRAWING = re.compile(r'^([A-Z0-9]+?)A_(\d+)_([A-Z]{2})\.(pdf|tiff?)$', re.I)
 PL_FILE = re.compile(r'^([A-Z0-9]+)-PL-[^.]+\.xlsx?$', re.I)
 BOOM_FILE = re.compile(r'物料(?:明细表|BOM).*\.(?:pdf|xlsx)$', re.I)

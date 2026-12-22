@@ -45,7 +45,8 @@ corrected. An agent that reads it before working produces far better results. St
 # Node 20 + wrangler 4 (Cloudflare Pages local mode; database is local D1/SQLite)
 npm i wrangler@4.86.0
 # Python 3.9+: cadquery 2.4, ezdxf, PyMuPDF, xlrd, openpyxl, shapely, numpy<2, mapbox_earcut
-./start.sh            # open http://127.0.0.1:8789/ (local machine = admin without login; other LAN devices read-only)
+# Chinese font: put a SimHei-compatible font at pipe/simhei.ttf (not distributed with the code)
+./start.sh            # open http://127.0.0.1:8789/ (start.sh signs in the local admin with a one-time code; every other visitor is read-only until login)
 ```
 
 Services: 8789 web + API, 8791 CAD export service (`cad_srv.py`), 8792 AG assistant (`ag/agsrv.py`).
@@ -57,4 +58,10 @@ Services: 8789 web + API, 8791 CAD export service (`cad_srv.py`), 8792 AG assist
 - `pipe/` import, BOM parsing, routing, 3D, drawings
 - `ag/` AG assistant service
 - `docs/` design notes (Chinese)
+- `docs/本厂专用规则.md` how shop-specific rules stay outside the public code (`projects/_cfg`, `web/d/site-ui.js`)
+- `tests/` run `python -m unittest` inside `tests/` with `PYTHONPATH=../pipe:.`, and `node tests/*.mjs` (Node 22+)
 - `schema.sql` database schema
+
+## License
+
+The code in this repository is MIT (see `LICENSE`). Bundled third-party files keep their own licenses. The DWG viewer in `web/rk2/viewer/` includes LibreDWG components under GPL-3.0, so a distribution that contains them must follow the GPL. See `web/rk2/viewer/THIRD-PARTY.txt`.

@@ -43,10 +43,16 @@
    <div class="card"><h4><span>工序进度</span><span id="pjn"></span></h4><div id="trs"><div class="em">加载中…</div></div></div>
    <div class="card"><h4><span>最新动态</span></h4><div id="fds"><div class="em">加载中…</div></div></div>
   </div></div>
- <div id="nv"><a class="on" href="/phone.html">大屏</a><a href="/#/n/CAB210/">总装·BOM</a><a href="/#/cls/CAB210/laser">加工分类</a><a href="/#/cls/CAB210/dwg">图纸</a><a href="/#/buy/CAB210/">材料请购</a><a href="/#/prog/CAB210/">生产进度</a></div>
+ <div id="nv"><a class="on" href="/phone.html">大屏</a><a href="/#/n/DEMO1/">总装·BOM</a><a href="/#/cls/DEMO1/laser">加工分类</a><a href="/#/cls/DEMO1/dwg">图纸</a><a href="/#/buy/DEMO1/">材料请购</a></div>
 </div>
 <script>
+  // 导航默认指向目录里的第一个项目
+  fetch('/d/index.json').then(r=>r.json()).then(p=>{if(p[0])document.querySelectorAll('#nv a[href*="DEMO1"]').forEach(a=>{a.href=a.getAttribute('href').replace('DEMO1',p[0].code)})}).catch(()=>{});
+
 const $=(s)=>document.querySelector(s);const api=(p)=>fetch('/api'+p,{cache:'no-store'}).then((r)=>r.json());
+api('/me').then(({user}) => {
+  if (user?.member_tools === true) $('#nv').insertAdjacentHTML('beforeend', '<a href="/#/prog/DEMO1/">生产进度</a>');
+}).catch(()=>{});
 let list=[],idx=0,paused=false,timer=null,fr=[null,null],cur=0;
 const clk=()=>{const d=new Date();$('#clk').textContent=d.toLocaleString('zh-CN',{hour12:false,month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})};setInterval(clk,10000);clk();
 /* v3：轮播用 v2 数据(整机 + 一级部件)，和系统里的三维始终一致 */
