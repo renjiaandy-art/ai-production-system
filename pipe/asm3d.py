@@ -44,6 +44,17 @@ def read_flat(dxf):
     # 只读回与此版本下料轮廓匹配的折弯记录，避免将折弯线送入切割机。
     from cut_output import bend_lines
     d = ezdxf.readfile(dxf); ls, circ, bl = [], [], bend_lines(dxf)
+    # 部分签审原件只有 0 层。仅从已核准的下料图读几何，保持交付文件原样。
+    if {e.dxf.layer for e in d.modelspace()}=={'0'}:
+        from pathlib import Path
+        from cut_output import digest,inspect_cut
+        import site_rules
+        p = Path(dxf)
+        signed = site_rules.verify(p.parent.name).get('plates',{}).get(p.stem)
+        if signed and digest(p)==signed['cut']:
+            inspect_cut(p,signed['size'])
+            for entity in d.modelspace():
+                entity.dxf.layer = 'CUT'
     for e in d.modelspace():
         L = e.dxf.layer.upper(); ty = e.dxftype()
         if L == 'CUT' and ty == 'LINE': ls.append(LineString([(round(e.dxf.start.x, 3), round(e.dxf.start.y, 3)), (round(e.dxf.end.x, 3), round(e.dxf.end.y, 3))]))

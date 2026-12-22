@@ -9,6 +9,69 @@ def plans():
     import site_rules
     return site_rules.data('hole_marks.json', {})
 
+
+def required(stem):
+    plan = plans().get(stem)
+    if plan is not None:
+        if not plan.get('centers') or plan.get('face') not in ('生产图钻孔面','历史训练图，仅复核') or plan.get('source') != stem+'.pdf':
+            raise ValueError(stem+' 孔标缺钻孔面或对应图纸，停发待核')
+        if len(set(map(tuple, plan['centers']))) != len(plan['centers']):
+            raise ValueError(stem+' 孔标中心重复')
+    return plan
+
+
+def marked_strip(path, expected):
+    """使用本件钻孔面坐标系，含原点偏置。禁止仅按长宽排序翻面。"""
+    from cut_scale import new_cut_drawing
+    from cut_output import save_cut
+    stem = Path(path).stem
+    plan = required(stem)
+    if not plan or plan['face'] != '生产图钻孔面' or list(expected) != plan['rect'][2:]:
+        raise ValueError(stem+' 缺钻孔十字计划或切割尺寸与钻孔面不一致')
+    x, y, w, h = plan['rect']
+    doc = new_cut_drawing()
+    pts = [(x,y), (x+w,y), (x+w,y+h), (x,y+h)]
+    for a, b in zip(pts, pts[1:]+pts[:1]):
+        doc.modelspace().add_line(a,b,dxfattribs={'layer':'0'})
+    save_cut(doc, path, expected, marks=plan['centers'])
+    return plan['centers']
+
+
+def rebuild(root, code, stem, qty, signed, prod, index):
+    """钢带按签审图原点重建下料，不让普通型材逻辑覆盖对应钻孔面。"""
+    import shutil
+    from cut_output import digest
+    base = Path(root)/'out/prod'/code
+    plan = required(stem)
+    name = signed['name']
+    if bool(plan)==('rect' in signed) or qty != signed['qty'] or Path(name).name != name:
+        raise ValueError(stem+' 钢带孔标或用量待复核')
+    for suffix, field in [('.pdf','pdf'), ('_图.dxf','cad')]:
+        if digest(base/(stem+suffix)) != signed[field]:
+            raise ValueError(stem+' 钻孔面图纸版本待复核')
+    dest = base/(stem+'.dxf')
+    w, h = signed['size']
+    if plan:
+        marks = marked_strip(dest, (w,h))
+    else:
+        from cut_output import save_cut, new_cut_drawing
+        x,y,width,height = signed['rect']
+        if (width,height)!=(w,h):
+            raise ValueError(stem+' 直条尺寸与签认图不符')
+        doc = new_cut_drawing()
+        doc.layers.add('CUT', color=7)
+        doc.modelspace().add_lwpolyline([(x,y),(x+w,y),(x+w,y+h),(x,y+h)],close=True,dxfattribs={'layer':'CUT'})
+        save_cut(doc,dest,(w,h))
+        marks = None
+    shutil.copyfile(dest, Path(root)/'out/dxf'/name)
+    item = dict(signed['file'], cutSize=[w,h], cutName=name, cutDigest=digest(dest))
+    if marks: item['marks'] = marks
+    prod[stem] = dict(signed['group'], files=[item])
+    index[:] = [r for r in index if r['pn']!=stem]
+    entry = dict(signed['index'], pn=stem, dxf=name, L=w, W=h, qty=qty)
+    if marks: entry['marks'] = marks
+    index.append(entry)
+
 def lines(points):
     for x, y in points:
         yield (x-3, y), (x+3, y)

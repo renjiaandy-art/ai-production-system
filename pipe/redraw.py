@@ -23,6 +23,8 @@ def upload(R, code, since):
 
 def run(code, paths):
     R = '%s/projects/%s' % (RKM, code); t0 = time.time() - 1
+    import site_rules
+    site_rules.verify(code, R)
     for store in (R+'/mes/web/d/'+code, RKM+'/web/d/'+code):
         if os.path.isfile(store+'/cut-release.json') or (os.path.isfile(store+'/book.json') and json.load(open(store+'/book.json')).get('cutRelease')):
             raise ValueError('已下发项目请从本批下发清单换版，禁止局部重画覆盖')
@@ -41,7 +43,7 @@ def run(code, paths):
     src, dst = '%s/mes/web/d/%s' % (R, code), '%s/web/d/%s' % (RKM, code)
     if ROUTE:
         r = subprocess.run([PY, 'gen_bomxls.py', code], cwd=HERE, env=env, capture_output=True, text=True); print('$ gen_bomxls rc', r.returncode)
-    import site_rules
+        r.check_returncode()
     site_rules.hook('finish', code, R, None if ROUTE or ASM or not paths else set(paths))
     # 先完成校验和打包，失败时不上传单张或覆盖已发布版本。
     subprocess.run([PY, 'export_all.py', code], cwd=HERE, env=env, check=True)

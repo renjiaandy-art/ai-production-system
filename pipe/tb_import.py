@@ -212,6 +212,16 @@ def main(src):
     rows, title, bom_f = bom_rows(src)
     conflicts=[]
     dwg, post, tube_dw = drawing_index(src,conflicts); dxfs = dxf_index(src)
+    import site_rules
+    from pathlib import Path
+    signed = {}
+    for rel,row in site_rules.verify(code).get('source_drawings',{}).items():
+        target = Path(rel)
+        no = target.stem
+        if no not in dwg or post.get(no) or Path(row['source']).stem.split('-')[0].split('_')[0]!=no:
+            raise site_rules.ReviewRequired('专用规则待复核：原图归属或附页有变 '+target.name)
+        dwg[no] = str(Path(src)/row['source'])
+        signed[no] = Path(R)/'work/signed'/target.name
     if conflicts:
         with open(R+'/source-review.json','w') as out: json.dump(conflicts,out,ensure_ascii=False)
     for o in sorted(glob.glob(os.path.join(os.path.dirname(os.path.abspath(src)), '塔臂 *'))):   # 本订单缺的切割 DXF：借用别的订单同零件号的
@@ -325,6 +335,9 @@ def main(src):
     for f in glob.glob(D + '/*.pdf'): os.remove(f)
     def put(no):
         if no not in dwg: return
+        if no in signed:
+            shutil.copyfile(signed[no],Path(D)/signed[no].name)
+            return
         out = fitz.open(); out.insert_pdf(fitz.open(dwg[no]))
         for f in post.get(no, []): out.insert_pdf(fitz.open(f))
         out.save('%s/%s.pdf' % (D, no))
@@ -376,14 +389,19 @@ def main(src):
         print('$', ' '.join(os.path.basename(a) for a in args[:2]), (r.stdout + r.stderr).strip()[-400:])
         if r.returncode: raise SystemExit('失败: %s' % args[1])
     import tb_model                                                     # 三维：按图建模(零件几何库 + 部件装配规格)；缺生产图纸的件补图(客户零件图 / 三维投影)
+    governed = site_rules.verify(code,R,root)
     stp, items = (None, None)
     try: stp, items = tb_model.main(code)
-    except Exception as e: print('三维建模失败', repr(e)[:200])
+    except Exception as e:
+        if governed: raise
+        print('三维建模失败', repr(e)[:200])
     sh([PY, 'to_mes.py', code]); sh([PY, 'gen_book.py', code])
     if items: tb_model.publish(code, items, live=False)
     for s in ('gen_issues.py', 'gen_bomxls.py'):
         try: sh([PY, s, code])
-        except SystemExit as e: print('跳过', s, e)
+        except SystemExit as e:
+            if governed: raise
+            print('跳过', s, e)
     import heihu_bom, zipfile
     out = '%s/mes/web/d/%s' % (R, code)
     heihu_bom.write(root, '%s/%s_黑湖BOM_有层级.xlsx' % (out, code))

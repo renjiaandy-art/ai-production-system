@@ -28,3 +28,38 @@ def settle(real, blank, signed=(False, False)):
 
 def text(size):
     return ' × '.join('%g' % round(v, 4) for v in size) if valid(size) else '登记不完整 %r' % (size,)
+
+
+def check_split(process, path, stem, files):
+    """只核同件逐片的 X、Y 和数量，不能反算母板或由实测值自证。"""
+    sizes = {k:v for k,v in process.get('cut_size',{}).items() if k.startswith(path+'_')}
+    if not sizes:
+        return
+    rows = [r for r in files if r.get('cut') and not r.get('nodxf')]
+    expected = process.get('cut_qty',{})
+    seen = set()
+    for row in rows:
+        key = path+row['f'][len(stem):]
+        actual, ref = row.get('cutSize'), sizes.get(key)
+        if (not row['f'].startswith(stem+'_') or key in seen or not valid(ref) or not valid(actual)
+                or any(abs(x-y)>EXACT for x,y in zip(actual,ref)) or row['qty']!=expected.get(key)):
+            raise ValueError('专用规则待复核：分片尺寸、方向或数量不符 '+key)
+        seen.add(key)
+    if seen!=set(sizes):
+        raise ValueError('专用规则待复核：缺核准分片 '+','.join(sorted(set(sizes)-seen)))
+
+
+def check_book(process,book):
+    from import_check import nodes
+    sizes = process.get('cut_size',{})
+    for path in {key.split('_')[0] for key in sizes}:
+        files = [f for node in nodes(book['tree']) if node.get('p')==path
+                 for f in (node.get('prod') or {}).get('files',[]) if f.get('cut') and not f.get('nodxf')]
+        if not files:
+            raise ValueError('专用规则待复核：缺核准下料件 '+path)
+        if path in sizes:
+            if (len(files)!=1 or not valid(files[0].get('cutSize')) or not valid(sizes[path])
+                    or any(abs(a-b)>EXACT for a,b in zip(files[0]['cutSize'],sizes[path]))):
+                raise ValueError('专用规则待复核：实切尺寸不符 '+path)
+        else:
+            check_split(process,path,files[0]['f'].rsplit('_',1)[0],files)

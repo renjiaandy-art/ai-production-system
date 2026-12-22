@@ -29,8 +29,10 @@
 npm i wrangler@4.86.0
 # Python 3.9+：cadquery 2.4、ezdxf、PyMuPDF、xlrd、openpyxl、shapely、numpy<2
 # 中文字体：自备黑体放到 pipe/simhei.ttf（字体不随代码分发）
-./start.sh            # 打开 http://127.0.0.1:8789/ （start.sh 用本机令牌自动登录管理员；其他设备未登录时只读）
+./start.sh            # 打开 http://127.0.0.1:8789/ （未配置本机启动器时使用账号密码登录）
 ```
+如需本机自动登录，单独配置仅运行用户可读的 launcher.cred（权限 0600）。JSON 字段 admin_id 指定在用的管理员账号，secret 为独立随机的 32 字节小写十六进制串。启动器结合本机已有节点凭据申请一次性码。普通车间节点无权申请。凭据文件不入库。
+
 服务：8789 网页与 API，8791 CAD 导出服务（cad_srv.py），8792 AG 助手（ag/agsrv.py）。
 
 ## 目录

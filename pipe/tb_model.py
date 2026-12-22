@@ -209,6 +209,9 @@ def make_part(no, P, dxfs):
     if k == 'sheet': return sheet(P)
     if k == 'plate':
         f = P.get('dxf') and next((d for d in dxfs if os.path.basename(d) == P['dxf']), None) or dxfs_by_no(dxfs).get(no)
+        if not f and not (P.get('L') and P.get('W')):
+            import site_rules
+            raise site_rules.ReviewRequired('专用规则待复核：缺本批零件下料 DXF，不能用验具或外接矩形代替 '+no)
         s = plate_from_dxf(f, P['t'], P.get('raw_xy')) if f else plate_box(P)
         for b in P.get('bore') or []:                                   # 机加工扩孔：DXF 上的毛坯孔(d_from) → 成品孔径 d
             cs, _ = dxf_circles(f, P.get('raw_xy')); c = min(cs, key=lambda q: abs(q[2] - b['d_from']))
@@ -421,6 +424,8 @@ def write_step(items, f):
 
 def main(code):
     R = '%s/projects/%s' % (RKM, code); root = json.load(open('%s/work/%s.json' % (R, code)))['root']
+    import site_rules
+    site_rules.verify(code,R,root)
     lib = json.load(open(CFG + '/tb_parts.json'))
     src = next(d for d in glob.glob(RKM + '/projects/_src/*') if code in os.path.basename(d))
     dxfs = sorted(glob.glob(RKM + '/projects/_src/塔臂 */**/*.dxf', recursive=True) + glob.glob(RKM + '/projects/_src/塔臂 */**/*.DXF', recursive=True))
@@ -505,6 +510,8 @@ def draw_part(s, out, title, sub):
 def draw_missing(code, root, cache):
     """生产图纸补齐：有客户零件图的 → 用零件图；都没有的 → 三维投影出图。写 out/prod 和 work/<代号>_prod.json"""
     R = '%s/projects/%s' % (RKM, code); PD = '%s/out/prod/%s' % (R, code); pf = '%s/work/%s_prod.json' % (R, code)
+    import site_rules
+    site_rules.verify(code, R, root)
     prod = json.load(open(pf)) if os.path.exists(pf) else {}; dw = '%s/out/drawing/%s' % (R, code); n1 = n2 = 0
     import shutil
     for S in root['kids']:
@@ -514,7 +521,6 @@ def draw_missing(code, root, cache):
             raw = P['kids'][0]; kind = {'plate': 'plate', 'tube': 'tube', 'pipe': 'pipe', 'bar': 'bar'}.get(raw['sec'], 'plate')
             if os.path.exists('%s/%s.pdf' % (dw, P['code'])):
                 import sxdraw; sxdraw.own_copy('%s/%s.pdf' % (dw, P['code']), '%s/%s.pdf' % (PD, pn), code, S['code'], P['qty']); n1 += 1   # 一项目一号(工程师 12-12)
-                import site_rules
                 site_rules.hook('tower_sheet', '%s/%s.pdf' % (PD, pn), code, P['code'], P['path'])
                 prod[pn] = {'files': [{'f': pn, 'label': '零件图(客户原图)', 'qty': P['qty'], 'scale': '', 'size': '', 'cut': True, 'nodxf': True}], 'kind': kind, 'notes': ['客户零件图 %s 即生产用图' % P['code']], 'warn': [], 'src': '客户零件图', 'v': 1}
             elif P['code'] in cache:

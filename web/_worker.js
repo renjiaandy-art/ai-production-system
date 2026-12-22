@@ -309,8 +309,8 @@ async function api(req, env, url, p) {
   if (p === '/api/trades' && M === 'POST') return tradeUpsert(req, env, u);
   if (p === '/api/projects' && M === 'POST') return projectUpsert(req, env, u);
   if (!isAdmin(u)) return bad('无权限', 403);                       // 以下只有管理员（系统维护）
-  if (p === '/api/settings' && M === 'GET') return J({ settings: Object.fromEntries((await env.DB.prepare('SELECT k,v FROM settings').all()).results.map((r) => [r.k, r.v])) });
-  if (p === '/api/settings' && M === 'POST') { const b = await req.json(); for (const [k, v] of Object.entries(b)) await env.DB.prepare('INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').bind(k, String(v)).run(); await audit(env, u, 'settings', b); return J({ ok: true }); }
+  if (p === '/api/settings' && M === 'GET') return J({ settings: Object.fromEntries((await env.DB.prepare('SELECT k,v FROM settings WHERE k<>?').bind('local_code').all()).results.map((r) => [r.k, r.v])) });
+  if (p === '/api/settings' && M === 'POST') { const b = await req.json(); if (Object.hasOwn(b, 'local_code')) return bad('启动器专用', 403); for (const [k, v] of Object.entries(b)) await env.DB.prepare('INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').bind(k, String(v)).run(); await audit(env, u, 'settings', b); return J({ ok: true }); }
   if (p === '/api/projects' && M === 'POST') return projectUpsert(req, env, u);
   if (p === '/api/nodes' && M === 'GET') return J({ nodes: (await env.DB.prepare('SELECT id,name,last_seen,info,created,revoked FROM nodes ORDER BY id').all()).results.map((n) => ({ ...n, info: parse(n.info, {}), online: !n.revoked && now() - n.last_seen < 90 })) });
   if (p === '/api/nodes/code' && M === 'POST') {
@@ -342,12 +342,16 @@ async function login(req, env) {
 }
 
 async function localLogin(req, env, url) {
-  const [h, exp] = String(await setting(env, 'local_code', '')).split('|'); const code = url.searchParams.get('c') || '';
-  if (!h || !code || (await sha256hex(code)) !== h || +exp < now()) return bad('登录码无效或已过期，请重新双击启动图标', 401);
-  const used = await env.DB.prepare('DELETE FROM settings WHERE k=? AND v=?').bind('local_code', h + '|' + exp).run();   // 只能用一次
-  if (!used.meta || used.meta.changes !== 1) return bad('登录码已使用', 401);
-  const u = await env.DB.prepare('SELECT * FROM users WHERE role=? AND active=1 ORDER BY id LIMIT 1').bind('admin').first();
-  if (!u) return bad('还没有管理员账号', 404);
+  const value = await setting(env, 'local_code', '');
+  const [h, exp, nodeId, uid, proof] = value.split('|');
+  const code = url.searchParams.get('c') || '';
+  if (!proof || proof !== env.LOCAL_LAUNCHER_HASH || uid !== String(env.LOCAL_ADMIN_ID) ||
+      !code || !(+exp > now()) || (await sha256hex(code)) !== h)
+    return bad('登录码无效或已过期，请重新双击启动图标', 401);
+  const used = await env.DB.prepare('DELETE FROM settings WHERE k=? AND v=?').bind('local_code', value).run();
+  if (used.meta?.changes !== 1) return bad('登录码已使用', 401);
+  const u = await env.DB.prepare('SELECT * FROM users WHERE id=? AND role=? AND active=1 AND EXISTS (SELECT 1 FROM nodes WHERE id=? AND revoked=0)').bind(+uid, 'admin', +nodeId).first();
+  if (!u) return bad('本机登录未获授权', 403);
   const tok = await newSession(env, u, req, SESSION_DAYS.default); await audit(env, u, 'local_login', '本机启动脚本');
   return new Response(null, { status: 302, headers: { location: '/', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'set-cookie': `sid=${tok}; Path=/; Max-Age=${SESSION_DAYS.default * 86400}; HttpOnly; SameSite=Lax` } });
 }
@@ -818,8 +822,15 @@ async function nodeApi(req, env, url, p, n) {
     return J({ job: job ? { ...job, payload: parse(job.payload, {}) } : null, playbook_version: pbver, server_ts: now() });
   }
   if (p === '/api/node/local-code' && M === 'POST') {       // 本机启动脚本换取一次性登录码，60 秒内有效
+    const secret = req.headers.get('X-Launcher-Secret') || '';
+    const uid = String(env.LOCAL_ADMIN_ID || '');
+    if (!/^[1-9][0-9]*$/.test(uid) || !/^[a-f0-9]{64}$/.test(secret) ||
+        (await sha256hex(n.token_h + ':' + secret + ':' + uid)) !== env.LOCAL_LAUNCHER_HASH ||
+        !(await env.DB.prepare('SELECT id FROM users WHERE id=? AND active=1 AND role=?').bind(+uid, 'admin').first()))
+      return bad('仅限已配置的本机启动器', 403);
     const code = rnd(36);
-    await env.DB.prepare('INSERT OR REPLACE INTO settings(k,v) VALUES(?,?)').bind('local_code', (await sha256hex(code)) + '|' + (now() + 60)).run();
+    const value = [await sha256hex(code), now() + 60, n.id, uid, env.LOCAL_LAUNCHER_HASH].join('|');
+    await env.DB.prepare('INSERT OR REPLACE INTO settings(k,v) VALUES(?,?)').bind('local_code', value).run();
     return J({ code });
   }
   if (p === '/api/node/playbooks') return J({ playbooks: (await env.DB.prepare('SELECT name,text,updated FROM playbooks').all()).results });

@@ -78,6 +78,8 @@ def face_2d(f):
     return segs, circles
 def main(code, stp):
     R = '%s/projects/%s' % (RKM, code); root = json.load(open('%s/work/%s.json' % (R, code)))['root']
+    import site_rules
+    signed = site_rules.verify(code,R,root).get('approved',{})
     pays = json.load(open('%s/work/%s_payloads.json' % (R, code))); pn_of = {r['part_no'].split('-', 2)[-1]: r['part_no'] for p in pays for r in p['parts']}
     plates = [(par, k) for par, k, q, nm in sxbom.plate_list(root)]
     sol = {}
@@ -127,9 +129,11 @@ def main(code, stp):
         else: g = dict(segs=segs, circles=circles, bends=[], src=name, flag='')
         pn = pn_of.get(k['path'])
         of = '%s/overrides/%s.json' % (R, pn)
+        if 'overrides/'+pn+'.json' in signed: continue
         if os.path.exists(of) and json.load(open(of)).get('src', '').startswith('原图'): continue   # 人工按原图提取过(V 类)的不覆盖
         json.dump(g, open(of, 'w')); n += 1
         print(k['path'], 't%g' % t, '%dx%d' % (L, W), '←', name, kind, 'holes', len(circles))
-    json.dump({v[1]: k for k, v in assign.items()}, open(R + '/overrides/_map.json', 'w'))
+    if 'overrides/_map.json' not in signed:
+        json.dump({v[1]: k for k, v in assign.items()}, open(R + '/overrides/_map.json', 'w'))
     print('三维提取', n, '/', len(plates))
 if __name__ == '__main__': main(*sys.argv[1:3])

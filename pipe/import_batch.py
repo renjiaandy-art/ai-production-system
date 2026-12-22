@@ -68,6 +68,8 @@ def matching_rules(home,code,raw,target):
             out.append((p.name.casefold(),digest.digest()))
         return sorted(out)
     if len(folders)!=1 or signature(raw)!=signature(folders[0]):
+        if site_rules.verify(code):
+            raise site_rules.ReviewRequired('专用规则待复核：本批原图或版本与签审批次不一致')
         return ['资料与现有项目不完全相同，未套用旧批的修订单、装配和工艺。请复核 '+ '、'.join(p.name for p in found)]
     for p in found:shutil.copyfile(p,target/p.name)
     for kind in ('overrides','cust3d'):
@@ -97,6 +99,9 @@ def workspace(job, home, code, mode, file, rev, meta):
     root.mkdir(parents=True)
     if (home/'projects/_cfg').is_dir():
         shutil.copytree(home/'projects/_cfg',base/'projects/_cfg')
+    registry = home/'projects/site-requirements.json'
+    if registry.is_file():
+        shutil.copyfile(registry, base/'projects'/registry.name)
     (base/'projects/histmatch.json').write_text('{}')
     label = '塔臂 '+code+'-'+rev if mode=='tb' else code+' 原图'
     raw = base/'projects/_src'/label
@@ -115,20 +120,57 @@ def workspace(job, home, code, mode, file, rev, meta):
     return engine,root,raw
 
 
+def stage_drawings(home,root,raw,code,rev,spec):
+    """仅当原批文件、版次与签审 PDF 分别精确匹配时复用，避免重新合并改变 PDF 指纹。"""
+    for rel, row in spec.get('source_drawings',{}).items():
+        original = raw/row['source']
+        source = home/'projects'/code/rel
+        if (rev!=row['rev'] or not original.is_file() or not original.resolve().is_relative_to(raw.resolve())
+                or hashlib.sha256(original.read_bytes()).hexdigest()!=row['sha256']
+                or not source.is_file() or source.is_symlink()
+                or rel!='out/drawing/'+code+'/'+source.name or not spec['approved'].get(rel)
+                or hashlib.sha256(source.read_bytes()).hexdigest()!=spec['approved'][rel]):
+            raise site_rules.ReviewRequired('专用规则待复核：原始资料或签审图不符 '+source.name)
+        dest = root/'work/signed'/source.name
+        dest.parent.mkdir(parents=True,exist_ok=True)
+        shutil.copyfile(source,dest)
+
+
 def generate(job,home,status,run,progress,oda,meta):
     code,name = status['code'],status['name']
+    spec = site_rules.verify(code)
     mode,file,rev = detect(job/'src',code,status.get('rev',''))
+    if spec and mode != spec['mode']:
+        raise site_rules.ReviewRequired('专用规则待复核：资料类型与签审批次不符')
     progress(2,'已识别 '+FORMATS[mode]+'，解析 '+file.name,kind=FORMATS[mode],bom=file.name,revision=rev)
     engine,root,raw = workspace(job,home,code,mode,file,rev,meta)
     env = dict(RK_ROOT=str(root), RK_STAGE_ONLY='1', RK_IMPORT_BUILD='1', MPLBACKEND='Agg',
-               SX_ONLY='', SX_LIB=str(engine.parent/'projects/_src'))
+               SX_ONLY='', SX_LIB=str(engine.parent/'projects/_src'),
+               RK_SITE_CFG=str(engine.parent/'projects/_cfg'))
     def script(tool,*args):
-        run([sys.executable,tool]+[str(x) for x in args],env=env,cwd=str(engine))
+        try:
+            run([sys.executable,tool]+[str(x) for x in args],env=env,cwd=str(engine))
+        except RuntimeError as exc:
+            if spec:
+                raise site_rules.ReviewRequired('专用规则待复核：'+str(exc)) from exc
+            raise
     notices=[]
     if mode=='sx':
         notices.extend(matching_rules(home,code,raw,root))
+        if spec:
+            site_rules.verify(code,root,inputs_only=True)
+            for stem, record in site_rules.sheet_rows(spec).items():
+                for suffix, key in [('.pdf','pdf'),('_图.dxf','cad')]+([('.dxf','cut')] if 'cut' in record else []):
+                    src = home/'projects'/code/'out/prod'/code/(stem+suffix)
+                    if src.is_symlink() or not src.is_file() or hashlib.sha256(src.read_bytes()).hexdigest()!=record[key]:
+                        raise site_rules.ReviewRequired('专用规则待复核：签审钻孔面失配 '+src.name)
+                    dest = root/'out/prod'/code/src.name
+                    dest.parent.mkdir(parents=True,exist_ok=True)
+                    shutil.copyfile(src,dest)
         if site_rules.rule(code, 'needs_overrides') and not (root/'overrides').is_dir():
             raise ValueError('本项目有专用修订图。资料版本与原批不符或修订文件缺失，请先核对客户批复和图纸。')
+    elif mode=='tb':
+        stage_drawings(home,root,raw,code,rev,spec)
     elif mode=='erp' and any(p.suffix in ('.stp','.step') for p in source.files(raw)):
         notices.append('ERP 模板仅归档 STEP，未自动装配。请按原图核对。')
     if notices:(root/'source-review.json').write_text(json.dumps(notices,ensure_ascii=False))

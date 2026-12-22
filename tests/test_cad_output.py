@@ -152,7 +152,7 @@ class DrawingGuard(unittest.TestCase):
         row = dict(f='A',cut=True,cutDigest=old,cutName='a.DXF',cutSize=[200,100])
         book=dict(code='TRIAL',tree=dict(prod=dict(files=[row])))
         (self.live/'book.json').write_text(json.dumps(book))
-        self.src.with_name('A_图.dxf').write_bytes(b'not a cutting file')
+        new_cut_drawing().saveas(self.src.with_name('A_图.dxf'))
         self.src.with_suffix('.pdf').write_bytes(b'pdf')
         with patch.object(export_all,'RKM',str(self.top)):
             out=export_all.build('TRIAL')

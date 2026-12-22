@@ -132,6 +132,7 @@ def fmt_n(v): return ('%.2f' % v).rstrip('0').rstrip('.')
 
 
 def main(code, hm_file, libroot):
+    import drawing_pair
     R = '%s/projects/%s' % (RKM, code); T = json.load(open('%s/work/%s.json' % (R, code))); root = T['root']
     hm = {(r['par'], r['find']): r for r in json.load(open(hm_file)).get(code, [])}
     ov_dir = R + '/overrides'                       # S 类：三维提取结果（sx_step.py）
@@ -158,7 +159,24 @@ def main(code, hm_file, libroot):
             f = v.get('fold') or next((i.get('fold') for i in v.get('inst', []) if i.get('fold')), None)
             if f: return f
         return None
+    approved = site_rules.verify(code, R, root)
+    strips = site_rules.strip_rows(approved)
+    def marked(k, qty):
+        import hole_marks
+        pn = pn_of.get(k['path'])
+        signed = strips.get(pn)
+        if not signed:
+            if pn and hole_marks.required(pn):
+                raise site_rules.ReviewRequired('专用规则待复核：未核准的钢带 '+pn)
+            return False
+        if want(k['path']):
+            hole_marks.rebuild(R, code, pn, qty, signed, prod, index)
+            if 'rect' in signed:
+                x,y,w,h = signed['rect']
+                flat[pn] = dict(outer=[[x,y],[x+w,y],[x+w,y+h],[x,y+h],[x,y]], holes=[],inner=[])
+        return True
     for par, k, qty, name in sxbom.plate_list(root):
+        if marked(k,qty): continue
         # 个别项目已签审的整件图（私有）。返回 True 表示本件已处理。
         if site_rules.hook('plate', code, R, par, k, qty, name, prod, flat, index, want, default=False): continue
         dno = par.get('dno') or par['code']; r = hm.get((dno, k['find']), {})
@@ -259,10 +277,6 @@ def main(code, hm_file, libroot):
             elif not cuts and not (fs_ and F['poly'].interiors):
                 proddraw.plate_drawing_checked(base + '.dxf', base, pinfo)
                 if pinfo.get('size'): files[0]['size'] = pinfo['size']
-            else:
-                # Overview is a new drawing. Never take its finished side view for a hole sheet.
-                for suffix in ('_孔位_图.dxf','_孔位.pdf','_坐标.pdf','_坐标_图.dxf','_展开_图.dxf'):
-                    if os.path.isfile(base+suffix): os.remove(base+suffix)
             if fs_ and not cuts and F['poly'].interiors:                   # 框形厚板：4 根条料组焊(上下通长 + 左右夹中间)，省料
                 from shapely.geometry import box as _box
                 w_ = fs_['w']; P_ = F['poly']; X1, Y1 = bx1, by1
@@ -302,7 +316,7 @@ def main(code, hm_file, libroot):
             files2 = []                                                   # 孔位图单独列一张(RJ 12-12：孔位藏在第 2 页看不到，像漏标)
             for fe_ in files:
                 files2.append(fe_); fb_ = '%s/out/prod/%s/%s' % (R, code, fe_['f'])
-                if fe_.get('cut') and os.path.exists(fb_ + '_孔位_图.dxf') and os.path.exists(fb_ + '.pdf'):
+                if fe_.get('cut') and drawing_pair.current(fb_ + '_孔位_图.dxf') and os.path.exists(fb_ + '.pdf'):
                     import fitz
                     d_ = fitz.open(fb_ + '.pdf')
                     if d_.page_count >= 2:
@@ -310,18 +324,20 @@ def main(code, hm_file, libroot):
                         d1_ = fitz.open(); d1_.insert_pdf(d_, from_page=0, to_page=d_.page_count - 2); d_.close(); d1_.save(fb_ + '.tmp.pdf'); d1_.close(); os.replace(fb_ + '.tmp.pdf', fb_ + '.pdf')
                         fe_['label'] = ((fe_['label'] + ' ') if fe_['label'] else '') + '外形'
                         files2.append(dict(fe_, f=fe_['f'] + '_孔位', label=fe_['label'][:-2] + '孔位图(全部圆孔位置、孔径)', cut=False))
-                        if os.path.exists(fb_ + '_坐标.pdf'): files2.append(dict(fe_, f=fe_['f'] + '_坐标', label=fe_['label'][:-2] + '孔位坐标图(定位边 + 孔号 + 坐标表)', cut=False))
+                        if drawing_pair.current(fb_ + '_坐标_图.dxf') and os.path.exists(fb_ + '_坐标.pdf'): files2.append(dict(fe_, f=fe_['f'] + '_坐标', label=fe_['label'][:-2] + '孔位坐标图(定位边 + 孔号 + 坐标表)', cut=False))
                     else: d_.close()
             files = files2
         except CutError:
             raise
         except Exception as e:
+            if approved: raise
             print('生产图纸失败(退回简图)', pn, repr(e)[:200]); write_pdf(g, base + '.pdf', info)
         if cls == 'D':
             # 只有包络的占位图只能做预览，不能出现在下料单张或合集。
             for item in files:
                 if item.get('cut'):
                     item.update(cut=False,nodxf=True,cad=False,developed=False)     # 占位图不得登记旧的同名 CAD
+        sx_blank.check_split(PROC, path, pn, files)
         for item in files:
             if item.get('cut'):
                 item['cutDigest'] = digest('%s/out/prod/%s/%s.dxf' % (R,code,item['f']))
@@ -339,6 +355,7 @@ def main(code, hm_file, libroot):
         for kd in n['kids']:
             if kd['cls'] == 'raw' and kd.get('sec') in ('flat', 'alu', 'pipe', 'bar') and pn_of.get(kd['path']) and want(kd['path']):
                 pn = pn_of[kd['path']]; sz = (kd.get('size') or '').replace('OD', '').replace('Ø', ''); q2 = kd['qty'] * mult
+                if marked(kd,q2): continue
                 head = sxbom.dxf_name(n, dict(kd, H=0), kd['qty']).split(' - ', 1)[1].split(' ')[0]
                 m = re.match(r'(\d+(?:\.\d+)?)[xX×](\d+(?:\.\d+)?)', sz)
                 inf = dict(L=kd['L'], name=kd['zh'], dno=head, mat=(kd.get('spec') or '').split(',')[-1].strip('_ '), qty=q2, kg=kd.get('uw') or 0,
@@ -352,14 +369,21 @@ def main(code, hm_file, libroot):
                     if not site_rules.hook('profile', pn, '%s/out/prod/%s/%s' % (R, code, pn), inf, default=False):
                         proddraw.profile_drawing('%s/out/prod/%s/%s' % (R, code, pn), inf)
                     prod[pn] = {'files': [{'f': pn, 'label': '', 'qty': q2, 'scale': '', 'size': 'A3', 'cut': False}], 'kind': 'profile', 'notes': ['型材生产图'], 'warn': [], 'src': 'BOM', 'v': 5}
-                except Exception as e: print('型材生产图失败', pn, repr(e)[:200])
+                except Exception as e:
+                    if approved: raise
+                    print('型材生产图失败', pn, repr(e)[:200])
             elif kd['cls'] == 'drawing': prof(kd, mult * kd['qty'])
     prof(root, 1)
+    from hole_marks import required
+    for stem in strips:
+        matches = [v for v in prod.get(stem,{}).get('files',[]) if v['f']==stem and v.get('cut')]
+        if len(matches)!=1 or matches[0].get('marks')!=(required(stem)['centers'] if stem in approved.get('strips',{}) else None):
+            raise site_rules.ReviewRequired('专用规则待复核：缺钢带孔标 '+stem)
     # 不再批量改写全项目 DXF 单位。专用修订件也须附上下料依据和版本。
     ix_by_pn = {row['pn']: row for row in index}
     for group in prod.values():
         for f in group.get('files',[]):
-            if not f.get('cut') or f.get('nodxf'):
+            if not f.get('cut') or f.get('nodxf') or not want(f['f'].split('-')[-1].split('_')[0]):
                 continue
             ix = ix_by_pn.get(f['f'])
             if ix and ix.get('L') and ix.get('W'):
@@ -367,9 +391,12 @@ def main(code, hm_file, libroot):
                 f.setdefault('cutName', ix.get('dxf'))
             if 'cutDigest' not in f and ix and want(f['f'].split('-')[-1]):
                 f['cutDigest'] = digest('%s/out/prod/%s/%s.dxf' % (R,code,f['f']))
+    site_rules.hook('shop_views',code,R,prod,want)
+    drawing_pair.bind(os.path.join(R,'out/prod',code), prod)
     json.dump(prod, open('%s/work/%s_prod.json' % (R, code), 'w'), ensure_ascii=False)
     md = '%s/mes/web/d/%s' % (R, code); os.makedirs(md, exist_ok=True)
-    json.dump(flat, open(md + '/flat.json', 'w'), ensure_ascii=False, separators=(',', ':'))
+    if not ONLY or json.load(open(md+'/flat.json')) != flat:
+        json.dump(flat, open(md + '/flat.json', 'w'), ensure_ascii=False, separators=(',', ':'))
     json.dump(index, open(md + '/dxf_index.json', 'w'), ensure_ascii=False, indent=0)
     print(code, dict(collections.Counter(i['cls'] for i in index)), '下料图', len(index))
 if __name__ == '__main__': main(*sys.argv[1:4])

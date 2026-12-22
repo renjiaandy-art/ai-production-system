@@ -32,7 +32,9 @@ def main(src, code=None, family=None):
     pdfs = inputs.select_drawings(src)
     stp = inputs.choose_step(src, code)
     R = '%s/projects/%s' % (RKM, code)
-    root = sxbom.read(xls, code, src, sxbom.roles_of(R), sxbom.fixes_of(R), family=family); env = {'RK_ROOT': R, 'RK_IMPORT_BUILD':'1', 'MPLBACKEND': 'Agg'}
+    import site_rules
+    site_rules.verify(code, R, inputs_only=True)
+    root = sxbom.read(xls, code, src, sxbom.roles_of(R), sxbom.fixes_of(R), family=family,project_root=R); env = {'RK_ROOT': R, 'RK_IMPORT_BUILD':'1', 'MPLBACKEND': 'Agg'}
     for sub in ('work', 'out/drawing/' + code, 'out/prod/' + code, 'mes/web/d/' + code, 'issues', 'asm', 'src'): os.makedirs('%s/%s' % (R, sub), exist_ok=True)
     if not os.path.exists(R + '/issues/seed.json'): json.dump({}, open(R + '/issues/seed.json', 'w'))
     name = '%s %s（%s）' % (code, root['zh'], root['name'])
@@ -52,6 +54,7 @@ def main(src, code=None, family=None):
                 else: shutil.copy(f, dst)
         for k in node.get('kids', []): put_dw(k)
     put_dw(root)
+    governed = site_rules.verify(code, R, root)
     sh([PY, 'to_mes.py', code], env)
     HM = RKM + '/projects/histmatch.json'; LIB = __import__('site_rules').library()
     stps = [str(stp)] if stp else []
@@ -63,10 +66,14 @@ def main(src, code=None, family=None):
     elif os.path.exists(R + '/asm.json'): sh([PY, '-W', 'ignore', 'asm3d.py', code], env)   # 按图装配三维(人写的装配规格)
     try:
         if os.path.isfile(R+'/mes/web/d/'+code+'/mesh.json'): sh([PY, '-W', 'ignore', 'asm_draw.py', code], env)              # 部件/焊接图：三视图消隐 + 件号 + 明细表 + 焊缝符号
-    except SystemExit as e: print('跳过 asm_draw', e)
+    except SystemExit as e:
+        if governed: raise
+        print('跳过 asm_draw', e)
     for s in ('gen_issues.py', 'gen_bomxls.py'):
         try: sh([PY, s, code], env)
-        except SystemExit as e: print('跳过', s, e)
+        except SystemExit as e:
+            if governed: raise
+            print('跳过', s, e)
     # 工厂输出：黑湖有层级 BOM + 下料图清单（按人工拆图命名规则）
     out = '%s/mes/web/d/%s' % (R, code)
     heihu_bom.write(root, '%s/%s_黑湖BOM_有层级.xlsx' % (out, code))
@@ -82,7 +89,6 @@ def main(src, code=None, family=None):
         for f in glob.glob(folder + '/*'):
             if f.lower().endswith('.dxf'):
                 normalize_output(f)
-    import site_rules
     site_rules.hook('finish', code, R, None)
     sh([PY, 'export_all.py', code], env)
     print('准备区生成完成',code,name)

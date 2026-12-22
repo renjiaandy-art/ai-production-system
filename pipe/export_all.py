@@ -12,6 +12,9 @@
 输出到 projects/<代号>/mes/web/d/<代号>/<代号>_全部资料.zip；--install 同时复制到网站 web/d/<代号>/
 """
 import os, sys, json, glob, zipfile, shutil, datetime
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import site_rules, drawing_pair, recheck
 HERE = os.path.dirname(os.path.abspath(__file__)); RKM = os.path.dirname(HERE)
 
 
@@ -37,12 +40,31 @@ def routes_xlsx(book, path):
     wb.save(path)
 
 
-def issues_xlsx(R, code, path):
+def _export_issues(stage, live, code, omitted):
+    """只刷新本次导出的自动提示，保留原有问题及其编号。"""
+    import hashlib
+    source = Path(live)/'issues.json'
+    data = json.loads(source.read_bytes()) if source.exists() else []
+    items = data if isinstance(data,list) else data.setdefault('items' if 'issues' not in data else 'issues',[])
+    rows = [item for item in items if item.get('src')!='导出登记核对']
+    for name in sorted(set(omitted)):
+        key = hashlib.sha256((code+'|unregistered|'+name).encode()).hexdigest()[:16]
+        rows.append(dict(id=key,type='图纸/BOM待确认',title='未登记，不入包 · '+name,
+                         text='已保留原文件，请核对归属和版本。文件名为 '+name,
+                         no='',paths=[],src='导出登记核对'))
+    if rows!=items:
+        items[:]=rows
+        (stage/'issues.json').write_text(json.dumps(data,ensure_ascii=False,separators=(',',':')))
+    return rows
+
+
+def issues_xlsx(R, code, path, items=None):
     import openpyxl
     from openpyxl.styles import Font, Alignment
-    f = '%s/mes/web/d/%s/issues.json' % (R, code)
-    if not os.path.exists(f): return False
-    data = json.load(open(f)); items = data if isinstance(data, list) else (data.get('items') or data.get('issues') or [])
+    if items is None:
+        f = '%s/mes/web/d/%s/issues.json' % (R, code)
+        if not os.path.exists(f): return False
+        data = json.load(open(f)); items = data if isinstance(data, list) else (data.get('items') or data.get('issues') or [])
     if not items: return False
     keys = []
     for it in items:
@@ -56,8 +78,47 @@ def issues_xlsx(R, code, path):
     wb.save(path); return True
 
 
+def _originals(root, code, book, omitted=None):
+    """原图目录也可能有旧版。按本批明细所指原件的内容识别改过名的 PDF。"""
+    from cut_output import digest
+    from import_check import nodes
+    import re
+    folder = Path(root)/'out/drawing'/code
+    names = {n[key] for n in nodes(book['tree']) for key in ('dw','dwr') if n.get(key)}
+    approved = {digest(folder/(name+'.pdf')) for name in names
+                if Path(name).name==name and (folder/(name+'.pdf')).is_file()
+                and not (folder/(name+'.pdf')).is_symlink()}
+    extras = {}
+    for entry in book.get('sourceAttachments',[]):
+        name = entry['name']
+        if entry.get('owner')!=code or Path(name).name!=name or name in extras:
+            raise ValueError('原始附图归属不符 '+name)
+        extras[name] = entry['sha256']
+    for sd in sorted((Path(RKM)/'projects/_src').glob('*')):
+        if sd.is_symlink() or not sd.is_dir() or not re.search(r'(?<![A-Za-z0-9])'+re.escape(code)+r'(?![A-Za-z0-9])',sd.name):
+            continue
+        for f in sorted(sd.rglob('*')):
+            if not f.is_file() or f.is_symlink() or f.name.startswith('.'):
+                continue
+            if f.name in extras:
+                if digest(f)!=extras.pop(f.name):
+                    raise ValueError('原始附图指纹不符 '+f.name)
+            elif f.name.lower().endswith(('.pdf','_图.dxf')):
+                h = digest(f)
+                if f.suffix.lower()!='.pdf' or h not in approved:
+                    print('未登记，不入包',f.name)
+                    if omitted is not None:
+                        omitted.append('客户原图/'+str(f.relative_to(sd.parent)))
+                    continue
+                approved.remove(h)
+            yield str(f), str(f.relative_to(sd.parent))
+    if extras:
+        raise ValueError('缺原始附图 '+'、'.join(sorted(extras)))
+
+
 def build(code):
     R = '%s/projects/%s' % (RKM, code); D = '%s/mes/web/d/%s' % (R, code)
+    site_rules.verify(code, R)
     # 新生成的图先登记配套 CAD，再核对打包。已发布版本由 link_drawings 自行跳过。
     from import_check import link_drawings
     link_drawings(R, code)
@@ -68,22 +129,46 @@ def build(code):
     if book.get("cutRelease") or glob.glob(D + "/*BOM*.xlsx"):
         check_export(D,code,archive=bool(book.get("cutRelease")))
     from cut_release import checked_export
+    site_rules.verify_book(code, R, book)
+    omitted = []
+    registered = drawing_pair.registered(R,code,book,omitted)
     released = checked_export(R, code, D, book, '_全部资料.zip')
-    if released: return released
+    prod = Path(R)/'out/prod'/code
+    if released:
+        recheck.validate(released,book,prod,registered)
+        return released
+    # 三个包全部核对完才替换，回读失败不影响上一版。
+    with TemporaryDirectory(dir=R) as td:
+        stage = Path(td)
+        out = _assemble(code, R, D, book, name, registered, stage, omitted)
+        recheck.validate(out,book,prod,registered)
+        for suffix in ('_下料图DXF.zip','_制图CAD.zip'):
+            if (Path(D)/(code+suffix)).exists() and not (stage/(code+suffix)).exists():
+                raise ValueError('发现旧包，须复核 '+code+suffix)
+        for f in sorted(stage.glob('*.zip'),key=lambda f:f==out):
+            os.replace(f, Path(D)/f.name)
+        if (stage/'issues.json').exists():
+            os.replace(stage/'issues.json',Path(D)/'issues.json')
+        out = str(Path(D)/out.name)
+    if (book.get('cadSet') or {}).get('archiveParts'):
+        drawing_pair.web_archive_parts(out,Path(D))
+    print("回读通过，导出", out)
+    return out
+
+
+def _assemble(code, R, D, book, name, registered, stage, omitted):
     from cut_output import pack_cuts, _check_zip
-    from pathlib import Path
-    from drawing_pair import linked_files, package, FOLDER
-    pairs = linked_files(R,code,book)
-    cuts = pack_cuts(R,code,D,book)
-    package(pairs,Path(D)/(code+'_制图CAD.zip'))
-    out = '%s/%s_全部资料.zip' % (D, code); tmp = out + '.part'
-    tdir = '%s/work/_export' % R; os.makedirs(tdir, exist_ok=True)
+    pdfs, pairs = registered
+    cuts = pack_cuts(R,code,stage,book)
+    drawing_pair.package(pairs,stage/(code+'_制图CAD.zip'))
+    out = stage/(code+'_全部资料.zip')
+    tdir = str(stage/'tables')
+    os.makedirs(tdir)
     n = {}
-    with zipfile.ZipFile(tmp, 'w', zipfile.ZIP_DEFLATED) as z:
+    with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
         def add(src, arc, key):
             dest = '%s/%s' % (code, arc)
             if src.lower().endswith('.dxf') and key == '原图':
-                from tempfile import TemporaryDirectory
                 from dxf2007 import copy_dxf
                 with TemporaryDirectory(dir=tdir) as tmpdir:
                     output = os.path.join(tmpdir, os.path.basename(src))
@@ -92,23 +177,21 @@ def build(code):
             else:
                 z.write(src, dest)
             n[key] = n.get(key, 0) + 1
-        srcs = [d for d in glob.glob('%s/projects/_src/*' % RKM) if os.path.isdir(d) and code in os.path.basename(d)]
-        for sd in srcs:
-            for f in sorted(glob.glob(sd + '/**/*', recursive=True)):
-                if os.path.isfile(f): add(f, '00_客户原图/' + os.path.relpath(f, os.path.dirname(sd)), '原图')
-        for f in sorted(glob.glob('%s/out/prod/%s/*' % (R, code))):
-            if f.lower().endswith('.pdf'): add(f, '01_生产图纸/' + os.path.basename(f), '生产图纸')
+        for f,relative in _originals(R,code,book,omitted):
+            add(f, '00_客户原图/'+relative, '原图')
+        for filename,path in sorted(pdfs.items()):
+            add(str(path),'01_生产图纸/'+filename,'生产图纸')
         for filename,path in sorted(pairs.items()):
-            add(str(path), FOLDER+'/'+filename, '制图CAD')
+            add(str(path), drawing_pair.FOLDER+'/'+filename, '制图CAD')
         for filename in sorted(cuts):
             add(os.path.join(R,'out','dxf',filename), '02_下料图DXF/' + filename, '下料DXF')
         for f in sorted(glob.glob(D + '/*.xlsx')): add(f, '03_BOM/' + os.path.basename(f), 'BOM')
         try:
             routes_xlsx(book, tdir + '/工艺路线.xlsx'); add(tdir + '/工艺路线.xlsx', '04_工艺路线.xlsx', '工艺路线')
         except Exception as e: raise ValueError('工艺路线表未通过，整包未发布') from e
-        try:
-            if issues_xlsx(R, code, tdir + '/核对问题清单.xlsx'): add(tdir + '/核对问题清单.xlsx', '05_核对问题清单.xlsx', '核对问题')
-        except Exception as e: print('问题清单失败', repr(e)[:120])
+        issues = _export_issues(stage,D,code,omitted)
+        if issues_xlsx(R, code, tdir + '/核对问题清单.xlsx',issues):
+            add(tdir + '/核对问题清单.xlsx', '05_核对问题清单.xlsx', '核对问题')
         readme = ('%s  %s\n导出时间：%s\n\n' % (code, name, datetime.datetime.now().strftime('%Y-%m-%d %H:%M')) +
                   '00_客户原图      客户原图、附加图、BOM 表等原始资料（%d 个文件）\n' % n.get('原图', 0) +
                   '01_生产图纸      零件图、焊接图(含节点剖视)、拆分图，标注、放大详图和折弯说明见 PDF（%d 个）\n' % n.get('生产图纸', 0) +
@@ -117,13 +200,10 @@ def build(code):
                   '03_BOM           BOM Excel（带核对栏）、黑湖层级 BOM（%d 个）\n' % n.get('BOM', 0) +
                   '04_工艺路线.xlsx  每个零件/部件的工艺路线和工序说明\n' +
                   ('05_核对问题清单.xlsx  系统核对出的待确认问题\n' if n.get('核对问题') else ''))
+        if omitted:
+            readme += '\n以下文件未登记，不入包，原件保留待核。\n'+'\n'.join(sorted(set(omitted)))+'\n'
         z.writestr('%s/说明.txt' % code, readme)
-    _check_zip(Path(tmp),cuts,code+'/02_下料图DXF/')
-    os.replace(tmp, out)
-    if (book.get('cadSet') or {}).get('archiveParts'):
-        from drawing_pair import web_archive_parts
-        web_archive_parts(out,Path(D))
-    print('导出', out, '%.1f MB' % (os.path.getsize(out) / 1e6), n)
+    _check_zip(out,cuts,code+'/02_下料图DXF/')
     return out
 
 def merge_pdf(code):
@@ -134,6 +214,8 @@ def merge_pdf(code):
         book = json.load(stream)
     name = book.get('name') or code
     from cut_release import checked_export
+    site_rules.verify_book(code, R, book)
+    drawing_pair.registered(R,code,book)
     released = checked_export(R, code, D, book, '_全部图纸.pdf')
     if released: return released
     items, seen = [], set()
@@ -144,18 +226,13 @@ def merge_pdf(code):
                 seen.add(fe['f']); items.append(((n.get('p') or ''), n.get('n') or '', fe['f'], fp))
         for k in n.get('kids', []): walk(k)
     walk(book['tree'])
-    for fp in sorted(glob.glob(P + '/*.pdf')):                          # BOM 里没挂上的生产图纸也放进来(放最后)
-        b = os.path.basename(fp)[:-4]
-        if b not in seen: seen.add(b); items.append(('', '', b, fp))
     nprod = len(items)                                                  # 客户原图(RJ 12-09：图纸集要把原图也带进去)：主图(BOM 里的图号)在前，其余资料在后
     nos = []
     def wno(n):
         if n.get('no') and n['no'] not in nos: nos.append(n['no'])
         for k in n.get('kids', []): wno(k)
     wno(book['tree'])
-    origs = []
-    for sd in [d for d in glob.glob('%s/projects/_src/*' % RKM) if os.path.isdir(d) and code in os.path.basename(d)]:
-        origs += [f_ for f_ in glob.glob(sd + '/**/*', recursive=True) if f_.lower().endswith(('.pdf', '.tif', '.tiff', '.png', '.jpg', '.jpeg'))]
+    origs = [f for f,_ in _originals(R,code,book) if f.lower().endswith(('.pdf','.tif','.tiff','.png','.jpg','.jpeg'))]
     def okey(f_):
         b = os.path.basename(f_); k = next((i for i, no in enumerate(nos) if b.startswith(no[:11])), 999)
         return (k, b)

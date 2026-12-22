@@ -85,11 +85,16 @@ def prepare(root,code,emit):
 
 
 def transfer(home,root,code,replace,emit,name=None):
+    import site_rules
     # 先在工单服务核实整批路线与项目，再上传图纸，最后写工单。请求均可按相同键重试。
     from cut_output import verify_exports, uploadable
     live = root/'mes/web/d'/code
     book = json.loads((live/'book.json').read_text())
+    site_rules.verify_book(code,root,book)
     verify_exports(root,code,live,book)
+    import drawing_pair, recheck
+    registered = drawing_pair.registered(root,code,book)
+    recheck.validate(live/(code+'_全部资料.zip'),book,root/'out/prod'/code,registered)
     token=json.loads((home/'loader.json').read_text())['node_token']
     def request(path,raw,put=False):
         headers={'Authorization':'Bearer '+token,'content-type':'application/octet-stream' if put else 'application/json'}

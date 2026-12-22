@@ -84,6 +84,8 @@ def build(code):
             add(loose, k, k['qty'], root['code'])
     import product_rules
     product_rules.update(root,list(out.values()))
+    import site_rules
+    site_rules.hook('shop_routes',code,list(out.values()))
     return list(out.values())
 def spec_of(n):
     m = re.search(r'(M\d+[Xx×]?\d*|\d+(?:\.\d+)?)(?=\s*[一-鿿])', n['name']); return (m.group(1) if m else '')

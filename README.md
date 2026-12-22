@@ -46,7 +46,7 @@ corrected. An agent that reads it before working produces far better results. St
 npm i wrangler@4.86.0
 # Python 3.9+: cadquery 2.4, ezdxf, PyMuPDF, xlrd, openpyxl, shapely, numpy<2, mapbox_earcut
 # Chinese font: put a SimHei-compatible font at pipe/simhei.ttf (not distributed with the code)
-./start.sh            # open http://127.0.0.1:8789/ (start.sh signs in the local admin with a one-time code; every other visitor is read-only until login)
+./start.sh            # open http://127.0.0.1:8789/ (use account sign-in unless a local launcher credential has been configured)
 ```
 
 Services: 8789 web + API, 8791 CAD export service (`cad_srv.py`), 8792 AG assistant (`ag/agsrv.py`).

@@ -71,7 +71,7 @@ this knowledge base. If none of these gives the answer, mark the item ⏳ and sa
 ## Import reminders
 
 Run a new package in a separate local batch first. From the system root, run
-`cadenv/bin/python3 pipe/rkpipe.py "资料目录" PROJECT`. Sanxin and boom CLI entry points
+`cadenv/bin/python3 pipe/rkpipe.py "资料目录" PROJECT`. PL-list and boom CLI entry points
 also use this flow. Use `--family 空冷器` or `--family 冷却器` for ambiguous Cooling unit
 orders, or `--rev G` if a tower order lacks its revision in the folder name.
 Check the actual source revision and any customer amendments before choosing.

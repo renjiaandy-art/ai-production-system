@@ -54,7 +54,7 @@ def fixes_of(R):
     """projects/<代号>/bom_fix.json {路径: {"L": 2940, "note": "…"}}：确认过的客户 BOM 错误，按正确值生产并在 BOM 上标出"""
     import os; f = os.path.join(R, 'bom_fix.json')
     return json.load(open(f)) if os.path.exists(f) else {}
-def read(xls, code, pdfdir=None, roles=None, fixes=None, family=''):
+def read(xls, code, pdfdir=None, roles=None, fixes=None, family='', project_root=None):
     REV = pdf_revs(pdfdir or __import__('os').path.dirname(xls))
     rows, h, _ = inputs.table(xls, inputs.PL)
     C = {inputs.text(k): j for j,k in enumerate(rows[h])}
@@ -150,7 +150,8 @@ def read(xls, code, pdfdir=None, roles=None, fixes=None, family=''):
         for k in [k for k in stack if k > lv]: del stack[k]
     if not root or not root['kids']: raise ValueError('PL 没有可用的 BOM 明细')
     import site_rules
-    site_rules.hook('bom', code, root)          # 个别项目签认过的清单调整（私有）
+    site_rules.verify(code,project_root,inputs_only=True)
+    site_rules.hook('bom', code, root, project_root=project_root)
     import product_rules
     product_rules.annotate(root)
     return root

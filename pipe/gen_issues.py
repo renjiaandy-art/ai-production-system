@@ -50,6 +50,8 @@ def build(code):
         g = geo.get(o.get('pn') or '')
         par = o.get('_par') or {}
         if not g or o.get('k') != 'part' or not (ROT.search(o['n']) or (re.search(r'(链轮|齿轮|带轮)(部分)?[IVX\d ]*$', par.get('n') or '') and o['n'].split('·')[-1].startswith('钢板'))): continue
+        # 网格和解析实体没有拉伸轮廓，不能用方截面毛坯规则判断。
+        if not g[0].get('profile') or 'depth' not in g[0]: continue
         s = g[0]; xs = [p[0] for p in s['profile']]; ys = [p[1] for p in s['profile']]
         if len(s['profile']) <= 8 and len(g) == 1:
             out.append({'id': hid(code, 'rotsq', o['p']), 'type': '建模待完善', 'title': '回转件建成了方块：%s %s' % (o.get('no') or o.get('dwr') or '', o['n']), 'text': '名称/所属部件是回转件(%s)，三维却是 %.0f×%.0f×%.0f 的方截面棱柱；要按零件图参数表+剖视图回转建模。' % ((ROT.search(o['n']) or ROT.search((o.get('_par') or {}).get('n') or '')).group(0), max(xs) - min(xs), max(ys) - min(ys), s.get('depth') or 0), 'no': o.get('no') or o.get('dwr'), 'paths': [o['p']], 'src': '自动检查'})

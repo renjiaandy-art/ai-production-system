@@ -161,6 +161,7 @@ def sh(job, args, env=None, cwd=None, timeout=7200):
     return r.stdout
 
 def run(job,operation='start'):
+    import site_rules
     d=Path(jdir(job))
     s=st_load(job)
     code=s['code']
@@ -183,6 +184,7 @@ def run(job,operation='start'):
                 s['name']=source['name']
                 st_save(job,name=s['name'])
         progress(4 if operation!='commit' else 5,'检查本批资料和加工清单')
+        site_rules.verify(code,root)
         if operation=='commit':
             report=install(job,code,s['name'])
             if not report.get('failure') and not report['missing']:
@@ -196,6 +198,11 @@ def run(job,operation='start'):
         st_save(job,state=state,step=4 if blocked else 5,check=report,
                 work=str(root),msg=msg+'还未写入正式项目。'+report['summary'])
     except Exception as exc:
+        if isinstance(exc,site_rules.ReviewRequired) or '专用规则待复核' in str(exc):
+            emit(str(exc))
+            st_save(job,state='review',step=4,work=str(root),msg=str(exc)[:900],
+                    check=dict(missing=[str(exc)],review=[],summary='签审依据待复核，未入库。'))
+            return
         emit('出错：'+str(exc))
         st_save(job,state='error',work=str(root),msg=str(exc)[:900],check=None)
     finally:

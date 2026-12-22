@@ -386,6 +386,8 @@ class Sheet:
         Frontend(RenderContext(self.doc), MatplotlibBackend(ax), config=cfg).draw_layout(self.m, finalize=False)
         ax.set_xlim(0, self.PW); ax.set_ylim(0, self.PH); ax.set_aspect('equal')
         fig.savefig(base + '.pdf'); plt.close(fig)
+        import drawing_pair
+        drawing_pair.generated(target)
 
 def pack_cols(ann, AH):
     """附图(折弯图/放大图/孔位表)竖着排在主视图右边，一列放不下就排第二列(12-12：节点多时不缩主视图比例) → [(dx, dy_top)], 总宽, 最高列高"""
@@ -2341,7 +2343,8 @@ def profile_drawing(out_base, info):
         sh.pl([(cx - b / S3 / 2, cy - h / S3 / 2), (cx + b / S3 / 2, cy - h / S3 / 2), (cx + b / S3 / 2, cy + h / S3 / 2), (cx - b / S3 / 2, cy + h / S3 / 2)], True)
         sh.text('截面 ' + sc_txt(S3), cx, cy + h / S3 / 2 + 7, 3)
     else:
-        S3 = next((s for s in SCALES if hh / s <= 32), S); r = hh / S3 / 2; sh.circle((cx, cy), r)
+        S3 = S if parallel_cut and site_rules.rule(os.path.basename(out_base), 'full_length_cad') else next((s for s in SCALES if hh / s <= 32), S)
+        r = hh / S3 / 2; sh.circle((cx, cy), r)
         if k == 'tube':
             ri = r - info['wall'] / S3; sh.circle((cx, cy), ri)
             sh.m.add_diameter_dim(center=(cx, cy), radius=r, angle=45, text='Ø%s' % fmt(hh), dimstyle='SX', dxfattribs={'layer': 'DIM'}).render()
@@ -2723,7 +2726,10 @@ def plate_drawing_checked(dxf_in, out_base, info):
             if nxt and nxt != SCALES[-1]: tries.append({'min_S': SCALES[min(SCALES.index(nxt) + 1, len(SCALES) - 1)]})
     if best and os.path.isdir(bak):
         for f in _g.glob(out_base + '_孔位_图.dxf') + _g.glob(out_base + '_展开_图.dxf') + _g.glob(out_base + '_坐标.pdf') + _g.glob(out_base + '_坐标_图.dxf'): os.remove(f)
-        for f in os.listdir(bak): shutil.copy(os.path.join(bak, f), os.path.dirname(out_base))
+        import drawing_pair
+        for f in os.listdir(bak):
+            target = shutil.copy(os.path.join(bak, f), os.path.dirname(out_base))
+            drawing_pair.generated(target)   # 指纹以最终选中的图为准
         shutil.rmtree(bak)
         for k_ in ('size', 'split'):
             if k_ in best[4]: info[k_] = best[4][k_]

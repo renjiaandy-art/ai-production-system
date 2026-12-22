@@ -1,11 +1,15 @@
 #!/bin/bash
 cd "$HOME/AI生产系统"; export PATH="$PWD/node/bin:$PATH" WRANGLER_SEND_METRICS=false NODE_OPTIONS=--max-old-space-size=4096
 if ! curl -s -m2 -o /dev/null http://127.0.0.1:8789/api/ping; then
-  nohup ./node_modules/.bin/wrangler pages dev web --d1 DB=local --ip 0.0.0.0 --port 8789 --persist-to state > dev.log 2>&1 &
+  bindings=()
+  if read -r proof admin_id < <(cadenv/bin/python3 pipe/launcher.py binding 2>/dev/null); then
+    bindings=(--binding "LOCAL_LAUNCHER_HASH=$proof" --binding "LOCAL_ADMIN_ID=$admin_id")
+  fi
+  nohup ./node_modules/.bin/wrangler pages dev web --d1 DB=local --ip 0.0.0.0 --port 8789 --persist-to state "${bindings[@]}" > dev.log 2>&1 &
   for i in $(seq 1 60); do curl -s -m2 -o /dev/null http://127.0.0.1:8789/api/ping && break; sleep 1; done
 fi
-# 本机免密登录：令牌只在本机 loader.json，换一次性登录码后打开浏览器
-CODE=$(cadenv/bin/python3 -c 'import json,urllib.request as u;t=json.load(open("loader.json"))["node_token"];print(json.load(u.urlopen(u.Request("http://127.0.0.1:8789/api/node/local-code",data=b"{}",method="POST",headers={"Authorization":"Bearer "+t}),timeout=8))["code"])' 2>/dev/null)
+# 缺本机启动凭据时仍可使用正常的账号密码登录。
+CODE=$(cadenv/bin/python3 pipe/launcher.py code 2>/dev/null)
 open "http://127.0.0.1:8789/${CODE:+api/local?c=$CODE}"
 
 # 演示用固定公网通道（删除 ~/AI生产系统/tunnel.token 即关闭）

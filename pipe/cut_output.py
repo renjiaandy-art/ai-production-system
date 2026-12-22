@@ -123,8 +123,8 @@ def inspect_cut(path, expected=None, *, marks=None):
                 name.upper() + ' 文件头或标注样式异常')
     require(not any(len(layout) for layout in doc.layouts if layout.name != 'Model'),
             '存在图纸空间图元')
-    if marks:
-        from hole_marks import check_marks
+    from hole_marks import check_marks, required
+    if marks or required(Path(path).stem):
         m = check_marks(doc, Path(path).stem, marks)
     size = geometry(m)
     if expected is not None:
@@ -147,7 +147,7 @@ def bend_lines(path):
     return []
 
 
-def save_cut(doc, path, expected=None, *, external=False):
+def save_cut(doc, path, expected=None, *, external=False, marks=None):
     """不对坐标作乘除。隔离工作图中的折弯线。未知外来单位、图层、块或曲线需复核。"""
     import ezdxf
     from dxf2007 import fingerprint
@@ -181,11 +181,17 @@ def save_cut(doc, path, expected=None, *, external=False):
             clean.dxf.discard('extrusion')
         if clean.dxftype()=='LWPOLYLINE' and clean.dxf.elevation == 0:
             clean.dxf.discard('elevation')
+    if marks:
+        from hole_marks import LAYER, lines
+        require(not external and not bends, '钻孔面轻划仅适用于核准矩形钢带')
+        target.layers.add(LAYER, color=1)
+        for a, b in lines(marks):
+            m.add_line(a, b, dxfattribs={'layer': LAYER, 'color': 1})
     before = fingerprint(target)
     with tempfile.TemporaryDirectory(dir=path.parent) as td:
         tmp = Path(td)/path.name
         target.saveas(tmp)
-        dims = inspect_cut(tmp, expected)
+        dims = inspect_cut(tmp, expected, marks=marks)
         require(fingerprint(ezdxf.readfile(tmp)) == before, path.name+' 写出后切割图元变化')
         side = _bend_path(path)
         if side and (bends or side.exists()):
@@ -209,7 +215,18 @@ def uploadable(book, file):
     """只上传有明确下料关联的裸 DXF；独立制图 CAD 由各自页签读取。"""
     p = Path(file)
     if p.suffix.lower() == '.pdf' or p.name.lower().endswith('_图.dxf'):
-        return True
+        from import_check import nodes
+        from drawing_pair import EXTRA
+        for node in nodes(book['tree']):
+            for f in (node.get('prod') or {}).get('files',[]):
+                stem = f['f']
+                if p.name in (stem+'.pdf',stem+'_图.dxf'):
+                    return True
+                if not (node.get('blockCut') or node.get('releaseExcluded')) and p.name in [stem+s for s in EXTRA]:
+                    if any(a.get('owner')==stem and a.get('name')==p.name and a.get('sha256')==digest(p)
+                           for a in f.get('attachments',[])):
+                        return True
+        return False
     return p.suffix.lower() == '.dxf' and any(
         f['f'] == p.stem and not (node.get('blockCut') or node.get('releaseExcluded'))
         for node,f in _files(book['tree']))

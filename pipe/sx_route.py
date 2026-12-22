@@ -24,6 +24,9 @@ def main(code):
     ix = {i['pn']: i for i in json.load(open('%s/mes/web/d/%s/dxf_index.json' % (R, code)))} if os.path.exists('%s/mes/web/d/%s/dxf_index.json' % (R, code)) else {}
     P = json.load(open(R + '/process.json')) if os.path.exists(R + '/process.json') else {}
     late = P.get('late_weld') or {}; n = 0
+    import site_rules
+    if late.get('auto') and site_rules.verify(code).get('assembly_route'):
+        late = {}   # 全量导入尚无装配网格，已签审的顺序由 shop_routes 恢复。
     if late.get('auto'):                                   # 按功能推(工程师 12-07)：同类产品编号不同，功能相同
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import sxbom
         rl = sxbom.roles_of(R)
@@ -113,6 +116,7 @@ def main(code):
                 r['route'] = rt; r['route_why'] = '；'.join(ws); n += 1
     import product_rules
     product_rules.update(json.load(open('%s/work/%s.json' % (R, code)))['root'],pays)
+    site_rules.hook('shop_routes',code,pays)
     json.dump(pays, open(pf, 'w'), ensure_ascii=False, indent=0)
     print(code, '工艺路线细化', n, '件')
 
