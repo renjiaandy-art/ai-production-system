@@ -60,7 +60,7 @@ npm i wrangler@4.86.0
 看到不对的、你们厂做法不一样的，欢迎到 Issues 里说。写清三点就行：哪里不对、你们怎么做、为什么。**不要贴客户图纸、图号和公司名称。**核实后会写进知识库。
 
 ## 邮箱登录（可选）
-系统设置里填三项：`access_team`（Cloudflare Access 团队网址）、`access_aud`（应用标识）、`site_url`（带验证的外网入口）。不填就只用账号密码登录。
+系统设置里填三项：`access_team`（Cloudflare Access 团队网址）、`access_aud`（应用标识）、`site_url`（带验证的外网入口）。管理员要用邮箱直接进，再填 `access_admins`，写法是 邮箱=管理员账号，没点名的管理员仍要输密码。不填就只用账号密码登录。
 
 ## 许可证
 

@@ -1317,10 +1317,12 @@ async function accessEmail(req, env) {
 async function accessTable(env) { if (!_accReady) { await env.DB.prepare('CREATE TABLE IF NOT EXISTS access_users(email TEXT PRIMARY KEY, name TEXT, created INTEGER, by TEXT)').run(); _accReady = true; } }
 async function accessUser(req, env) {
   const email = await accessEmail(req, env); if (!email) return null;
-  // 管理员给这个邮箱开过系统账号：验证码已证明邮箱是本人的，直接用账号的权限。管理员账号除外，仍要输密码；停用的按访客处理
-  const own = await env.DB.prepare('SELECT * FROM users WHERE lower(username)=?').bind(email).first();
+  // 管理员给这个邮箱开过系统账号：验证码已证明邮箱是本人的，直接用账号的权限；停用的按访客处理。
+  // 管理员账号默认仍要输密码，只有系统设置 access_admins 里点名的邮箱例外，写法：邮箱=账号，多个用逗号隔开
+  const named = new Map((await setting(env, 'access_admins', '')).toLowerCase().split(/[,，\s]+/).map((x) => x.split('=')).filter((x) => x.length === 2 && x[0] && x[1]));
+  const own = await env.DB.prepare('SELECT * FROM users WHERE lower(username)=?').bind(named.get(email) || email).first();
   if (own && !own.active) return null;
-  if (own && own.role !== 'admin') {
+  if (own && (own.role !== 'admin' || named.has(email))) {
     if (now() - (own.last_login || 0) > 3600) { await env.DB.prepare('UPDATE users SET last_login=? WHERE id=?').bind(now(), own.id).run(); await audit(env, own, 'access_login', email); }
     return { ...own, email, access: 1 };
   }

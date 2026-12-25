@@ -18,7 +18,7 @@ const keys = http.createServer((q, r) => { r.setHeader('content-type', 'applicat
 const b = (x) => Buffer.from(x).toString('base64url'), T = Math.floor(Date.now() / 1000)
 const jwt = async (email, o = {}, key = good) => { const m = b(JSON.stringify({ alg: 'RS256', kid: 'k1' })) + '.' + b(JSON.stringify({ iss: team, aud: ['app'], exp: T + 600, email, ...o })); return { 'cf-access-jwt-assertion': m + '.' + b(new Uint8Array(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key.privateKey, Buffer.from(m)))) } }
 const user = (n, role, active = 1) => `INSERT INTO users(username,name,role,trades,pw,must_change,active,created) VALUES('${n}','${n.split('@')[0]}','${role}','[]','x',0,${active},0);\n`
-writeFileSync(join(dir, 'seed.sql'), readFileSync(join(root, 'schema.sql'), 'utf8') + '\n' + user('tech@a.com', 'tech') + user('gone@a.com', 'tech', 0) + user('boss@a.com', 'admin') + `INSERT INTO settings(k,v) VALUES('access_team','${team}'),('access_aud','app');\n`)
+writeFileSync(join(dir, 'seed.sql'), readFileSync(join(root, 'schema.sql'), 'utf8') + '\n' + user('tech@a.com', 'tech') + user('gone@a.com', 'tech', 0) + user('boss@a.com', 'admin') + user('chief', 'admin') + user('old', 'admin', 0) + `INSERT INTO settings(k,v) VALUES('access_team','${team}'),('access_aud','app'),('access_admins','Owner@A.com=chief, left@a.com=old，bad@a.com, ghost@a.com=nobody');\n`)
 const call = (path, headers = {}, method = 'GET') => new Promise((ok, no) => { const r = http.request({ host: '127.0.0.1', port, path, method, headers: { 'content-type': 'application/json', ...headers } }, s => { let t = ''; s.on('data', d => t += d); s.on('end', () => ok({ status: s.statusCode, body: t })) }); r.on('error', no); if (method === 'POST') r.write('{}'); r.end() })
 const me = async (h) => JSON.parse((await call('/api/me', h)).body).user
 let srv
@@ -31,6 +31,13 @@ try {
   const other = await me(await jwt('new@a.com')); assert.deepEqual([other.id, other.role, other.sso], [0, 'screen', true])      // 没开账号的仍是只看和回复
   for (const h of [{}, await jwt('tech@a.com', {}, fake), await jwt('tech@a.com', { exp: T - 5 }), await jwt('tech@a.com', { aud: ['x'] }), await jwt('tech@a.com', { iss: 'http://x' }), await jwt('gone@a.com'), { 'cf-access-authenticated-user-email': 'tech@a.com' }]) assert.equal((await me(h)).username, 'lan')
   const boss = await me(await jwt('boss@a.com')); assert.deepEqual([boss.id, boss.role], [0, 'screen'])      // 管理员邮箱仍要输密码
+  const own = await me(await jwt('owner@a.com')); assert.deepEqual([own.username, own.role, own.access, own.email], ['chief', 'admin', true, 'owner@a.com'])      // 点名的邮箱直接是管理员
+  assert.equal((await call('/api/users', await jwt('owner@a.com'))).status, 200)
+  for (const m of ['bad@a.com', 'ghost@a.com', 'chief', 'chief@a.com', 'owner@a.com.cn']) assert.deepEqual([(await me(await jwt(m))).id, (await me(await jwt(m))).role], [0, 'screen'])   // 没点名、写错、像账号名的都不行
+  assert.equal((await me(await jwt('left@a.com'))).username, 'lan')                                    // 绑定的账号停用了
+  assert.equal((await me(await jwt('owner@a.com', {}, fake))).username, 'lan')
+  assert.equal(JSON.parse((await call('/api/settings', { ...await jwt('owner@a.com'), 'sec-fetch-site': 'cross-site' }, 'POST')).body).error, '请在生产系统页面里操作')
+  assert.equal((await call('/api/settings', await jwt('tech@a.com'), 'POST')).status, 403)             // 技术员改不了这个名单
   const p = '/api/import'
   assert.equal(JSON.parse((await call(p, { ...await jwt('tech@a.com'), 'sec-fetch-site': 'cross-site' }, 'POST')).body).error, '请在生产系统页面里操作')
   assert.notEqual(JSON.parse((await call(p, { ...await jwt('tech@a.com'), 'sec-fetch-site': 'same-origin' }, 'POST')).body).error, '请在生产系统页面里操作')
