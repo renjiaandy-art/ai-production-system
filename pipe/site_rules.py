@@ -151,6 +151,9 @@ def verify_book(code, root, book):
         return
     from cut_output import _files
     from hole_marks import required
+    if spec.get('marked_plates'):
+        from marked_plate import check_book
+        check_book(root, code, book, spec['marked_plates'])
     if book.get('cutRelease') and book['cutRelease'].get('revision') != spec.get('revision'):
         raise ReviewRequired('专用规则待复核：下发版次变化 '+code)
     if spec.get('process'):

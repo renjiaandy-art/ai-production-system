@@ -4,7 +4,8 @@ import numpy as np
 import drawcheck
 from ezdxf.enums import TextEntityAlignment
 
-INK={'DIM':(0,111,136),'LEAD':(37,80,171),'NODE':(196,47,48)}
+from drawing_colors import apply, PALETTE
+INK = {k: PALETTE[k] for k in ('DIM','LEAD','NODE')}
 def view_args(view):
     scale,x,y = view
     return scale,(x,y)
@@ -28,9 +29,10 @@ def ink(sh):
             e.dxf.layer='DIM'
             for g in (e.get_geometry_block() or []):
                 if g.dxftype()=='POINT':continue
-                g.dxf.layer='DIM';g.rgb=INK['DIM'];g.dxf.lineweight=18
+                g.dxf.layer='DIM';g.dxf.lineweight=18
         elif key in INK:
-            e.rgb=INK[key];e.dxf.lineweight=20 if key=='NODE' else 18
+            e.dxf.lineweight=20 if key=='NODE' else 18
+    apply(d)
 
 def collect(entities):
     out=dict(texts=[],segs=[],solids=[],dims=[],circles=[])

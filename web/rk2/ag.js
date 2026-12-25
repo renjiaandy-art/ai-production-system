@@ -180,8 +180,10 @@
       <div class="agcard"><h3>接入一个平台</h3><div class="agform"><label>平台<select id="pp">${pre.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select></label>
         <label>接口地址<input id="pu" placeholder="https://…/v1"></label><label>API Key<input id="pk" type="password" placeholder="sk-…"></label><label>显示名称<input id="pn" placeholder="可不填"></label>
         <button class="btn" id="padd">保存并自动检测</button></div><p class="sm">保存后系统会：拉取这家的模型清单 → 逐个实测（能不能对话、多快、能不能看图）→ 按岗位自动分工。接多家时自动拆分任务、每家干一部分；某个模型出错会自动熔断换备用，不断线。</p></div>
+      <div class="agcard"><h3>花费上限</h3><label class="sm">每天最多 <input id="bud" type="number" min="0" max="1000" step="1" value="${(c.budget || {}).usd_day ?? 10}" style="width:70px"> 美元，每月最多 <input id="budm" type="number" min="0" max="1000" step="1" value="${(c.budget || {}).usd_month ?? 0}" style="width:70px"> 美元（0 = 不限），到了自动停</label> <span class="sm" id="budw"></span></div>
       <div class="agcard"><h3>多 agent 并行</h3><label class="sm"><input type="checkbox" id="par" ${c.parallel.enabled ? 'checked' : ''}> 开启并行模式（任务多、时间紧时开；按可用模型数自动开多个 agent 同时干）</label>
         <label class="sm">最多同时 <input id="parm" type="number" min="0" max="16" value="${c.parallel.max || 0}" style="width:60px"> 个（0 = 自动）</label> <span class="sm" id="parw"></span></div>`;
+    api('/usage').then((r) => ($('#budw').textContent = `今天约 ${(r.today_usd || 0).toFixed(2)} 美元，本月约 ${(r.month_usd || 0).toFixed(2)} 美元（按公开报价估算）`)).catch(() => {});
     const sel = $('#pp'), url = $('#pu'); const sync = () => { const x = pre.find((y) => y.id === sel.value); url.value = x.base_url; url.readOnly = !!x.base_url; }; sel.onchange = sync; sync();
     $('#padd').onclick = async () => {
       const k = $('#pk').value.trim(); if (!k) return alert('请粘贴 API Key'); if (!url.value.trim()) return alert('请填接口地址');
@@ -195,6 +197,8 @@
     };
     box.onchange = async (e) => {
       if (e.target.dataset.a === 'en') { await api('/providers', { id: e.target.closest('[data-id]').dataset.id, enabled: e.target.checked }); toast('已更新'); }
+      if (e.target.id === 'budm') { try { await api('/budget', { usd_month: +e.target.value || 0 }); toast('已更新'); } catch (er) { alert(er.message); } }
+      if (e.target.id === 'bud') { try { await api('/budget', { usd_day: +e.target.value || 0 }); toast('已更新'); } catch (er) { alert(er.message); } }
       if (e.target.id === 'par' || e.target.id === 'parm') { const r = await api('/parallel', { enabled: $('#par').checked, max: +$('#parm').value || 0 }); $('#parw').textContent = `当前会同时开 ${r.workers} 个 agent`; }
     };
   }
@@ -202,13 +206,13 @@
   async function rolesTab(box) {
     const { assign, workers } = await api('/assign'); const R = A.cfg.roles, P = A.cfg.pipeline, ov = A.cfg.config.role_override || {};
     const all = []; A.cfg.config.providers.forEach((p) => (p.models || []).filter((m) => !m.probe || m.probe.ok).forEach((m) => all.push([p.id + '/' + m.id, m.id + ' · ' + p.name])));
-    box.innerHTML = `<div class="agcard"><h3>岗位分工（全自动，越用越准）</h3><p class="sm">系统按每个模型的实测能力分岗：看图的必须是视觉模型；读表/报价不用贵的视觉模型；质检员和建模员一定不是同一个模型。每次复核结果都会回写分数，分工自动调整。只有一家平台、一个模型时也一样分岗，各岗位用不同的提示词和知识库。当前并行度：${workers} 个 agent。</p>
+    box.innerHTML = `<div class="agcard"><h3>岗位分工（全自动，越用越准）</h3><p class="sm">系统按每个模型的实测能力分岗：看图的必须是视觉模型；报价对表头用便宜的；复核员和识图员一定不是同一个模型。每次复核结果都会回写分数，分工自动调整。只有一家平台、一个模型时也一样分岗，各岗位用不同的提示词和知识库。当前并行度：${workers} 个 agent。</p>
       <table class="agt"><tr><th>岗位</th><th>负责什么</th><th>主力模型</th><th>备用</th><th>手动指定（一般不用）</th></tr>${R.map((r) => { const a = assign[r.id] || []; return `<tr><td><b>${r.name}</b></td><td class="sm">${esc(r.desc)}</td><td>${a[0] ? esc(a[0].model) + `<div class="sm">${esc(a[0].pname)}</div>` : '<span class="warn">没有可用模型</span>'}</td><td class="sm">${a.slice(1, 3).map((x) => esc(x.model)).join('<br>')}</td>
         <td><select data-role="${r.id}"><option value="">自动</option>${all.map(([k, n]) => `<option value="${esc(k)}" ${ov[r.id] === k ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></td></tr>`; }).join('')}</table></div>
       <div class="agcard"><h3>内部工作流</h3><p class="sm">能用脚本的全用脚本（不花钱、不出错）；只有脚本判不了的才交给对应岗位的模型；复核不通过不入库。</p><table class="agt">${P.map(([s, who], i) => `<tr><td>${i + 1}</td><td>${esc(s)}</td><td>${who === 'script' ? '<span class="chip">脚本</span>' : `<b>${esc((R.find((r) => r.id === who) || {}).name || who)}</b>`}</td></tr>`).join('')}</table></div>
       <div class="agcard"><h3>用量（按天）</h3><div id="agusage" class="sm">读取中…</div></div>`;
     box.onchange = async (e) => { const s = e.target.closest('[data-role]'); if (s) { await api('/role_override', { role: s.dataset.role, key: s.value }); toast('已更新'); } };
-    try { const { days } = await api('/usage'); $('#agusage').innerHTML = days.length ? `<table class="agt"><tr><th>日期</th><th>调用</th><th>输入 token</th><th>输出 token</th></tr>${days.reverse().map(([d, v]) => `<tr><td>${d}</td><td>${v.calls}</td><td>${v.in}</td><td>${v.out}</td></tr>`).join('')}</table>` : '还没有调用记录'; } catch (e) {}
+    try { const { days } = await api('/usage'); $('#agusage').innerHTML = days.length ? `<table class="agt"><tr><th>日期</th><th>调用</th><th>输入 token</th><th>输出 token</th><th>约合美元</th></tr>${days.reverse().map(([d, v]) => `<tr><td>${d}</td><td>${v.calls}</td><td>${v.in}</td><td>${v.out}</td><td>${(v.usd || 0).toFixed(3)}</td></tr>`).join('')}</table>` : '还没有调用记录'; } catch (e) {}
   }
   async function priceTab(box) {
     const p = A.cfg.config.prices; const T = (window.RK && RK.books && Object.values(RK.books)[0] && Object.values(RK.books)[0].trades) || {};

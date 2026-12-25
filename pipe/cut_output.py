@@ -109,7 +109,7 @@ def compare_size(size, expected):
             (*sorted(size,reverse=True),*reversed(nominal)))
 
 
-def inspect_cut(path, expected=None, *, marks=None):
+def inspect_cut(path, expected=None, *, marks=None, project=None):
     import ezdxf
     doc = ezdxf.readfile(path)
     m = doc.modelspace()
@@ -124,8 +124,15 @@ def inspect_cut(path, expected=None, *, marks=None):
     require(not any(len(layout) for layout in doc.layouts if layout.name != 'Model'),
             '存在图纸空间图元')
     from hole_marks import check_marks, required
-    if marks or required(Path(path).stem):
-        m = check_marks(doc, Path(path).stem, marks)
+    from marked_plate import records
+    stem = Path(path).stem
+    rows = records(project)
+    if stem in rows:
+        from marked_plate import check
+        require(required(stem) is None, '异形板不得覆盖钢带孔标')
+        m = check(doc, stem, marks, rows[stem])
+    elif marks or required(stem):
+        m = check_marks(doc, stem, marks)
     size = geometry(m)
     if expected is not None:
         compare_size(size, expected)
@@ -147,7 +154,7 @@ def bend_lines(path):
     return []
 
 
-def save_cut(doc, path, expected=None, *, external=False, marks=None):
+def save_cut(doc, path, expected=None, *, external=False, marks=None, project=None):
     """不对坐标作乘除。隔离工作图中的折弯线。未知外来单位、图层、块或曲线需复核。"""
     import ezdxf
     from dxf2007 import fingerprint
@@ -183,7 +190,7 @@ def save_cut(doc, path, expected=None, *, external=False, marks=None):
             clean.dxf.discard('elevation')
     if marks:
         from hole_marks import LAYER, lines
-        require(not external and not bends, '钻孔面轻划仅适用于核准矩形钢带')
+        require(not external and not bends, '钻孔面轻划禁用外来图和折弯线')
         target.layers.add(LAYER, color=1)
         for a, b in lines(marks):
             m.add_line(a, b, dxfattribs={'layer': LAYER, 'color': 1})
@@ -191,7 +198,7 @@ def save_cut(doc, path, expected=None, *, external=False, marks=None):
     with tempfile.TemporaryDirectory(dir=path.parent) as td:
         tmp = Path(td)/path.name
         target.saveas(tmp)
-        dims = inspect_cut(tmp, expected, marks=marks)
+        dims = inspect_cut(tmp, expected, marks=marks, project=project)
         require(fingerprint(ezdxf.readfile(tmp)) == before, path.name+' 写出后切割图元变化')
         side = _bend_path(path)
         if side and (bends or side.exists()):
@@ -255,7 +262,7 @@ def _sources(root, code, book):
         h = digest(p)
         try:
             require(expected, '缺下料尺寸依据，需核对本件展开长宽')
-            inspect_cut(p,expected,marks=f.get("marks"))
+            inspect_cut(p,expected,marks=f.get("marks"),project=code)
             if f.get('cutDigest'):
                 require(f['cutDigest']==h, '下料文件在生成后变化，需重新实测')
         except Exception as exc:

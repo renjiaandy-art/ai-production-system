@@ -189,7 +189,7 @@ def recheck(archive, book, prod, registered=None):
             try:
                 same = Path(td)/(f['f']+'.dxf')          # 孔标按原编号登记，核对时用原编号
                 shutil.copyfile(p, same)
-                inspect_cut(same, f.get('cutSize'), marks=f.get('marks'))
+                inspect_cut(same, f.get('cutSize'), marks=f.get('marks'), project=book.get('code'))
                 approved = profiles.pop(f['f'],None)
                 if approved:
                     require(f.get('qty')==approved['qty'] and profile_digest(same)==approved['geometry'],

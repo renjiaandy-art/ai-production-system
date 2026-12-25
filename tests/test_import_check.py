@@ -192,6 +192,39 @@ class ImportCheckTest(unittest.TestCase):
         self.assertIn('A3',str(report['missing']))
         self.assertIn('确认紧固数量',str(report['review']))
 
+    def test_development_sheet_size_and_reference(self):
+        path=self.live/'book.json'
+        original=json.loads(path.read_text())
+        def report(size,page,node=None,**top):
+            book=json.loads(json.dumps(original))
+            book.update(top)
+            def walk(n):
+                for f in (n.get('prod') or {}).get('files') or []:
+                    f['size']=size
+                if node:
+                    n.update(node,prod={})
+                for k in n.get('kids') or []:
+                    walk(k)
+            walk(book['tree'])
+            path.write_text(json.dumps(book))
+            for f in self.prod.glob('*.pdf'):
+                with fitz.open() as doc:
+                    doc.new_page(width=page[0]*72/25.4,height=page[1]*72/25.4)
+                    doc.save(f)
+            return str(check.audit(self.root,'X',self.live)['missing'])
+        A1,A3=(841,594),(420,297)
+        self.assertNotIn('幅面异常',report('A3',A3))
+        self.assertIn('幅面异常',report('A1',A1))                               # 普通项目仍只认 A3
+        self.assertNotIn('幅面异常',report('A1',A1,development=True))
+        self.assertIn('幅面异常',report('A3',A1,development=True))              # 登记和实际不一致
+        self.assertIn('幅面异常',report('A9',A1,development=True))
+        self.assertIn('幅面异常',report('A1',A1,development=True,cutRelease='x'))
+        ref=dict(noDemand=True,releaseExcluded=True,rt=['REF'])
+        self.assertIn('缺生产图',report('A3',A3,ref))
+        self.assertNotIn('缺生产图',report('A3',A3,ref,development=True))
+        self.assertIn('缺生产图',report('A3',A3,dict(ref,noDemand=False),development=True))
+        self.assertIn('缺对应原图',report('A3',A3,dict(ref,dw='没有这张图'),development=True))
+
     def test_missing_bom_and_damaged_data(self):
         (self.live/'book.json').unlink()
         self.assertTrue(check.audit(self.root,'X',self.live)['missing'])

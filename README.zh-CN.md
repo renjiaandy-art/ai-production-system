@@ -4,7 +4,7 @@
 
 > English: [README.md](README.md)
 >
-> 本仓库只含代码。客户图纸、BOM、设备台账等资料不在仓库里（见 `.gitignore`）。
+> 本仓库含代码和通用知识库。客户图纸、BOM、设备台账等资料不在仓库里（见 `.gitignore`）。
 
 ## 功能
 - **总装·BOM**：客户 BOM 树 → 总成 / 部件 / 零件，原图、生产图纸、工艺卡按 BOM 序号对应
@@ -14,6 +14,11 @@
 - **问题清单 / 生产进度 / 车间大屏 / 手机端报工**
 - **运输**：勾选项目 → 自动排车(设备直立、地板排布可转向、核载重和 4 米限高)，选总运费最低的车型或混合车队，输入公里数估运费(运价可改)，三维装车/发车动画
 - **AG 助手**：对接国内外大模型（API Key 本机加密保存）
+- **没有物料清单也能导入**：客户只给图纸时，用视觉模型读图、拆件、定位，尺寸由脚本按原图线条核对（`pipe/ai_import.py`）
+- **三维和原图自动对照**：把三维里每件投影叠到客户总图上，绿线对上、红线摆偏。同一种扣件有朝上也有朝下的会提醒装反，没改对也没写原因的不能上线（`pipe/asm_check.py`）
+- **本厂默认做法拦截**：说过的工艺要求写成规则，不符合就不能上线（`pipe/shop_rules.py`）
+- **问题直接回复**：工程师在每条问题下打字或说话回复，AI 帮着问清楚，提交后每晚统一修改，谁答的有记录
+- **项目分类和登录**：按产品和状态找项目。可接 Cloudflare Access 邮箱验证码，开过账号的邮箱进来就是自己的权限
 - **黑湖小工单对接（开发中）**：导出黑湖「有层级」BOM 导入表
 
 ## Teamcenter PL 清单项目导入
@@ -44,7 +49,18 @@ npm i wrangler@4.86.0
 - `tests/` 自动测试
 
 ## 知识库
-`knowledge/`（英文）：所有经验、规则和工程师核对结果。智能体工作前先读 `knowledge/AGENT_GUIDE.md`。
+`knowledge/`：所有经验、规则和工程师核对结果。智能体工作前先读 `knowledge/AGENT_GUIDE.md`。人可以先看这几篇：
+- [老师傅怎么看图](knowledge/craft-reading-drawings.md)
+- [总成怎么装](knowledge/craft-assembly.md)
+- [按加工方式建模](knowledge/craft-modeling.md)
+- [犯过的错](knowledge/review/mistakes.md)
+- [本厂默认做法](knowledge/shop-defaults.md)和 [20 类产品专题](knowledge/products/README.md)
+
+## 提意见
+看到不对的、你们厂做法不一样的，欢迎到 Issues 里说。写清三点就行：哪里不对、你们怎么做、为什么。**不要贴客户图纸、图号和公司名称。**核实后会写进知识库。
+
+## 邮箱登录（可选）
+系统设置里填三项：`access_team`（Cloudflare Access 团队网址）、`access_aud`（应用标识）、`site_url`（带验证的外网入口）。不填就只用账号密码登录。
 
 ## 许可证
 

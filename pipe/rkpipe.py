@@ -141,7 +141,10 @@ def change(sub,g,body):
         return {'error':'批次状态已更新，请查看最新进度'},409
     if not s.get('files'):raise ValueError('请先上传非空资料')
     if sub!='start' and not (d/'build/projects'/s['code']/'mes/web/d'/s['code']/'book.json').is_file():
-        raise ValueError('还未生成本批 BOM，请修正资料后重新试导入')
+        if sub=='recheck' and (d/'ai').is_dir():            # 模型读图中途停下：已读的页留着，接着往下读
+            shutil.rmtree(d/'build',ignore_errors=True)
+            sub='start'
+        else:raise ValueError('还未生成本批 BOM，请修正资料后重新试导入')
     st_save(job,state='running',msg='正在处理本批资料',step={'start':0,'recheck':4,'commit':5}[sub])
     t=threading.Thread(target=run,args=(job,sub),daemon=True)
     _run[job]=t
@@ -185,6 +188,15 @@ def run(job,operation='start'):
                 st_save(job,name=s['name'])
         progress(4 if operation!='commit' else 5,'检查本批资料和加工清单')
         site_rules.verify(code,root)
+        if import_check.load(root/'mes/web/d'/code/'book.json',{}).get('ai'):      # 模型读图：自动进系统供查看，永远是待签审
+            if s['expected']:
+                report=import_install.inspect(root,code,emit)
+                st_save(job,state='review',step=4,check=report,work=str(root),msg='读图完成。系统里已有同代号项目，本批留在准备区，没有覆盖。'+report['summary'])
+                return
+            report=import_install.publish_draft(RKM,root,code,s['name'],emit,job=job)
+            st_save(job,state='done',step=len(STEPS),check=report,work=str(root),
+                    msg='已自动进系统，标为待签审、禁止投产。请看图和问题清单。'+report['summary'])
+            return
         if operation=='commit':
             report=install(job,code,s['name'])
             if not report.get('failure') and not report['missing']:

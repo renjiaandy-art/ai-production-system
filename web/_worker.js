@@ -38,8 +38,8 @@ const PERM_TPL = {
 const permsOf = (u) => { const own = parse(u.perms, null); return Array.isArray(own) ? own.filter((x) => PERMS.includes(x)) : (PERM_TPL[u.role] || []); };
 const can = (u, p) => u.role === 'admin' || permsOf(u).includes(p);
 // 会员功能单独开通，管理员、岗位模板和访客都不自动获得。
-const memberTools = u => !!u && !u.lan && u.member_tools === 1;
-const pubUser = (u) => ({ id: u.id, member_tools: memberTools(u), username: u.username, name: u.name, role: u.role, trades: parse(u.trades, []), must_change: !!u.must_change, perms: permsOf(u), custom_perms: Array.isArray(parse(u.perms, null)), dept: u.dept || '', title: u.title || '', phone: u.phone || '', emp_no: u.emp_no || '' });
+const memberTools = u => !!u && !u.lan && !u.sso && u.member_tools === 1;
+const pubUser = (u) => ({ id: u.id, email: u.email || '', sso: !!u.sso, access: !!u.access, member_tools: memberTools(u), username: u.username, name: u.name, role: u.role, trades: parse(u.trades, []), must_change: !!u.must_change, perms: permsOf(u), custom_perms: Array.isArray(parse(u.perms, null)), dept: u.dept || '', title: u.title || '', phone: u.phone || '', emp_no: u.emp_no || '' });
 let USER_COLS = false;
 async function ensureUserCols(env) {         // 老库自动加花名册字段（只跑一次）
   if (USER_COLS) return;
@@ -59,6 +59,7 @@ async function userOf(req, env) {
     const su = await env.DB.prepare('SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.h=? AND s.expires>? AND u.active=1').bind(await sha256hex(tok), now()).first();
     if (su || a.startsWith('Bearer ')) return su;
   }
+  const au = await accessUser(req, env); if (au) return au;      // 从公司邮箱入口进来的，认得出是谁
   // 没有凭证一律是只读访客（车间大屏、看图纸三维）。Host 和来源 IP 请求头都能伪造，不能用来认定本机管理员。
   // 本机免密登录走 start.sh：用本机令牌换一次性登录码，见 /api/node/local-code 与 /api/local。
   return { id: 0, username: 'lan', name: '局域网访客', role: 'screen', trades: '[]', active: 1, lan: 1 };
@@ -149,12 +150,15 @@ async function api(req, env, url, p) {
   await ensureUserCols(env);
   const u = await userOf(req, env);
   if (!u) return bad('请先登录', 401);
-  if (u.lan && M !== 'GET' && p !== '/api/login') return bad('局域网访客只能查看；要修改请先登录', 403);
+  if ((u.sso || u.access) && M !== 'GET' && /^(cross-site|same-site)$/.test(req.headers.get('sec-fetch-site') || '')) return bad('请在生产系统页面里操作', 403);   // 邮箱登录靠外层 cookie，别的网站代发的请求不认
+  if (p === '/api/issue-talk' || p.startsWith('/api/issue-talk/')) return issueTalk(req, env, u, url, p, M);
+  if (p === '/api/access-name' && M === 'POST') return accessName(req, env, u);
+  if ((u.lan || u.sso) && M !== 'GET' && p !== '/api/login') return bad(u.sso ? '公司邮箱登录只能查看和回复问题；要修改请用系统账号登录' : '局域网访客只能查看；要修改请先登录', 403);
   if (p === '/api/model-share' || p === '/api/model-share/identity') return modelPublisher(req, env, u);
   if (p === '/api/perms') return J({ perms: PERMS, tpl: PERM_TPL, roles: ROLES });
   if (p.startsWith('/api/ag/')) return agProxy(req, env, u, url, p, M);
   if (p === '/api/logout' && M === 'POST') { const c = req.headers.get('cookie') || ''; const t = (c.match(/(?:^|; )sid=([^;]+)/) || [])[1]; if (t) await env.DB.prepare('DELETE FROM sessions WHERE h=?').bind(await sha256hex(t)).run(); return J({ ok: true }, 200, { 'set-cookie': 'sid=; Path=/; Max-Age=0' }); }
-  if (p === '/api/me') return J({ user: pubUser(u), company: await setting(env, 'company', '') });
+  if (p === '/api/me') return J({ user: pubUser(u), company: await setting(env, 'company', ''), site: await setting(env, 'site_url', '') });   // site_url：带邮箱验证的外网入口，没配就不显示邮箱登录
   if (p === '/api/password' && M === 'POST') {
     const b = await req.json(); if (!b.new || b.new.length < 4) return bad('新密码至少 4 位');
     if (!(await checkPw(b.old || '', u.pw))) return bad('旧密码不对');
@@ -423,7 +427,7 @@ function agPerm(sub, M) {
     return 'view_bom';
   }
   if (sub === 'chat') return 'ai_chat';
-  if (/^(providers|role_override|parallel|backup|prices)/.test(sub)) return 'settings';
+  if (/^(providers|role_override|parallel|budget|backup|prices)/.test(sub)) return 'settings';
   if (/^(quote|qupload)/.test(sub)) return 'quote';
   if (sub === 'projects/sets') return 'import_project';
   if (sub === 'projects/delete') return 'delete_project';
@@ -1219,7 +1223,7 @@ function validInspection(s) {
   return true;
 }
 async function inspectionApi(req,env,u,url,M) {
-  const editable = !u.lan && ['admin','tech','manager','qc'].includes(u.role) && can(u,'issues') && can(u,'view_drawing');
+  const editable = !u.lan && !u.sso && ['admin','tech','manager','qc'].includes(u.role) && can(u,'issues') && can(u,'view_drawing');
   if (!canSee(u) && !can(u,'view_drawing')) return bad('没有查看检验表的权限',403);
   if (M !== 'GET' && (M !== 'POST' || !editable)) return bad('没有编辑检验表的权限',403);
   const q = url.searchParams;
@@ -1257,6 +1261,80 @@ async function inspectionApi(req,env,u,url,M) {
     .bind(...key,body.batch,body.revision+1,stamp,u.id,sheet,...key,body.batch,body.revision).run();
   if (!changed.meta.changes) return bad('该批次已有更新，请先导出当前记录，再刷新核对',409);
   return J({revision:body.revision+1,updated:stamp});
+}
+
+// 问题清单的回复窗口。回话的必须是认得出来的人：公司邮箱登录的，或者系统账号
+async function issueTalk(req, env, u, url, p, M) {
+  if (!canSee(u)) return bad('无权限', 403);
+  const ag = async (path, init) => {
+    let r; try { r = await fetch('http://127.0.0.1:8792/issue/' + path, init); }
+    catch (e) { return bad('AI 服务没有启动，回复暂时存不了，请找管理员', 503); }
+    return new Response(r.body, { status: r.status, headers: { 'content-type': r.headers.get('content-type') || 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+  };
+  const okCode = (c) => /^[A-Za-z0-9_-]{1,24}$/.test(c || ''), sub = p.slice('/api/issue-talk'.length), c = url.searchParams.get('code');
+  if (M === 'GET') {
+    if (!okCode(c)) return bad('项目代号不对');
+    if (!sub) return ag('talk?code=' + c);
+    if (sub === '/audio') return ag('audio?code=' + c + '&f=' + encodeURIComponent(url.searchParams.get('f') || ''));
+    if (sub === '/log') return isAdmin(u) ? ag('log?code=' + c) : bad('回复档案只有管理员能看', 403);
+    return bad('没有这个接口', 404);
+  }
+  if (M !== 'POST') return bad('没有这个接口', 404);
+  if (u.lan) return bad('要回复，请用公司邮箱登录', 403);
+  const who = u.name || '', email = u.email || u.username || '', type = req.headers.get('content-type') || '';
+  if (!who) return bad('先填你的名字', 403);
+  if (sub === '/voice') {
+    if (!okCode(c) || !type.startsWith('audio/wav')) return bad('录音格式不对', 415);
+    const b = await req.arrayBuffer(); if (b.byteLength > 6e6) return bad('录音太长，两分钟以内', 413);
+    return ag('voice?code=' + c, { method: 'POST', headers: { 'content-type': 'audio/wav' }, body: b });
+  }
+  if (sub || !type.startsWith('application/json')) return bad('格式不对', 415);
+  const b = await req.json().catch(() => null);
+  if (!b || !okCode(b.code) || !/^[A-Za-z0-9_.-]{1,60}$/.test(String(b.id || '')) || !['say', 'submit', 'approve', 'cancel'].includes(b.act)) return bad('内容不对');
+  if (b.act === 'approve' && !isAdmin(u)) return bad('只有管理员能批准', 403);
+  const m = /^c(\d+)$/.exec(b.id); const custom = m ? await env.DB.prepare('SELECT path,title,text FROM issue_custom WHERE id=? AND code=?').bind(+m[1], b.code).first() : null;
+  if (m && !custom) return bad('这条问题已经不在清单里了');
+  return ag(b.act, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: b.code, id: String(b.id), who, email, boss: isAdmin(u), text: String(b.text || '').slice(0, 2000), audio: String(b.audio || '').slice(0, 60), force: !!b.force, custom }) });
+}
+
+// ---------- 公司邮箱登录（Cloudflare Access）：验过签名才认邮箱，名字第一次自己填，之后只有管理员能改 ----------
+let _acc = null, _accReady = false;
+const b64u = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+async function accessEmail(req, env) {
+  const t = req.headers.get('cf-access-jwt-assertion'); if (!t) return '';
+  const team = await setting(env, 'access_team', ''), aud = await setting(env, 'access_aud', ''); if (!team || !aud) return '';
+  try {
+    const [h, b, s] = t.split('.'), head = JSON.parse(new TextDecoder().decode(b64u(h))), body = JSON.parse(new TextDecoder().decode(b64u(b)));
+    if (head.alg !== 'RS256' || body.iss !== team || ![].concat(body.aud).includes(aud) || !(body.exp > now()) || (body.nbf && body.nbf > now() + 60) || !body.email) return '';
+    const load = async () => { _acc = { t: now(), k: (await (await fetch(team + '/cdn-cgi/access/certs')).json()).keys || [] }; };
+    if (!_acc || now() - _acc.t > 21600) await load().catch((e) => { if (!_acc) throw e; });
+    if (!_acc.k.some((x) => x.kid === head.kid) && now() - _acc.t > 60) await load();
+    const jwk = _acc.k.find((x) => x.kid === head.kid); if (!jwk) return '';
+    const key = await crypto.subtle.importKey('jwk', { kty: jwk.kty, n: jwk.n, e: jwk.e, alg: 'RS256', ext: true }, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
+    return await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, b64u(s), new TextEncoder().encode(h + '.' + b)) ? String(body.email).toLowerCase() : '';
+  } catch (e) { return ''; }
+}
+async function accessTable(env) { if (!_accReady) { await env.DB.prepare('CREATE TABLE IF NOT EXISTS access_users(email TEXT PRIMARY KEY, name TEXT, created INTEGER, by TEXT)').run(); _accReady = true; } }
+async function accessUser(req, env) {
+  const email = await accessEmail(req, env); if (!email) return null;
+  // 管理员给这个邮箱开过系统账号：验证码已证明邮箱是本人的，直接用账号的权限。管理员账号除外，仍要输密码；停用的按访客处理
+  const own = await env.DB.prepare('SELECT * FROM users WHERE lower(username)=?').bind(email).first();
+  if (own && !own.active) return null;
+  if (own && own.role !== 'admin') {
+    if (now() - (own.last_login || 0) > 3600) { await env.DB.prepare('UPDATE users SET last_login=? WHERE id=?').bind(now(), own.id).run(); await audit(env, own, 'access_login', email); }
+    return { ...own, email, access: 1 };
+  }
+  await accessTable(env); const r = await env.DB.prepare('SELECT name FROM access_users WHERE email=?').bind(email).first();
+  return { id: 0, username: email, email, name: (r && r.name) || '', role: 'screen', trades: '[]', active: 1, sso: 1 };
+}
+async function accessName(req, env, u) {
+  const b = await req.json().catch(() => ({})), name = String(b.name || '').replace(/[\s<>"'`&]/g, '').slice(0, 12), email = isAdmin(u) ? String(b.email || '').toLowerCase() : u.email;
+  if (!u.sso && !isAdmin(u)) return bad('请用公司邮箱登录', 403);
+  if (!email || name.length < 2) return bad('写真实姓名，至少两个字');
+  await accessTable(env); const old = await env.DB.prepare('SELECT name FROM access_users WHERE email=?').bind(email).first();
+  if (old && !isAdmin(u)) return bad('名字已经登记过，要改请找管理员', 409);
+  await env.DB.prepare('INSERT INTO access_users(email,name,created,by) VALUES(?,?,?,?) ON CONFLICT(email) DO UPDATE SET name=excluded.name, by=excluded.by').bind(email, name, now(), u.username || '').run();
+  await audit(env, u, 'access_name', { email, name, old: old ? old.name : '' }); return J({ ok: true, name });
 }
 
 let _issReady = false;

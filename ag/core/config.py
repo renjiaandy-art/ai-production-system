@@ -31,6 +31,8 @@ DEFAULT = {
     'backup': {'webdav_url': '', 'user': '', 'password': '', 'dir': 'AG系统备份', 'auto': True, 'last': 0, 'last_msg': ''},
     'prices': DEFAULT_PRICES,
     'role_override': {},
+    'tiers': {},                                        # 读图三档用什么模型（正则），如 {"sol": "qwen3.8", "terra": "gemma-4"}；空的按 OpenAI 档位
+    'budget': {'usd_day': 10.0, 'usd_month': 0},                         # 每天最多花多少美元，0=不限；到了就停，不再调用
     'company': {'name': ''},
 }
 

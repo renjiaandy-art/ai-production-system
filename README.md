@@ -17,6 +17,12 @@ rules, assembly conventions per product type, and the log of what production eng
 corrected. An agent that reads it before working produces far better results. Start with
 [`knowledge/AGENT_GUIDE.md`](knowledge/AGENT_GUIDE.md).
 
+## Feedback wanted
+
+Does your shop do it differently, or is something wrong? Open an issue: what is wrong, how you do it, and why.
+Please do not post customer drawings, part numbers or company names. Start with
+[mistakes we made](knowledge/review/mistakes.md) and [shop defaults](knowledge/shop-defaults.md) (Chinese).
+
 ## Features
 
 - **Assembly · BOM**: customer BOM tree → assemblies / sub-assemblies / parts; original drawings, production drawings and routing cards linked by BOM item
@@ -27,6 +33,11 @@ corrected. An agent that reads it before working produces far better results. St
 - **Issue list / production progress / shop-floor display / mobile work reporting**
 - **Transport**: pick projects → automatic truck loading plan (equipment upright, floor packing with rotation, payload and 4 m height limit), cheapest truck type or mixed fleet, freight estimate from distance (rates editable), 3D loading / departure animation (`web/rk2/ship.js`)
 - **AG assistant**: works with Chinese and international LLMs (API keys stored encrypted locally)
+- **Import without a parts list**: vision models read the drawings and scripts check every number against the drawing lines (`pipe/ai_import.py`)
+- **3D checked against the drawing**: every part is projected onto the customer's general drawing; shifted parts, and hooks or clamps turned upside down, block the release until fixed or explained (`pipe/asm_check.py`)
+- **Shop defaults enforced** at import (`pipe/shop_rules.py`)
+- **Answer issues in place** by typing or speaking; AI asks until the answer is clear, changes are made in one nightly batch, every answer is logged
+- **Find projects by product family; sign in by mailbox code** (optional, Cloudflare Access: settings `access_team`, `access_aud`, `site_url`)
 - **MES integration (in progress)**: export the hierarchical BOM import sheet for 黑湖 (Blacklake) MES
 
 ## Importing a Teamcenter PL BOM project

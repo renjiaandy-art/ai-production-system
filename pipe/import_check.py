@@ -153,6 +153,21 @@ def groups(rows):
     return sorted(out,key=lambda g:-g['count'])
 
 
+SHEETS = {'A3': [297, 420], 'A2': [420, 594], 'A1': [594, 841], 'A0': [841, 1189]}
+
+
+def sheet_size(book, spec):
+    """生产项目统一 A3。工装开发评审项目可用更大的标准幅面，但必须登记，图纸要和登记一致。"""
+    size = spec.get('size')
+    return size if book.get('development') is True and not book.get('cutRelease') and size in SHEETS else 'A3'
+
+
+def reference_only(book, node):
+    """工装开发项目里的试装对照件不另出生产图，客户原图仍然必须有（在别处检查）。"""
+    return bool(book.get('development') is True and not book.get('cutRelease') and node.get('noDemand') is True
+                and node.get('releaseExcluded') is True and node.get('rt') == ['REF'])
+
+
 def audit(root, code, live):
     with _audit_lock:
         r = _scan(root, code, live)
@@ -172,6 +187,12 @@ def _scan(root, code, live):
     if book.get('code') != code or not book.get('tree'):
         missing.append('项目 BOM 目录缺失、损坏或代号不符，请先重建 book.json')
         return report
+    if '签审' in str(book.get('status')) or not (live/'cut-release.json').exists() and '_src' in str(root):
+        import shop_rules                                   # 本厂默认做法，见 knowledge/shop-defaults.md
+        missing.extend('本厂做法 · '+x for x in shop_rules.check(book))
+        if (live/'stp').is_dir():                             # 每件的位置要和客户总图叠得上
+            import asm_check
+            missing.extend('总装位置 · '+x for x in asm_check.verdict(live))
     release = None
     if book.get('cutRelease') or (live/'cut-release.json').exists():
         from cut_release import checked_release
@@ -358,7 +379,7 @@ def _scan(root, code, live):
                 errors.append('缺对应原图 PDF 或图号关联')
             spec = o.get('prod') or {}
             files = spec.get('files') or []
-            if not files:
+            if not files and not reference_only(book, o):
                 errors.append('缺生产图，按实体投影补图')
             routes = set(o.get('rt') or [])
             bend = 'BEND' in routes or spec.get('kind') in ('bend','bent')
@@ -372,8 +393,9 @@ def _scan(root, code, live):
                 elif fitz:
                     try:
                         with fitz.open(prod/pdf) as doc:
-                            if not len(doc) or any(max(abs(a*25.4/72-b) for a,b in zip(sorted((page.rect.width, page.rect.height)),[297,420]))>1 for page in doc):
-                                errors.append('幅面异常，核 A3 '+pdf)
+                            size = sheet_size(book, f)
+                            if not len(doc) or any(max(abs(a*25.4/72-b) for a,b in zip(sorted((page.rect.width, page.rect.height)),SHEETS[size]))>1 for page in doc):
+                                errors.append('幅面异常，核 '+size+' '+pdf)
                             # CAD previews may silently lose CJK text on clients without the matching CMap.
                             if any(ft[1] in ('n/a','') and ft[2]=='Type0' and re.search(r'Uni(?:GB|CNS|JIS|KS)|GBK|GB-EUC|B5pc|ETen',ft[5] or '') for pg in doc for ft in pg.get_fonts()):
                                 review.append(tag+'未嵌入东亚字体，需嵌入字形并在网页核对中文、图框和符号 '+pdf)

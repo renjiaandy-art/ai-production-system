@@ -2,7 +2,7 @@
 启动：cadenv/bin/python3 ag/agsrv.py   （start.sh 自动拉起）"""
 import os, sys, json, time, threading, urllib.parse, http.server, uuid, shutil, glob, traceback
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from core import config, roster, kb, jobs, chat, quote, people, stdlib, projects, fixes, review, workflow, asmcheck
+from core import issuetalk, config, roster, kb, jobs, chat, quote, people, stdlib, projects, fixes, review, workflow, asmcheck
 from core.util import DATA, dpath, jload, jsave, now, safe_code, safe_path, log
 
 PORT = int(os.environ.get('AG_PORT', '8792'))
@@ -49,7 +49,7 @@ class H(http.server.BaseHTTPRequestHandler):
     def route(self, M):
         u = urllib.parse.urlparse(self.path); q = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}; p = u.path.rstrip('/') or '/'
         try:
-            b = body_json(self) if M == 'POST' and not p.startswith(('/lib/upload', '/people/xlsx', '/people/image', '/qupload/put', '/quote/template')) else {}
+            b = body_json(self) if M == 'POST' and not p.startswith(('/issue/voice', '/lib/upload', '/people/xlsx', '/people/image', '/qupload/put', '/quote/template')) else {}
             r = self.dispatch(M, p, q, b)
             if r is not None:
                 self.J(r)
@@ -65,6 +65,22 @@ class H(http.server.BaseHTTPRequestHandler):
         U = self.user(); un = U.get('name') or U.get('username') or ''
         if p == '/ping':
             return {'ok': True, 'ts': now()}
+        # ---------- 问题清单的回复窗口（谁能调用由 _worker.js 先查） ----------
+        if p == '/issue/talk':
+            return issuetalk.view(q.get('code'))
+        if p == '/issue/say' and M == 'POST':
+            return issuetalk.say(b.get('code'), b.get('id'), b.get('who'), b.get('text'), b.get('custom'), b.get('email') or '', b.get('audio') or '')
+        if p == '/issue/submit' and M == 'POST':
+            return issuetalk.submit(b.get('code'), b.get('id'), b.get('who'), b.get('custom'), b.get('force'), b.get('email') or '')
+        if p in ('/issue/approve', '/issue/cancel') and M == 'POST':
+            return issuetalk.admin(b.get('code'), b.get('id'), p[7:], b.get('who'), b.get('email') or '', bool(b.get('boss')))
+        if p == '/issue/voice' and M == 'POST':
+            return issuetalk.voice(q.get('code'), self.raw())
+        if p == '/issue/audio':
+            d = issuetalk.audio(q.get('code'), q.get('f'))
+            return self.F(d, 'audio/wav') if d else {'error': '没有这段录音'}
+        if p == '/issue/log':
+            return issuetalk.history(q.get('code') or '')
         # ---------- 设置：API 接入 / 岗位 / 并行 / 备份 / 单价 ----------
         if p == '/config':
             c = config.load()
@@ -107,6 +123,12 @@ class H(http.server.BaseHTTPRequestHandler):
             else:
                 ro.pop(b.get('role'), None)
             config.save(c); return {'ok': True}
+        if p == '/budget' and M == 'POST':
+            c = config.load(); bd = dict(c['budget']); k = 'usd_month' if 'usd_month' in b else 'usd_day'
+            v = float(b.get(k) or 0)
+            if not 0 <= v <= 1000:
+                return {'error': '上限填 0 到 1000 之间，0 表示不限'}
+            bd[k] = v; c['budget'] = bd; config.save(c); return {'ok': True}
         if p == '/parallel' and M == 'POST':
             c = config.load(); c['parallel'] = {'enabled': bool(b.get('enabled')), 'max': int(b.get('max') or 0)}; config.save(c)
             return {'ok': True, 'workers': jobs.workers()}
@@ -135,7 +157,9 @@ class H(http.server.BaseHTTPRequestHandler):
             for k, v in d.items():
                 day, role, model = k.split('|', 2)
                 a = agg.setdefault(day, {'calls': 0, 'in': 0, 'out': 0}); a['calls'] += v['calls']; a['in'] += v['in']; a['out'] += v['out']
-            return {'days': sorted(agg.items())[-30:], 'detail': d}
+                a['usd'] = round(a.get('usd', 0) + roster.cost(model, v['in'], v['out']), 4)
+            return {'days': sorted(agg.items())[-30:], 'detail': d, 'today_usd': round(roster.spent(), 3), 'cap': config.load()['budget']['usd_day'],
+                    'month_usd': round(roster.spent(time.strftime('%Y-%m')), 2), 'month_cap': config.load()['budget'].get('usd_month') or 0}
         # ---------- 任务 / 进度 ----------
         if p == '/jobs':
             return {'jobs': jobs.listing(active=q.get('active') == '1')}
@@ -274,4 +298,5 @@ def daily():
 if __name__ == '__main__':
     threading.Thread(target=daily, daemon=True).start()
     log('AG agent 服务启动 :%d' % PORT)
+    issuetalk.start()
     http.server.ThreadingHTTPServer(('127.0.0.1', PORT), H).serve_forever()

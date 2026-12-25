@@ -21,7 +21,7 @@ SYS = """你是机械厂的装配钳工组长（AG 生产系统的装配员）�
 - 大件、框架、轴类一般不动，动小件
 - 对称件两边要一致
 - 穿进去很深（超过薄件厚度很多）、像是整件摆错位置/朝向的 → 选 -1，why 写"疑似整件摆错，需按图重定位"
-每处只回一个选择。只输出 JSON 数组：[{"i":序号,"pick":候选号或-1,"why":"一句话理由"}]"""
+每处只回一个选择。只输出 JSON 对象：{"items":[{"i":序号,"pick":候选号或-1,"why":"一句话理由"}]}"""
 
 
 def _book(code):
@@ -108,7 +108,7 @@ def run(code, job=None, min_pct=1.0, min_vol=500.0, reuse=True, only_batches=Non
     def one(bt):
         q = '规矩摘要（知识库）：\n%s\n\n下面 %d 处干涉，逐处挑：\n\n%s' % (rules, len(bt), '\n\n'.join(_desc(c, idx) for c in bt))
         try:
-            txt, u, by = roster.ask('assembler', [{'role': 'user', 'content': q + '\n\n不要写分析过程，直接输出 JSON 数组。'}], system=SYS, max_tokens=600 + 300 * len(bt), json_mode=True)
+            txt, u, by = roster.ask('reviewer', [{'role': 'user', 'content': q + '\n\n不要写分析过程，直接输出 JSON 对象，每处都要有一条。'}], system=SYS, max_tokens=600 + 300 * len(bt), json_mode=True)
             return {'by': by.get('model'), 'res': _norm(_last_json(txt)), 'raw': txt[-4000:]}
         except Exception as e:
             return {'error': str(e)[:200]}

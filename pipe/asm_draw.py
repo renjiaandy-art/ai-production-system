@@ -13,6 +13,7 @@ import os, sys, json, math, collections, glob
 import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); RKM = os.path.dirname(HERE); sys.path.insert(0, HERE)
 import proddraw as PD
+from drawing_colors import category
 from proddraw import Sheet, fmt, tw, TH
 
 from hlr import rotm, extrude_mesh, mesh_edges, VIEWS, project, make_view
@@ -118,6 +119,7 @@ def contacts3d(parts, item_of, ok, vs=6.0):
                 out.append((a, b, len(com), mid, c))
     return out
 
+@category('SYMBOL')
 def weld_sym(sh, at, lab, side=1, allround=False, rect=None):
     TB = sh.TB
     """ISO 2553 角焊缝：箭头 → 基准线(实线) + 识别线(虚线) + 三角 + a 值"""
@@ -276,6 +278,7 @@ def center_lines(sh, code, nd, parts, projs, to_sheet, S, Rm, lo, hi):
 import drawcheck as DC
 from ezdxf.enums import TextEntityAlignment as _TA
 
+@category('SECTION')
 def cut_mark(sh, v, P_, to_sheet, D, ctr, R, S, letter):
     """WD.mark 画剖切符号；记下每端的字母和它的粗短线/箭头，出图前 settle() 再给字母找位置"""
     n0 = len(list(sh.m))

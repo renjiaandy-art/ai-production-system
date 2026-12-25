@@ -86,14 +86,7 @@
     document.body.innerHTML = `<header id="hd"><a class="brand" href="#/home/"><i>AI</i><b>AI生产系统</b><small>v1.0</small></a>
       <nav id="pj"></nav><nav id="nv"><a data-r="home">AG 助手</a><a data-r="n">总装·BOM</a><a data-r="viewer">看图</a><a data-r="inspection">检验气泡表</a><a data-r="cls">加工分类</a><a data-r="buy">材料请购</a><a data-r="equip">加工设备</a><a data-r="iss">问题清单<em id="issn"></em></a><a data-r="lib">标准件库</a><a data-r="set">设置</a><a href="/phone.html" target="_blank">车间大屏↗</a></nav>
       <div id="sch"><input id="q" placeholder="搜索 图号 / 名称 / BOM序号（如 1.66.3）" autocomplete="off"><div id="sr"></div></div></header><main id="mn"></main><div id="ov"></div>`;
-    $('#pj').innerHTML = `<button id="pjb"><small>项目</small><b id="pjc"></b><span id="pjn"></span><i>▾</i></button><div id="pjm"><input id="pjq" placeholder="查找项目…"><div id="pjl"></div><div class="pjf">共 ${S.projects.length} 个项目　<a href="/training.html" target="_blank" style="color:#00736c;font-weight:bold">训练对照 ↗</a> <a id="pjnew" style="float:right;cursor:pointer;color:var(--ac,#2563eb)">＋ 新建项目</a></div></div>`;
-    setTimeout(() => { const a = document.getElementById('pjnew'); if (a) a.onclick = (e) => { e.stopPropagation(); window.RKAUX && RKAUX.newProject(); }; }, 0);
-    const pl = (q) => { const ci = (p) => window.RKAG && RKAG.can(p); $('#pjl').innerHTML = S.projects.filter((p) => !q || (p.code + p.name).toLowerCase().includes(q.toLowerCase())).map((p) => `<a data-c="${p.code}" class="${p.code === S.code ? 'on' : ''}"><b>${p.code}</b><span>${esc(p.name)}</span><span class="pjx"><label title="这个项目要做几套（材料请购、报价自动按套数算）">套数<input class="pjs" type="number" min="1" value="${p.sets || 1}" ${!p.training && ci('import_project') ? '' : 'disabled'}></label>${!p.training && ci('delete_project') ? '<i class="pjd" title="删除项目（挪到备份，可找回）">删除</i>' : ''}</span></a>`).join('') || '<div class="em">没有匹配的项目</div>'; };
-    $('#pjb').onclick = (e) => { e.stopPropagation(); const m = $('#pjm'); const show = m.style.display !== 'block'; m.style.display = show ? 'block' : 'none'; if (show) { $('#pjq').value = ''; pl(''); $('#pjq').focus(); } };
-    $('#pjq').oninput = (e) => pl(e.target.value.trim()); $('#pjm').onclick = (e) => e.stopPropagation();
-    $('#pjl').onchange = async (e) => { if (!e.target.classList.contains('pjs')) return; const c = e.target.closest('[data-c]').dataset.c; try { const { sets } = await RKAG.api('/projects/sets', { code: c, sets: +e.target.value }); RKAG.setSets(c, sets); RKAG.toast(`${c} 改为 ${sets} 套`); if (c === S.code || /^#\/(cls|buy)\//.test(location.hash)) route(); } catch (er) { alert(er.message); } };
-    $('#pjl').onclick = (e) => { if (e.target.closest('.pjx')) { e.preventDefault(); if (e.target.classList.contains('pjd')) RKAG.delProject(e.target.closest('[data-c]').dataset.c); return; } const a = e.target.closest('[data-c]'); if (!a) return; $('#pjm').style.display = 'none'; const r = (location.hash.split('/')[1] || 'n'); location.hash = `#/${r === 's' ? 'n' : r}/${a.dataset.c}/`; };
-    document.addEventListener('click', () => { const m = $('#pjm'); if (m) m.style.display = 'none'; });
+    $('#pj').innerHTML = RKPICK.html(); RKPICK.projects(S, route);
     $('#nv').onclick = (e) => { const a = e.target.closest('[data-r]'); if (!a) return; location.hash = `#/${a.dataset.r}/${S.code || ''}/`; };
     const q = $('#q'); let tm;
     q.oninput = () => { clearTimeout(tm); tm = setTimeout(() => suggest(q.value.trim()), 120); };
@@ -478,7 +471,7 @@
         return;
       }
     }
-    RKISS.badge(code); S.code = code; { const p = S.projects.find((x) => x.code === code); $('#pjc').textContent = code; $('#pjn').textContent = p.short || p.name; } $$('#nv a[data-r]').forEach((a) => a.classList.toggle('on', a.dataset.r === r));
+    RKISS.badge(code); S.code = code; RKPICK.seen(code); { const p = S.projects.find((x) => x.code === code); $('#pjc').textContent = code; $('#pjn').textContent = RKPICK.label(p); } $$('#nv a[data-r]').forEach((a) => a.classList.toggle('on', a.dataset.r === r));
     try {
       if (r === 'n') return await workspace(code, rest.join('/'), prm.get('o'), prm.get('tab'));
       S.ws && S.ws.V && S.ws.V.dispose(); S.ws = null; const b = ['home', 'set', 'lib', 'viewer'].includes(r) ? null : ['cls','buy'].includes(r) ? { code } : await book(code);
@@ -505,13 +498,6 @@
   (async function start() {
     [S.projects] = await Promise.all([J('/d/index.json'), loadSite()]); shell(); if (S.siteFailed) document.body.insertAdjacentHTML('afterbegin', '<div class="pwarn">专用工艺提示没有载入，请刷新页面。刷新前不要导出下料图。</div>'); if (window.RKAG) await RKAG.init();
     showMemberTabs(window.RKAG?.me?.()?.member_tools); route();
-    // 局域网/外网访问 = 只读访客：右上角给登录入口
-    try { const me = await (await fetch('/api/me', { cache: 'no-store' })).json(); const u = me.user || {};
-      const sb = document.querySelector('#hd input, header input'); const box = document.createElement('a'); box.style.cssText = 'margin-left:10px;color:#cbd5e1;cursor:pointer;font-size:13px;white-space:nowrap';
-      box.textContent = u.username === 'lan' ? '只读访客 · 登录' : (u.name || u.username || ''); if (sb && sb.parentNode) sb.parentNode.appendChild(box);
-      if (u.username === 'lan') box.onclick = async () => { const un = prompt('账号'); if (!un) return; const pw = prompt('密码'); if (!pw) return;
-        const r = await fetch('/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: un, password: pw }) }); const j = await r.json().catch(() => ({}));
-        if (!r.ok) return alert(j.error || '登录失败'); location.reload(); };
-    } catch (e) {}
+    RKPICK.login();
   })();
 })();

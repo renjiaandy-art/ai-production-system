@@ -19,7 +19,7 @@
     const { esc } = U(); const done = it.st.status === 'done';
     return `<div class="iss ${done ? 'done' : ''}" data-id="${esc(it.id)}"><div class="ih"><span class="ity t${TYPES.indexOf(it.type)}">${esc(it.type)}</span><b>${esc(it.title)}</b>${it.no ? `<span class="ino">${esc(it.no)}</span>` : ''}<span class="grow"></span>${done ? `<span class="ok">✓ 已解决 ${esc(it.st.by || '')} ${it.st.ts ? new Date(it.st.ts * 1000).toLocaleDateString('zh-CN') : ''}</span><button class="btn sm ghost" data-a="open">重新打开</button>` : `<button class="btn sm" data-a="done">已解决</button>`}</div>
       <div class="it">${esc(it.text)}</div>${it.st.note ? `<div class="inote">处理意见：${esc(it.st.note)}</div>` : ''}
-      ${RKProof.card(code,it)}<div class="ip"><span class="isrc">${esc(it.src || '')}</span></div></div>`;
+      ${RKProof.card(code,it)}${done ? '' : RKTalk.card(it)}<div class="ip"><span class="isrc">${esc(it.src || '')}</span></div></div>`;
   }
   async function act(code, root, e, c, re) {
     const b = e.target.closest('[data-a]'); if (!b) return; const id = b.closest('.iss').dataset.id; const it = c.items.find((x) => x.id === id);
@@ -46,10 +46,10 @@
         <div class="kpis"><div><b class="red">${cnt('', 'open')}</b><span>未解决</span></div><div><b class="green">${cnt('', 'done')}</b><span>已解决</span></div>${types.map((t) => `<div><b>${cnt(t, 'open')}</b><span>${esc(t)}（未解决）</span></div>`).join('')}</div>
         <div class="tabs2"><a data-s="open" class="${filt.s === 'open' ? 'on' : ''}">未解决</a><a data-s="done" class="${filt.s === 'done' ? 'on' : ''}">已解决</a><a data-s="all" class="${filt.s === 'all' ? 'on' : ''}">全部</a><span style="width:14px"></span>${['', ...types].map((t) => `<a data-t="${esc(t)}" class="${filt.t === t ? 'on' : ''}">${esc(t || '全部类型')}</a>`).join('')}<span class="grow"></span><button class="btn sm" id="iadd">＋ 新增问题</button><button class="btn sm ghost" id="iprn">打印</button></div>
         <div id="ilist">${types.filter((t) => L.some((x) => x.type === t)).map((t) => `<h3 class="ig">${esc(t)}（${L.filter((x) => x.type === t).length}）</h3>` + L.filter((x) => x.type === t).map((x) => card(code, x)).join('')).join('') || '<div class="em">没有符合条件的问题。</div>'}</div><div id="dlg"></div></div>`;
-      RKProof.bind(main,code,L);
+      RKProof.bind(main,code,L); RKTalk.mount(main, code);
       main.querySelector('.tabs2').onclick = (e) => { const a = e.target.closest('a'); if (!a) return; if (a.dataset.s) filt.s = a.dataset.s; if (a.dataset.t != null) filt.t = a.dataset.t; draw(); };
       main.querySelector('#ilist').onclick = (e) => {
-        if(e.target.closest('.ev'))return;
+        if(e.target.closest('.ev,.tk'))return;
         if (e.target.closest('[data-a]')) return act(code, main, e, c, draw);
         const cd = e.target.closest('.iss'); if (!cd || e.target.closest('a')) { if (cd) review(b, L, cd.dataset.id, e.target.closest('a').textContent); return; }
         e.preventDefault(); review(b, L, cd.dataset.id);
@@ -67,7 +67,7 @@
     const c = await load(code); const L = c.items.filter((x) => x.paths.some((q) => q === p || q.startsWith(p ? p + '.' : '') || (p && p.startsWith(q + '.') && x.type !== '建模待完善')));
     if (!L.length) { el.innerHTML = ''; return; }
     if(L.some(it=>!it.proof))await RKProof.load(await RKU.book(code),L);
-    const re = () => { el.innerHTML = `<h4 class="ig">相关问题（未解决 ${L.filter((x) => x.st.status !== 'done').length} / 共 ${L.length}）</h4>` + L.slice(0, 40).map((x) => card(code, x)).join(''); RKProof.bind(el,code,L); };
+    const re = () => { el.innerHTML = `<h4 class="ig">相关问题（未解决 ${L.filter((x) => x.st.status !== 'done').length} / 共 ${L.length}）</h4>` + L.slice(0, 40).map((x) => card(code, x)).join(''); RKProof.bind(el,code,L); RKTalk.mount(el, code); };
     re(); el.onclick = (e) => act(code, el, e, c, re);
   }
   // ---------- 审图跳转：点问题 → BOM 对应位置；底部浮条 上一个/下一个/已解决/返回清单 ----------

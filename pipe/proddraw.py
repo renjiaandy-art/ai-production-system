@@ -13,6 +13,7 @@ info: name, dno, mat, t, qty, kg, fold{deg}, notes_extra, find(件号)
 """
 import os, sys, json, math, collections, re
 import site_rules
+from drawing_colors import category
 import ezdxf
 import numpy as np
 from ezdxf.enums import TextEntityAlignment
@@ -31,6 +32,7 @@ TH = 2.5                                                    # 尺寸数字字高
 RA_OUT = 8.0                                                # 折弯角度标在角外时弧的最小半径(图面 mm)
 LV1, LVN = 7.0, 6.0                                         # 第一层尺寸线离轮廓 / 层间距
 K_FACTOR = 0.44
+EXACT = False                                               # 读图导入：几何来自精确数据，尺寸保留两位，不往整数凑
 TAPDRILL = {'M5': 4.2, 'M6': 5.0, 'M8': 6.8, 'M10': 8.5, 'M12': 10.2, 'M16': 14.0, 'M20': 17.5}
 
 def fmt(v):
@@ -38,6 +40,7 @@ def fmt(v):
 def sc_txt(S): return 'M 1:%s' % fmt(S) if S >= 1 else 'M %s:1' % fmt(1 / S)
 def tw(s, h=TH): return sum(h * (1.3 if ord(c) > 255 else 0.68) for c in s)      # simhei 实测：汉字约 1.3h 宽
 def snap(v):
+    if EXACT: return round(v, 2)
     r = round(v)
     if abs(v - r) < 0.08: return float(r)
     h = round(v * 2) / 2
@@ -236,6 +239,7 @@ class Sheet:
                         self.text(s, (xs + xe) / 2, ey + 0.6, h=h, align='BOTTOM_CENTER', layer='DIM', occ=False)
                         self.lead_commit(pts, box); return (ex, ey)
         self.text(s, at[0] + 3, at[1] + 3, h=h, align='BOTTOM_LEFT', layer='DIM'); return None
+    @category('BALLOON')
     def balloon(self, at, n, pref=(45,)):
         """件号：引线 + 圆圈数字；引线可折，不压字、不和别的引线交叉(工程师 12-08)"""
         r = 4.0
@@ -405,8 +409,6 @@ class Sheet:
         from ezdxf.addons.drawing.matplotlib import MatplotlibBackend
         from ezdxf.addons.drawing.config import Configuration, BackgroundPolicy, ColorPolicy, LineweightPolicy
         fig = plt.figure(figsize=(self.PW / 25.4, self.PH / 25.4)); ax = fig.add_axes([0, 0, 1, 1]); ax.set_axis_off()
-        for ly in self.doc.layers:                                     # PDF 和制图 DXF 共用标注真彩色。轮廓和文字按白底黑线输出。
-            ly.color = 5 if ly.dxf.name == 'LEAD' else 7
         st_ = self.doc.styles.get('CN'); st_.dxf.font = 'SXThin.ttf'; st_.dxf.bigfont = ''
         cfg = Configuration(background_policy=BackgroundPolicy.WHITE, color_policy=ColorPolicy.COLOR, lineweight_policy=LineweightPolicy.ABSOLUTE, lineweight_scaling=72 / 25.4, min_lineweight=0.3)   # 线宽 mm→pt(之前全画成 0.25，粗实线没体现，RJ 12-09)
         Frontend(RenderContext(self.doc), MatplotlibBackend(ax), config=cfg).draw_layout(self.m, finalize=False)
@@ -722,8 +724,9 @@ def outline_feats(poly):
 # ======================= 钢板 =======================
 def prep_plate(dxf_in, info):
     from asm3d import read_flat
-    F = read_flat(dxf_in)
-    poly = Polygon([(snap(x), snap(y)) for x, y in F['poly'].exterior.coords], [[(snap(x), snap(y)) for x, y in i.coords] for i in F['poly'].interiors]).buffer(0)
+    F = read_flat(dxf_in); exact = bool(info.get('exact'))
+    if exact: poly = F['poly']                                          # 精确轮廓不往半毫米上凑
+    else: poly = Polygon([(snap(x), snap(y)) for x, y in F['poly'].exterior.coords], [[(snap(x), snap(y)) for x, y in i.coords] for i in F['poly'].interiors]).buffer(0)
     if poly.geom_type == 'MultiPolygon': poly = max(poly.geoms, key=lambda g: g.area)
     def _sd(r_):                                                        # 孔径归整(矢量/DXF 有 ±0.03 误差：10.51→10.5)，不然同一孔径分成两组
         d_ = 2 * r_
@@ -736,6 +739,7 @@ def prep_plate(dxf_in, info):
     for x,y,r in holes:
         grouped[r].append((x,y))
     def axis_snap(vals):
+        if exact: return lambda v: round(v, 3)
         if len(vals) < STD['tube_holes_min'] or all(2*snap(v)==round(2*snap(v)) for v in vals):
             return snap
         return lambda v: round(v,1)
@@ -753,7 +757,7 @@ def prep_plate(dxf_in, info):
         W, H = H, W
     else:
         poly = translate(poly, -x0, -y0); circles = [(x - x0, y - y0, r) for x, y, r in circles]
-    poly = drop_bend_slivers(poly.simplify(0.05), bends)
+    poly = poly.simplify(0.004) if exact else drop_bend_slivers(poly.simplify(0.05), bends)
     return poly, circles, sorted(bends, key=lambda b: b[1]), W, H, rot
 
 def drop_bend_slivers(poly, bends):
@@ -1119,6 +1123,7 @@ def flange_dims(sh, M, S, pts, c4, WH, holes=()):
         if rs:
             ds = [round(2 * r, 1) for r in rs]; d = max(set(ds), key=ds.count); n = sum(1 for x in ds if abs(x - d) < 0.15); tol = STD['hole_tol']['default']   # 孔径按 0.1 归并(6.79/6.81 是同一种孔)
             lab = ('%d-Ø%s' % (n, fmt(d))) + (' ' + tol if tol else '')
+            if EXACT and n < 2: return                                  # 单孔直径已在孔上引出
             hp = max(pts, key=lambda p: p[0] - p[1]); c_ = M(*hp); r_ = d / 2 / S              # 右下角的孔：45° 往右下拉到所有尺寸外面，再水平折线写孔径
             yb = min([b[1] for b in sh.tocc[n0:]] + [c_[1]]) - 3; k = c_[1] - yb
             a0 = (c_[0] + r_ * 0.71, c_[1] - r_ * 0.71); kn = (c_[0] + k, yb); w_ = tw(lab) + 1.5
@@ -1241,7 +1246,13 @@ def plate_drawing(dxf_in, out_base, info, sel=None):
     cad_only = info.get('_cad_only', False)
     poly, circles, bends, W, H, rot = prep_plate(dxf_in, info)
     t = info.get('t') or 0; bent = bool(bends)
-    ring, arcs, arc_pts, chamf, slopes, virt = outline_feats(poly)
+    if info.get('exact'):                                               # 轮廓来自精确数据：圆弧半径、倒角照实标，不按外形拟合
+        X = info['exact']; tr = (lambda p: (p[1], round(H - p[0], 2))) if rot else (lambda p: p)
+        ring = [tr(p) for p in X['ring']]; arcs = [([tr(p) for p in ps], tr(m), R) for ps, m, R in X['arcs']]
+        chamf = [(tr(a), tr(b), c if not rot or not isinstance(c, tuple) else c[::-1]) for a, b, c in X['chamf']]; slopes = [(tr(a), tr(b)) for a, b in X['slopes']]
+        virt = [tr(p) for p in X['virt']]; arc_pts = set(p for ps, _, _ in arcs for p in ps)
+    else: ring, arcs, arc_pts, chamf, slopes, virt = outline_feats(poly)
+    info['_drawn'] = (poly, circles)
     if info.get('r3d'):                                                 # 有三维：圆角 R 用三维实测值(投影外形拟合会偏)
         arcs = [(ps, m, min(info['r3d'], key=lambda r_: abs(r_ - R))) if abs(min(info['r3d'], key=lambda r_: abs(r_ - R)) - R) <= 0.2 * R + 1 else (ps, m, R) for ps, m, R in arcs]
     notes = list(STD['tech_plate']); notes_extra = list(info.get('notes_extra') or [])
@@ -1838,7 +1849,7 @@ def mesh_patch(sh, ob, label='不锈钢网(示意)'):
             if free(bx, 0.5, cl=False): pb = bx; break
         if pb: break
     if not pb: return False
-    ht = sh.m.add_hatch(dxfattribs={'layer': 'THIN'}); ht.set_pattern_fill('ANSI37', scale=1.0)
+    ht = sh.m.add_hatch(dxfattribs={'layer': 'HATCHING'}); ht.set_pattern_fill('ANSI37', scale=1.0, color=256)
     ht.paths.add_polyline_path([(pb[0], pb[1]), (pb[2], pb[1]), (pb[2], pb[3]), (pb[0], pb[3])], is_closed=True)
     for a, b in (((pb[0], pb[1]), (pb[2], pb[1])), ((pb[2], pb[1]), (pb[2], pb[3])), ((pb[2], pb[3]), (pb[0], pb[3])), ((pb[0], pb[3]), (pb[0], pb[1]))):
         sh.line(a, b, 'THIN')
@@ -2662,6 +2673,7 @@ def frame_weld_drawing(dxf_in, out_base, info, w, tags=(('A', '上下条料(通�
     sh.frame(dict(info, S=S, notes=notes)); sh.save(out_base)
     return S
 
+@category('SYMBOL')
 def butt_sym(sh, at, t, n=1, proc='135'):
     """ISO 2553 对接焊缝：拼接板一律 K 形坡口(工程师 12-08：t≤5 钝边 1，t>5 钝边 2~3)；尾部写焊接方法"""
     Lr = 22; tail = proc + ('  %d处' % n if n > 1 else '')
@@ -2817,6 +2829,7 @@ def plate_drawing_checked(dxf_in, out_base, info):
         except Exception as e:
             if k == 0: raise
             continue
+        if '_drawn' in inf: info['_drawn'] = inf['_drawn']
         sc, det = _sheet_score(out_base, inf.pop('_paper_checks'))
         if os.environ.get('PD_DEBUG'): print('  try', k, opt, 'S', S, 'score', sc, [(i['code'], i['msg'][:60]) for i in det][:6])
         if info.get('solid') and info.get('fold') and opt.get('bend_sheets') is False: sc += 6   # 有三维：优先三维投影的折弯两张式(旧版式折弯处画成直角)

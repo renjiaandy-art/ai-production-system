@@ -140,6 +140,56 @@ def transfer(home,root,code,replace,emit,name=None):
         emit('已写入总成 '+p['assembly']['code'])
 
 
+def publish_draft(home,root,code,name,emit=print,job=None):
+    """模型读图的新项目直接进系统供查看：只登记为待签审，不写工单、不放行下料。已有同代号项目时绝不覆盖。"""
+    from cut_output import uploadable
+    home,root=Path(home),Path(root)
+    if not check.valid_code(code):raise ValueError('无效项目代号')
+    backups=home/'backup'
+    backups.mkdir(exist_ok=True)
+    with (backups/'.import.lock').open('a') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        if stamp(home,code):
+            raise ValueError('系统里已有同代号项目，本批留在准备区，不自动覆盖')
+        report=prepare(root,code,emit)
+        web,index=home/'web/d',home/'web/d/index.json'
+        book=json.loads((root/'mes/web/d'/code/'book.json').read_text())
+        if book.get('training') is not True or '禁止投产' not in str(book.get('status')):
+            raise ValueError('草稿缺少待签审标记，未上线')
+        before=index.read_bytes()
+        rows=json.loads(before)+[dict(code=code,name=name,short=name.split(' ',1)[-1],training=True,sets=1)]
+        token=json.loads((home/'loader.json').read_text())['node_token']
+        count=0
+        for kind in ('drawing','prod'):
+            for f in sorted((root/'out'/kind/code).iterdir()):
+                if not f.is_file() or f.suffix.lower() not in ('.pdf','.dxf'):continue
+                if kind=='prod' and (not uploadable(book,f) or f.suffix.lower()=='.dxf' and not f.name.endswith('_图.dxf')):
+                    continue                                # 签审前不上传裸下料 DXF
+                query=urllib.parse.urlencode(dict(key=kind+'/'+code+'/'+f.name,kind='drawing',name=f.name))
+                req=urllib.request.Request('http://127.0.0.1:8789/api/node/put?'+query,data=f.read_bytes(),method='PUT',
+                                           headers={'Authorization':'Bearer '+token,'content-type':'application/octet-stream'})
+                with urllib.request.urlopen(req,timeout=300) as reply:
+                    if json.loads(reply.read()).get('error'):raise ValueError('上传图纸失败 '+f.name)
+                count+=1
+        save=backups/('import_'+code+'_'+uuid.uuid4().hex)
+        save.mkdir()
+        (save/'index.before.json').write_bytes(before)
+        shutil.copytree(root/'mes/web/d'/code,save/'new')
+        (save/'new/import-batch.json').write_text(json.dumps(dict(job=job)))
+        pending=save/'index.next.json'
+        pending.write_text(json.dumps(rows,ensure_ascii=False))
+        if index.read_bytes()!=before or stamp(home,code):
+            raise ValueError('写入期间项目列表发生变化，请重查')
+        os.replace(save/'new',web/code)
+        try:
+            os.replace(pending,index)
+        except Exception:
+            os.replace(web/code,save/'new')
+            raise
+        emit('上传图纸 %d 份，已作为待签审草稿上线' % count)
+        return report
+
+
 def publish(home,root,code,name,expected,emit=print,job=None):
     """入库前重查并串行提交。保留原目录与索引，HTTP 写入中断时明确提示核对。"""
     home,root=Path(home),Path(root)

@@ -12,6 +12,7 @@ from shapely.ops import unary_union, polygonize
 from shapely import affinity
 from hlr import project, VIEWS, make_view
 import proddraw as PD
+from drawing_colors import category
 
 LETTERS = [c for c in 'ABCDEFGHJKLMNPRSTUVWXYZ'] + ['A%d' % i for i in range(1, 40)]
 
@@ -92,6 +93,7 @@ def fillets(A, B, leg):
     return out
 
 
+@category('HATCHING')
 def hatch(sh, g, ang, sp=1.6):
     """剖面线：薄的涂黑，厚的 45° 细线(相邻件方向相反)"""
     for p in getattr(g, 'geoms', [g]):
@@ -112,6 +114,7 @@ def hatch(sh, g, ang, sp=1.6):
                 if s.geom_type == 'LineString' and s.length > 0.2: sh.line(s.coords[0], s.coords[-1], 'THIN')
 
 
+@category('SYMBOL')
 def wsym(sh, at, lab, both=False, rects=(), Rs=(12, 17, 23, 30, 38, 47, 57, 68, 80), cnt=1):
     """ISO 2553 角焊缝符号：箭头 → 基准线 + (单面时)虚线识别线 + 三角 + a 值；双面角焊缝三角上下都画"""
     TB = sh.TB; Lr = 20
@@ -248,6 +251,7 @@ def render(sh, parts, item_of, thick, d, cc, S, letter, ballooned):
     return done
 
 
+@category('SECTION')
 def mark(sh, v, P_, to_sheet, D, ctr, R, S, letter):
     """主视图上画剖切符号：剖切面迹线两端粗短线 + 箭头(看的方向) + 字母"""
     U_, V_, Dv = VIEWS[v]

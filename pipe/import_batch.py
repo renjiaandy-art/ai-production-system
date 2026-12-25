@@ -11,7 +11,7 @@ import import_source as source
 import site_rules
 
 HERE = Path(__file__).resolve().parent
-FORMATS = {'sx': 'Teamcenter PL', 'tb': '塔臂物料表', 'erp': 'ERP 层级 BOM', 'vp': '零件版本报告'}
+FORMATS = {'sx': 'Teamcenter PL', 'tb': '塔臂物料表', 'erp': 'ERP 层级 BOM', 'vp': '零件版本报告', 'ai': '客户原图（模型读图）'}
 DATA = {'.xls','.xlsx','.pdf','.dwg','.dxf','.tif','.tiff','.step','.stp','.png','.jpg','.jpeg','.docx','.txt'}
 
 
@@ -47,7 +47,12 @@ def detect(src, code, rev=''):
     vp = [p for p in paths if re.fullmatch(re.escape(code)+r'_P\d\d\.pdf',p.name,re.I)]
     if vp:
         return 'vp',vp[0],''
-    raise ValueError('没有可识别的 BOM。请提供有层次和物料代码的 XLS/XLSX、代号-PL-版次表，或塔臂物料明细表。RAR/7z 请先解压。')
+    if any(p.suffix.lower() in ('.rar','.7z') for p in paths):
+        raise ValueError('RAR/7z 打不开，请先解压再导入')
+    drawings = [p for p in paths if p.suffix.lower() in ('.pdf','.tif','.tiff','.png','.jpg','.jpeg')]
+    if drawings:                                            # 没有标准物料表，由模型逐页读原图
+        return 'ai',drawings[0],''
+    raise ValueError('没有可识别的 BOM，也没有能读的图纸。请提供 PDF、TIF 或图片格式的客户原图。')
 
 
 def matching_rules(home,code,raw,target):
@@ -142,11 +147,12 @@ def generate(job,home,status,run,progress,oda,meta):
     mode,file,rev = detect(job/'src',code,status.get('rev',''))
     if spec and mode != spec['mode']:
         raise site_rules.ReviewRequired('专用规则待复核：资料类型与签审批次不符')
-    progress(2,'已识别 '+FORMATS[mode]+'，解析 '+file.name,kind=FORMATS[mode],bom=file.name,revision=rev)
+    progress(2,'没有标准物料表，由模型逐页读原图' if mode=='ai' else '已识别 '+FORMATS[mode]+'，解析 '+file.name,kind=FORMATS[mode],bom=file.name,revision=rev)
     engine,root,raw = workspace(job,home,code,mode,file,rev,meta)
     env = dict(RK_ROOT=str(root), RK_STAGE_ONLY='1', RK_IMPORT_BUILD='1', MPLBACKEND='Agg',
                SX_ONLY='', SX_LIB=str(engine.parent/'projects/_src'),
-               RK_SITE_CFG=str(engine.parent/'projects/_cfg'))
+               RK_SITE_CFG=str(engine.parent/'projects/_cfg'),
+               RK_AI_HOME=str(home), RK_AI_STORE=str(job/'ai'))
     def script(tool,*args):
         try:
             run([sys.executable,tool]+[str(x) for x in args],env=env,cwd=str(engine))
@@ -183,6 +189,8 @@ def generate(job,home,status,run,progress,oda,meta):
         elif mode=='vp':
             if not (engine/'vp_import.py').is_file():raise ValueError('本机没有安装零件版本报告的导入脚本，请先按该客户资料编写')
             script('vp_import.py',raw,code)
+        elif mode=='ai':
+            script('ai_import.py',raw,code,name)
         else:
             script('tb_import.py',raw)
     return root

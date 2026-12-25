@@ -187,7 +187,7 @@ def profile_iso(sh,info,remove=True):
         q=F.space(G,width+10,ht+21)
         if not q:continue
         for e in omit:sh.m.delete_entity(e)
-        for p in lines:sh.pl(((np.array(p)-(mn+mx)/2)*k+q-[0,4]).tolist(),layer='THIN')
+        for p in lines:sh.pl(((np.array(p)-(mn+mx)/2)*k+q-[0,4]).tolist(),layer='ISO')
         sh.text(label,q[0],q[1]+ht/2+2,h=3.2)
         return True
     return False
@@ -216,6 +216,6 @@ def blank_iso(sh,src,t,extra=()):
     a,b=spot;ox=a-pr['w']*k/2;oy=b-pr['h']*k/2-4
     def point(p):return (ox+p[0]*pr['pix']*k,oy+p[1]*pr['pix']*k)
     for segs in pr['segs'].values():
-        for p,q in segs:sh.line(point(p),point(q),'THIN')
+        for p,q in segs:sh.line(point(p),point(q),'ISO')
     sh.text('展开坯料轴测图（示意）',a,oy+pr['h']*k+6,h=3)
     return round(width,1)

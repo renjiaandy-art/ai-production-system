@@ -184,7 +184,7 @@
     d.innerHTML=`<div class="box wide" style="max-height:92vh;overflow:auto">
       <div class="row"><h3>新建项目 · 试导入</h3><span class="grow"></span><button id="closeImport" class="btn sm ghost">关闭</button></div>
       <div id="importForm">
-        <p class="sm">选一份订单的文件夹或 ZIP。支持 ERP 层级 BOM（XLS / XLSX）、PL 清单 和塔臂物料表。先按件检查，确认入库前不改正式项目。</p>
+        <p class="sm">选一份订单的文件夹或 ZIP。有标准物料表（ERP 层级 BOM、PL 清单、塔臂物料表）的由脚本解析。没有的话，直接放客户原图（PDF、TIF、图片），由模型逐页读图，做完自动进系统，标为待签审、禁止投产。</p>
         <div class="row"><label class="btn sm" style="cursor:pointer">选整个文件夹<input type="file" id="fd" webkitdirectory directory multiple hidden></label>
           <label class="btn sm ghost" style="cursor:pointer">选压缩包或文件<input type="file" id="fz" multiple accept=".zip,.xls,.xlsx,.pdf,.dwg,.dxf,.step,.stp,.tif,.tiff,.png,.jpg,.jpeg" hidden></label></div>
         <p id="fn" class="sm">未选择资料</p>
@@ -231,7 +231,9 @@
       const raw=files.map(f=>f.webkitRelativePath||f.name);
       const codes=new Set(raw.map(n=>n.match(/(?:^|\/)([A-Z0-9]+)-PL-[^/]+\.xlsx?$/i)?.[1] || n.match(/(100\d{7})[-_][A-Z](?:\/|\.|$)/i)?.[1]).filter(Boolean));
       if(!field('code').value || field('code').value===suggested){
-        suggested=codes.size===1?[...codes][0].toUpperCase():'';
+        // 没有标准物料表时，用文件夹或压缩包名字里的图号当代号，可以改
+        const top=raw.length?raw[0].split('/')[0].replace(/\.[^.]+$/,''):'';
+        suggested=codes.size===1?[...codes][0].toUpperCase():(top.match(/[A-Za-z0-9][A-Za-z0-9-]{3,39}/)?.[0]||'').replace(/-+$/,'');
         field('code').value=suggested;
       }
       $('#fn').textContent=`已选 ${files.length} 份 · ${(files.reduce((a,f)=>a+f.size,0)/1048576).toFixed(1)} MB　`+
