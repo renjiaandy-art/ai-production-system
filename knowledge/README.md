@@ -28,6 +28,10 @@ generate the production data, have engineers verify it part by part, and write t
 |---|---|
 | [AGENT_GUIDE.md](AGENT_GUIDE.md) | The end-to-end workflow, who does what (script vs. model vs. human), golden rules |
 | [bom-and-splitting.md](bom-and-splitting.md) | Reading customer PL BOMs, hierarchy, material mapping, flat-pattern ("拆图") naming |
+| **[craft-reading-drawings.md](craft-reading-drawings.md)** | **老师傅怎么看图：图纸自己的规矩、省略画法、尺寸信谁、拿不准怎么办** |
+| **[craft-assembly.md](craft-assembly.md)** | **总成怎么装：看到什么特征说明什么、套图步骤、假位置怎么识破** |
+| **[craft-modeling.md](craft-modeling.md)** | **按加工方式建模：各类零件的做法和自查** |
+| **[review/mistakes.md](review/mistakes.md)** | **犯过的错：错在哪、为什么、以后怎么避免** |
 | [drawing-reading.md](drawing-reading.md) | Getting exact geometry out of customer PDF drawings (`pipe/vex.py`), pitfalls |
 | [process-routing.md](process-routing.md) | Routing rules (bend, punch, tap, bevel, enclosure weld sequence) |
 | [geometry-sources.md](geometry-sources.md) | Where each DXF's geometry came from (classes S/V/A/B/C/R/D) and how far to trust it |

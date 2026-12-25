@@ -18,6 +18,7 @@
 | 本文件、AGENT_GUIDE.md | 流程、分工和底线 |
 | bom-and-splitting.md、drawing-reading.md、geometry-sources.md | 物料、读图、尺寸来源 |
 | process-routing.md | 工艺路线 |
+| craft-reading-drawings.md、review/mistakes.md | 怎么看图、犯过的错 |
 | products/groups-zh.md | 产品分组和适用规则 |
 | review/checklist.md | 复核清单 |
 
@@ -33,7 +34,7 @@
 | 步骤 | 文件 |
 |---|---|
 | 折弯件、整体成形件 | formed-plates.md |
-| 建模、装配、对客户三维 | assembly-3d.md、customer-3d-compare.md |
+| 建模、装配、对客户三维 | craft-modeling.md、craft-assembly.md、assembly-3d.md、customer-3d-compare.md |
 | **总装摆完** | **跑 pipe/asm_check.py 和客户总图逐件叠对，见 shop-defaults.md 最后一节** |
 | 出生产图、标注 | production-drawings.md、standards/gb-mechanical-drawing.md |
 | 看图器和网页显示 | local-viewer.md、viewer-performance.md |
