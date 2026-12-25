@@ -16,6 +16,8 @@ The knowledge grows one product type at a time: we collect drawings from differe
 generate the production data, have engineers verify it part by part, and write the verified rules back here.
 
 - [chain-optimization.md](chain-optimization.md): end-to-end redesign backlog
+**工艺先看[本厂默认做法](shop-defaults.md)**，里面的做法直接用，不再逐单询问。
+
 ## 每个新产品都要总结
 
 按[新产品知识库模板](products/new-product-template.md)开工建草稿，复核后补齐。新类型建独立通用专题，每个新产品代号建本机案例，同号换版保留变更记录。按产品名和代号验证能找回内容。没有写入权限时在待审包交候选稿。案例和客户资料只在本机保存。

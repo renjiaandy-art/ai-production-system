@@ -1,6 +1,6 @@
 # Process Routing Rules
 
-每批重新读[新项目导入必读](import-reading.md)和[产品分组](products/groups-zh.md)。空冷器逐项核对[产品规律](products/air-water-cooler.md)。普通钢带按本批确认尺寸激光精切，已定冷拉条拼焊框按原图拆条、锯切，焊后按图钻攻。旧案例的牌号、拼法与余量不能跨单套用。
+每批重新读[新项目导入必读](import-reading.md)和[产品分组](products/groups-zh.md)。空冷器逐项核对[产品规律](products/air-water-cooler.md)。普通钢带按本批确认尺寸激光精切，厚窄边框默认用冷拉扁钢锯切、拼焊，焊后按图钻攻，见[本厂默认做法](shop-defaults.md)。做法跨单沿用，牌号和尺寸按本单原图。
 
 以下密孔数量阈值、拼缝、先冲后焊或先焊后冲为不同阶段样本。按本批材料、孔型、变形要求、设备能力和工艺签认决定，不能任选一个阈值。
 

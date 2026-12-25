@@ -50,5 +50,14 @@ Every item below came from a real engineer review comment (rounds 1–10).
 - E1 [S] Callout leaders (hole size, R, C, weld, part number) are blue, thin and slanted, with a horizontal shoulder under the text.
 - E2 [V] A leader points at the right feature, and its text is close to that feature.
 
+## 通用装配与工艺复核
+
+- [ ] **前后左右核对表**　每个装配做双向叠图并列表。逐个非对称件记录原图视图、观察方向、实线与虚线、剖切箭头及模型在父件和整机中的安装面。无箭头写实际判据，转向写坐标变换，独立预览与装入实例分列。
+- [ ] **装配复查**　双方一起装反仍可能同轴。先核安装面，再核配合孔、净空、干涉和焊缝引线。核对表与逐件记录绑定原图、模型、装配关系和图纸指纹。改件后逐级重查上装，缺记录、方向矛盾或未复查时停审。
+- [ ] **公差分栏**　单注优先。图签分列时，焊接尺寸、折后尺寸和折角按 ISO 13920，孔径、孔距和展开下料按 ISO 2768。按图签指定等级查表，把数值填入检验表。
+- [ ] **焊接螺母**　先按规格和标准版次查定位凸台外径及推荐安装孔，再核板孔极限尺寸与装入间隙。装不进时保留原孔，列出建议孔径。
+- [ ] **孔距算式**　算式不闭合时，核配对件的孔排、孔数、端距和总长。能唯一确定就采用并写明推算依据，列为说明，不提问。
+- [ ] **工程师问题**　先查厂图备注、原件和知识库，再试装并算好建议尺寸。每条只问一句能当场答“行”或“不行”的话，附原图圈证和未答复前暂停的工序。
+
 ## How to report (visual agent)
 For each sheet: PASS, or a list of findings. Each finding has: item id, what is wrong (one sentence), where (view, nearby numbers or grid zone like "C4"), and a suggested generic rule if one is obvious. Do not report items that the [S] gate already lists.

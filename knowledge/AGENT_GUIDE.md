@@ -4,7 +4,7 @@
 
 **每单必交产品总结**　开工核对[产品目录](products/README.md)和本机 AG《产品知识库索引》。按[新产品模板](products/new-product-template.md)建新类型专题和每个代号的独立案例。换版追加差异，复核后回读并报告路径、证据、待核项。只读 Agent 交候选文档。
 
-每批重新读[新项目导入必读](import-reading.md)和[产品分组](products/groups-zh.md)。空冷器逐项核对[产品规律](products/air-water-cooler.md)。普通钢带按本批确认尺寸激光精切，已定冷拉条拼焊框按原图拆条、锯切，焊后按图钻攻。旧案例的牌号、拼法与余量不能跨单套用。
+每批重新读[新项目导入必读](import-reading.md)和[产品分组](products/groups-zh.md)。空冷器逐项核对[产品规律](products/air-water-cooler.md)。普通钢带按本批确认尺寸激光精切，厚窄边框默认用冷拉扁钢锯切、拼焊，焊后按图钻攻，见[本厂默认做法](shop-defaults.md)。做法跨单沿用，牌号和尺寸按本单原图。
 
 How an AI agent should turn a customer's drawing package into production data with this system.
 
