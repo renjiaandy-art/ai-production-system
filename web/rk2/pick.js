@@ -14,6 +14,7 @@
     ['塔臂立柱', /塔臂|立柱|主轴/],
   ];
   const ORDER = ['空冷器', '水冷器', '电机配套', '塔臂立柱', '发动机支架', '输送设备', '吊具工装', '其他'];
+  const order = (ps) => [...new Set(ps.map((p) => p.family).filter((f) => f && !ORDER.includes(f)))].concat(ORDER);   // 单独指定的分类（如合作单位）排最前
   const STATE = [['', '全部'], ['prod', '正式'], ['train', '训练'], ['dev', '研发']];
   const family = (p) => p.family || (FAMILY.find(([, re]) => re.test(p.name)) || ['其他'])[0];
   const state = (p) => (p.training ? 'train' : p.development ? 'dev' : 'prod');
@@ -39,10 +40,10 @@
     const draw = () => {
       const base = S.projects.filter((p) => hit(p, true)), list = base.filter((p) => !fam || family(p) === fam);
       $('.pst', box).innerHTML = STATE.map(([k, n]) => `<button data-st="${k}" aria-pressed="${st === k}">${n} ${S.projects.filter((p) => !k || state(p) === k).length}</button>`).join('');
-      $('.pfm', box).innerHTML = [['', '全部产品', base.length], ...ORDER.map((f) => [f, f, base.filter((p) => family(p) === f).length]).filter(([f, , n]) => n || f === fam)].map(([k, n, c]) => `<button data-f="${k}" aria-pressed="${fam === k}"><span>${n}</span><em>${c}</em></button>`).join('');
+      $('.pfm', box).innerHTML = [['', '全部产品', base.length], ...order(S.projects).map((f) => [f, f, base.filter((p) => family(p) === f).length]).filter(([f, , n]) => n || f === fam)].map(([k, n, c]) => `<button data-f="${k}" aria-pressed="${fam === k}"><span>${n}</span><em>${c}</em></button>`).join('');
       const plain = !q && !fam && !st, rec = plain ? read('rk_recent').filter((c) => c !== S.code).map((c) => S.projects.find((p) => p.code === c)).filter(Boolean) : [];
       const part = (t, a) => (a.length ? `<h4>${t}</h4>${a.map(row).join('')}` : '');
-      $('#pjl').innerHTML = part('最近打开', rec) + ORDER.map((f) => part(f, list.filter((p) => family(p) === f).sort((a, b) => ['prod', 'dev', 'train'].indexOf(state(a)) - ['prod', 'dev', 'train'].indexOf(state(b)) || (a.code > b.code ? 1 : -1)))).join('') || '<div class="em">没有匹配的项目，换个词或点“全部产品”。</div>';
+      $('#pjl').innerHTML = part('最近打开', rec) + order(S.projects).map((f) => part(f, list.filter((p) => family(p) === f).sort((a, b) => ['prod', 'dev', 'train'].indexOf(state(a)) - ['prod', 'dev', 'train'].indexOf(state(b)) || (a.code > b.code ? 1 : -1)))).join('') || '<div class="em">没有匹配的项目，换个词或点“全部产品”。</div>';
     };
     const show = (on) => { box.style.display = on ? 'grid' : 'none'; $('#pjb').setAttribute('aria-expanded', on); };
     const open = (c) => { show(false); const r = location.hash.split('/')[1] || 'n'; location.hash = `#/${r === 's' ? 'n' : r}/${c}/`; };

@@ -63,3 +63,13 @@ New operation codes added for these rules: PUNCH, BEVEL, EXPAND, PREP, WELD2, GR
   - Failures land in a new "导入失败列表" sheet with the reason in column A.
 - **Units:** the unit must already exist in the tenant (件 works; kg and 千克 did not exist on 12-10). Add units in Heihu before importing kg items.
 - **"填报" does not upload:** it opens a new blank fill workbook from the template.
+
+## 推送报工系统前核工序
+
+- **焊后的工序只写在总成上。** 焊后镗孔、配钻、配攻是对整个焊件做的，单件再写一遍，车间就要报两次工。单件写到它离开单件状态为止，备注一句“焊后随总成加工”。
+- **单件路线里不写焊接。** 单件里出现焊接，多半是把总成的工序抄了下来。
+- **图上写“这里不要喷漆”，说明整件要喷漆。** 总成路线里没有喷漆就是漏了。
+- **公差百分之几毫米的孔不写普通钻孔**，写铣或铰，激光也不切这个孔。
+- **折弯件上的扩孔，先查工厂以前怎么排。** 大平面上的孔通常在平板时扩好再折。靠近折弯线的孔另外核，怕被拉变形。
+- 原始资料夹里的工厂物料清单常写着简要工艺，比自己推的可靠，先找它。
+- 改已经推上去的工序前，先查有没有开过任务。没开过可以直接改，开过的要先和车间说。
